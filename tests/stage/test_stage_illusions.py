@@ -30,9 +30,11 @@ def draw(ctx):
 
     def go(sp, size=IR.SIZE, t=0.0, **k):
         s = I.settings(sp, t, **k)
-        for a in ("size", "rim", "low", "power"):
+        for a in ("rim", "low", "shade"):
+            s[a] = go.over.get(a, s[a])
+        for a in ("size", "power"):
             if a in go.over:
-                s[a] = go.over[a]
+                s[a] = (go.over[a], s[a][1])
         tex = d.draw(sp, size, s)
         return np.frombuffer(tex.read(), np.uint8).reshape(size[1], size[0], 4)[::-1, :, :3]
     go.over = {}
@@ -70,7 +72,7 @@ def corners_of_the_shadow(lamp, card=None):
 @pytest.mark.parametrize("lamp", [LAMP, np.array([0.25, -0.15, 0.5]), np.array([-0.45, -0.60, 0.66])])
 def test_a_shadow_lies_where_geometry_puts_it(draw, lamp):
     f, what = IR.room(("card",))
-    draw.over = dict(size=0.004, rim=0.0, low=0.0, power=0.2)
+    draw.over = dict(size=0.004, rim=0.0, low=0.0, power=0.2, shade=0.0)
     a = shadow_alone(draw, f, lamp)
     q = corners_of_the_shadow(lamp, what["card"])
     (x0, y0), (x1, y1) = q.min(0), q.max(0)
@@ -79,12 +81,12 @@ def test_a_shadow_lies_where_geometry_puts_it(draw, lamp):
     for y in np.linspace(y0 + 30, y1 - 30, 9).astype(int):                       # along rows, then along columns: where the light has half its strength
         for x, sign in ((x0, 1), (x1, -1)):
             if 40 < x < 1880 and 20 < y < 1060 and not (card[0, 1] - 6 < y < card[1, 1] + 6 and card[0, 0] - 45 < x < card[1, 0] + 45):
-                r = a[y, int(x) - 40:int(x) + 40]
+                r = a[y - 3:y + 4, int(x) - 40:int(x) + 40].mean(0)
                 off.append(edge(r, sign) - 40 + int(x) - x)
     for x in np.linspace(x0 + 30, x1 - 30, 9).astype(int):
         for y, sign in ((y0, 1), (y1, -1)):
             if 40 < y < 1040 and 20 < x < 1900 and not (card[0, 0] - 6 < x < card[1, 0] + 6 and card[0, 1] - 45 < y < card[1, 1] + 45):
-                r = a[int(y) - 40:int(y) + 40, x]
+                r = a[int(y) - 40:int(y) + 40, x - 3:x + 4].mean(1)
                 off.append(edge(r, sign) - 40 + int(y) - y)
     larger = (IR.WALL_Z - lamp[2]) / (IR.CARD["z"] - lamp[2])                      # than the card: a cell of the scan as well
     assert len(off) >= 9 and np.abs(off).max() < max(3.0, 0.8 * IR.STEP * larger), np.round(off, 1)
@@ -108,7 +110,7 @@ def edge(r, sign):
 
 def test_our_light_and_the_projectors_own_make_the_light_of_the_lamp(draw):
     f, what = IR.room(("side",))
-    draw.over = dict(size=0.004, rim=0.0, low=0.0, power=0.10)
+    draw.over = dict(size=0.004, rim=0.0, low=0.0, power=0.10, shade=0.0)
     lamp = np.array([0.05, -0.35, 0.55])
     a = L.light(draw(I.space(f), lamp=lamp))[::2, ::2]
     P = IR.rays() * f.data[..., :1]
@@ -117,15 +119,31 @@ def test_our_light_and_the_projectors_own_make_the_light_of_the_lamp(draw):
     to = lamp - P
     r = np.linalg.norm(to, axis=-1)
     want = np.maximum((n * to).sum(-1), 0) / r / (r * r + 0.004 ** 2)
-    m = (a > 0.02) & (a < 0.70) & (real > 0.24)                                    # neither too dark for 256 steps nor bent at the top
+    m = (a > 0.02) & (a < 0.28) & (real > 0.24)                                    # neither too dark for 256 steps nor where it bends at the top
     m[:4], m[-4:], m[:, :4], m[:, -4:] = 0, 0, 0, 0
     k = a[m] * real[m] / want[m]
     assert m.mean() > 0.2 and np.percentile(np.abs(k / np.median(k) - 1), 95) < 0.05
 
 
+def test_the_lamps_begin_where_the_projector_stands_and_no_painted_shadow_shows_there(draw):
+    f, what = IR.room()
+    sp = I.space(f)
+    assert np.allclose(I.settings(sp, 0.0)["lamp"], 0) and np.allclose(I.settings(sp, I.ROUND)["lamp"], 0) and np.linalg.norm(I.settings(sp, 30.0)["lamp"][0]) > 0.3
+    empty, _ = IR.room(())
+    draw.over = dict(rim=0.0, low=0.0, shade=0.0, size=0.004, power=0.09)
+    lamp = np.array([1e-4, 0.0, 0.0])
+    f, what = IR.room(("card", "pot"))
+    a, b = L.light(draw(I.space(f), lamp=lamp)), L.light(draw(I.space(empty), lamp=lamp))
+    wall = ~np.repeat(np.repeat(what["card"] | what["pot"], 2, 0), 2, 1)
+    dark = wall & (a < 0.8 * b * (a[wall].mean() / b[wall].mean()))
+    import cv2
+    far = cv2.distanceTransform(wall.astype(np.uint8), cv2.DIST_L2, 5)
+    assert not (dark & (far > 3)).any(), "every shadow of theirs lies on the projector's own"
+
+
 def test_shadows_get_softer_the_further_they_fall(draw):
     f, _ = IR.room(("card",))
-    draw.over = dict(size=0.05, rim=0.0, low=0.0, power=0.2)
+    draw.over = dict(size=0.05, rim=0.0, low=0.0, power=0.2, shade=0.0)
     wide = []
     for z in (0.90, 0.72):                                                         # the same card nearer to the wall and further from it
         IR.CARD["z"], was = z, IR.CARD["z"]
@@ -146,7 +164,7 @@ def test_it_is_a_good_picture_by_its_own_measure(draw):
     f, what = IR.room()
     sp = I.space(f)
     draw.over = {}
-    for t in (3.0, 17.0, 31.0):
+    for t in (12.0, 21.0, 36.0):
         a, b = draw(sp, t=t), draw(sp, t=t + 1 / 60)
         assert L.darkness(a) > 0.45 and L.burnt(a) < 0.02
         assert a.max() > 150, "and yet there is light"

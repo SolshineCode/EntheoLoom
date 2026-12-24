@@ -1,7 +1,7 @@
 """Optical illusions on a measured room: light that seems to belong to the real things in it.
 
 WHAT THE EYE SHALL BELIEVE
-    lamp       Somebody carries a lamp slowly through this room, and I cannot see it: every leaf, stem and fold throws its own shadow, and it moves.
+    lamp       The shadows of the plants come loose from the plants and wander: somebody carries two lamps slowly through this room, a golden and a blue one, and I cannot see them.
 
 WHAT GOOD MEANS HERE, as things that can be checked (stage.mapping.looking measures them, tests/stage/test_stage_illusions.py asks for them)
     dark ground       at least 45 % of the picture is darker than 4 % of full light: a projector cannot make black, so what is not lit must be left alone
@@ -36,8 +36,12 @@ WIDE = 3.2                     # the most it sees: tan of half its angle. As a r
 class Space(NamedTuple):
     """A measured room for the graphics card: rows from the top, one cell is `step` projector px."""
     form: object               # stage.mapping.forms.Form
-    way: object                # float32 (rows, cols, 4): the way each spot faces (towards the lens), and how deep the thing goes behind its face
+    way: object                # float32 (rows, cols, 4): the way each spot faces (towards the lens), and how much light comes through it from behind (a leaf)
     light: object              # float32 (rows, cols, 3): how strongly each spot gives light back, 0..1, or None
+    rim: object                # float32 (rows, cols of its own): projector px to the nearest known outline, above 0 inside; or None
+    leaves: object             # float32 (h, w, 4): stage.mapping.ways, the way along and across each leaf, rows from the top; or None
+    heart: tuple               # where the light has most to play with: the middle of what stands before the walls, and of what hangs or stands behind it
+    some: object               # a few hundred to a few thousand of the spots, for sums on the processor
 
 
 def places(f):
@@ -47,6 +51,27 @@ def places(f):
     y = (np.arange(rows) + 0.5) * f.step
     ray = np.stack([np.broadcast_to((x - f.centre[0]) / f.focal, (rows, cols)), np.broadcast_to(((y - f.centre[1]) / f.focal)[:, None], (rows, cols)), np.ones((rows, cols))], -1)
     return ray * f.data[..., :1]
+
+
+def calmed(n, z, rounds=10, walls=(), P=None):
+    """Directions without the scan's own noise: spread out on each surface, never over an edge; a flat wall is flat. What is larger than about 20 px stays, like the folds of a cloth."""
+    z = z.astype(np.float32)
+    ways = ((0, 1), (0, -1), (1, 0), (-1, 0))
+    k = [np.exp(-(np.abs(np.roll(z, w, (0, 1)) - z) / (0.35 * JUMP * z)) ** 2).astype(np.float32) * (np.clip(4 * ((np.roll(n, w, (0, 1)) * n).sum(-1) - 0.55), 0, 1)) for w in ways]
+    total = 1 + sum(k)
+    for _ in range(rounds):
+        s = n.copy()
+        for w, a in zip(ways, k):
+            s += np.roll(n, w, (0, 1)) * a[..., None]
+        n = s / total[..., None]
+    n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
+    for normal, at in walls:                                                       # (its normal, a point of it): what lies on it and faces its way is the wall itself
+        normal = np.asarray(normal, np.float32)
+        off = np.abs((P - np.asarray(at, np.float32)) @ normal)
+        on = np.clip(2.0 - off / 0.006, 0, 1) * np.clip(12 * ((n @ normal) - 0.90), 0, 1)
+        n = n + (normal - n) * on[..., None]
+        n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
+    return n.astype(np.float32)
 
 
 def facing(f, rounds=3):
@@ -75,19 +100,82 @@ def facing(f, rounds=3):
     return n.astype(np.float32)
 
 
-def space(f, light=None):
-    """What the looks need besides the form itself."""
+def standing_out(f, walls=None):
+    """How far each spot stands before the wall behind it."""
+    P, z, m = places(f), f.data[..., 0], f.data[..., 2] > 0.5
+    if walls:
+        return np.where(m, np.min([np.maximum((P - np.asarray(at)) @ np.asarray(n), 0) for n, at in walls], axis=0), 0).astype(np.float32)
+    try:
+        import cv2
+    except ImportError:
+        return np.zeros_like(z)
+    small = cv2.resize(np.where(m, z, 0).astype(np.float32), None, fx=0.25, fy=0.25, interpolation=cv2.INTER_NEAREST)
+    n = max(min(small.shape) // 3, 3) | 1
+    behind = cv2.morphologyEx(small, cv2.MORPH_CLOSE, np.ones((n, n), np.uint8))              # narrower than a third of the picture: a thing; what is round it: the wall
+    return np.where(m, np.maximum(cv2.resize(behind, z.shape[::-1], interpolation=cv2.INTER_LINEAR) - z, 0), 0).astype(np.float32)
+
+
+def rim_of(f, height):
+    """`rim` when no outlines were drawn: from the scan's own steps in depth."""
+    try:
+        import cv2
+    except ImportError:
+        return np.zeros((2, 2), np.float32) - 64
+    m = np.repeat(np.repeat((height > 0.02).astype(np.uint8), int(f.step), 0), int(f.step), 1)
+    if not m.any() or m.all():
+        return np.zeros((2, 2), np.float32) - 64
+    return np.clip(cv2.distanceTransform(m, cv2.DIST_L2, 5) - cv2.distanceTransform(1 - m, cv2.DIST_L2, 5), -64, 64).astype(np.float32)
+
+
+def _heart(f, height, leaf):
+    P, on = places(f), f.data[..., 2] > 0.5
+    a = leaf > 0.4
+    if a.sum() < 200:                                                             # no plants: whatever stands out
+        a = on & (height > 0.04)
+    all_ = P[on] if on.any() else P.reshape(-1, 3)
+    mid = np.median(all_, axis=0)
+    a = np.median(P[a], axis=0) if a.sum() >= 200 else mid
+    far = all_[np.abs(all_[:, 0] - a[0]) > 0.15]                                   # the larger side beside it
+    b = np.median(far[far[:, 0] > a[0]] if (far[:, 0] > a[0]).sum() > (far[:, 0] < a[0]).sum() else far[far[:, 0] < a[0]], axis=0) if len(far) > 200 else mid
+    return tuple(float(v) for v in a), tuple(float(v) for v in b)
+
+
+def space(f, light=None, walls=None, noisy=False, rim=None, leaves=None):
+    """What the looks need besides the form itself. walls: [(normal, a point), ...] of the measured flat walls. noisy: from a real scan."""
+    height = standing_out(f, walls)
     n = facing(f)
-    return Space(f, np.concatenate([n, np.zeros(n.shape[:2] + (1,), np.float32)], -1), light)
+    if noisy:
+        n = calmed(n, f.data[..., 0], walls=walls or (), P=places(f).astype(np.float32))
+    leaf = np.zeros(n.shape[:2], np.float32)
+    if light is not None:                                                                     # what stands before the wall and is green lets light through
+        g = np.sqrt(np.clip(light, 0, 1))
+        leaf = np.clip(height / 0.03, 0, 1) * np.clip(14 * (g[..., 1] - 0.5 * (g[..., 0] + g[..., 2])), 0, 1)
+    return Space(f, np.concatenate([n, leaf.astype(np.float32)[..., None]], -1), light, rim if rim is not None else rim_of(f, height), leaves, _heart(f, height, leaf), places(f)[::12, ::12][f.data[::12, ::12, 2] > 0.5])
 
 
 # ------------------------------------------------------------------ drawing
 
 _ROOM = """
-uniform sampler2D form, way_; uniform vec4 lens; uniform vec2 cells;            // lens: focal, centre, px a cell
+uniform sampler2D form, way_, rim_; uniform vec4 lens; uniform vec2 cells;            // lens: focal, centre, px a cell
 vec3 spot(vec2 px, float z){ return vec3((px - lens.yz) / lens.x, 1.0) * z; }
 vec2 uv_(vec2 px){ return px / (lens.w * cells); }
-"""
+#define JUMP %(J)f
+// What a pixel lights: the depth, the way it faces, whether light comes through, and whether anything is there. The scan knows an outline to a cell; here the outline is the smooth line through
+// those cells, so that no stairs show.
+vec4 facing_; float leaf_, here_;
+float surface(vec2 px){
+  vec2 at = px / lens.w - 0.5; ivec2 c = ivec2(round(at)); float lo = 1e9, hi = 0.0; vec4 g[9]; float w[9]; int k = 0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++, k++) { ivec2 q = clamp(c + ivec2(x, y), ivec2(0), ivec2(cells) - 1); g[k] = texelFetch(form, q, 0); vec2 d = at - vec2(c + ivec2(x, y)); w[k] = exp(-1.1 * dot(d, d));
+    if (g[k].b > 0.5) { lo = min(lo, g[k].r); hi = max(hi, g[k].r); } }
+  float mid = hi > lo * (1.0 + JUMP) ? 0.5 * (lo + hi) : 1e9, front = 0.0, all = 0.0, some = 0.0;
+  for (int i = 0; i < 9; i++) { all += w[i]; if (g[i].b > 0.5) { some += w[i]; if (g[i].r < mid) front += w[i]; } }
+  here_ = smoothstep(0.35, 0.60, some / all); if (some <= 0.0) { facing_ = vec4(0.0, 0.0, -1.0, 0.0); return 1.0; }
+  float line = textureLod(rim_, uv_(px), 0.0).r; bool near = front > 0.5 * some; if (abs(line) < 5.0 && front > 0.0 && front < some) near = line > 0.0;      // the map knows the outline better
+  float z = 0.0, n = 0.0; vec4 f = vec4(0.0); k = 0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++, k++) if (g[k].b > 0.5 && (g[k].r < mid) == near) { z += g[k].r * w[k]; n += w[k]; f += texelFetch(way_, clamp(c + ivec2(x, y), ivec2(0), ivec2(cells) - 1), 0) * w[k]; }
+  facing_ = vec4(normalize(f.xyz), f.w / n); return z / n;
+}
+""" % dict(J=JUMP)
 SHADOW_VS = "#version 330\n" + _ROOM + """
 uniform mat4 cast; uniform vec3 lamp; out float far_; flat out float torn;
 void main(){                                                                    // two triangles a cell; one at an edge belongs to what is nearer, up to its middle
@@ -108,42 +196,59 @@ SHADOW_FS = "#version 330\nin float far_; flat in float torn; out float o; void 
 
 LAMP_FS = "#version 330\n" + _ROOM + """
 out vec4 o;
-uniform sampler2D shadow; uniform mat4 cast; uniform vec3 lamp, tint, sky; uniform float power, size, reach, rows, rim, low, seed; uniform vec2 open_;
-float free_(vec3 P, vec3 N, vec2 at, out float blur){                            // how much of the lamp P sees
-  vec3 to = lamp - P; float far = length(to), slant = clamp(dot(N, to / far), 0.0, 1.0); blur = 0.0;
-  vec4 q = cast * vec4(P, 1.0); if (q.w <= 0.0) return 1.0;
+uniform sampler2D shadow0, shadow1, leaves_; uniform mat4 cast[2]; uniform vec3 lamp[2], tint[2], beam[2]; uniform vec2 open_[2]; uniform vec2 power, size;
+uniform float reach, rows, rim, low, seed, shade, wide_, lantern;
+float bent(float x){ return pow(1.0 + pow(x / 0.92, 3.0), -1.0 / 3.0); }        // straight up to about half of full light, then it bends and never burns out
+float map_(int k, vec2 uv){ return k == 0 ? textureLod(shadow0, uv, 0.0).r : textureLod(shadow1, uv, 0.0).r; }
+float free_(int k, vec3 P, vec3 N, vec2 at){                                     // how much of a lamp P sees
+  vec3 to = lamp[k] - P; float far = length(to), slant = clamp(dot(N, to / far), 0.0, 1.0);
+  vec4 q = cast[k] * vec4(P, 1.0); if (q.w <= 0.0) return 1.0;
   vec2 uv = q.xy / q.w * 0.5 + 0.5; if (any(lessThan(uv, vec2(0.002))) || any(greaterThan(uv, vec2(0.998)))) return 1.0;
-  float turn = 6.2832 * fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715)))), bias = 0.0016 + 0.0030 * (1.0 - slant), wide = size;
-  mat2 R = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+  float turn = 6.2832 * fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715))) + 0.5 * float(k));
+  float bias = 0.0016 + 0.0030 * (1.0 - slant) + min(0.45 / (%(C)f * min(open_[k].x, open_[k].y)) * q.w * sqrt(1.0 - slant * slant) / max(slant, 0.04), 0.05);
+  mat2 R = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)); vec2 open = open_[k] / max(q.w, 0.05) * size[k];
   float n = 0.0, sum = 0.0;
-  for (int i = 0; i < 12; i++) { float r = sqrt((float(i) + 0.5) / 12.0), a = 2.39996 * float(i); float d = textureLod(shadow, uv + R * vec2(cos(a), sin(a)) * r * wide * 1.2 / max(q.w, 0.05) * open_, 0.0).r;
-    if (d < far - bias) { n += 1.0; sum += d; } }
+  for (int i = 0; i < 10; i++) { float r = sqrt((float(i) + 0.5) / 10.0), a = 2.39996 * float(i); float d = map_(k, uv + R * vec2(cos(a), sin(a)) * r * 1.2 * open); if (d < far - bias) { n += 1.0; sum += d; } }
   if (n < 0.5) return 1.0;
-  float d = sum / n; blur = clamp((far - d) / d, 0.02, 3.0) * wide / max(q.w, 0.05) * 1.4;          // the further the shadow falls behind the thing, the softer
-  float s = 0.0; for (int i = 0; i < 20; i++) { float r = sqrt((float(i) + 0.5) / 20.0), a = 2.39996 * float(i) + 1.0; vec2 k = R * vec2(cos(a), sin(a)) * r * max(blur * open_, vec2(0.7 / %(C)f));
-    float e = textureLod(shadow, uv + k, 0.0).r; s += smoothstep(-bias, 0.0, e - far + 0.5 * bias); }
-  return s / 20.0;
+  float d = sum / n; vec2 blur = max(clamp((far - d) / d, 0.02, 3.0) * 1.4 * open, vec2(0.7 / %(C)f));        // the further the shadow falls behind the thing, the softer
+  float s = 0.0; for (int i = 0; i < 16; i++) { float r = sqrt((float(i) + 0.5) / 16.0), a = 2.39996 * float(i) + 1.0; s += smoothstep(-bias, 0.0, map_(k, uv + R * vec2(cos(a), sin(a)) * r * blur) - far + 0.5 * bias); }
+  return s / 16.0;
+}
+// A leaf's veins: the middle one, and those that leave it to both sides and curve towards the tip; thinner the further out.
+float veins(vec4 w, float px){
+  if (w.a < 0.5) return 0.0;
+  float c = abs(w.z), a = clamp(w.y, 0.0, 1.0), mid = smoothstep(0.020 + px, 0.004, c * (1.0 + 1.5 * a));
+  float k = (a - 0.95 * c - 0.55 * c * c) * 7.5 + 0.35 * step(0.0, w.z), f = abs(fract(k) - 0.5), side = smoothstep(0.5 - 0.10 * (1.0 - 1.3 * c) - 6.0 * px, 0.5 - 0.02, f) * smoothstep(0.75, 0.25, c);
+  float net = 0.35 * smoothstep(0.42, 0.5, abs(fract((c + 0.12 * sin(k * 6.2832)) * 26.0) - 0.5)) * smoothstep(0.6, 0.1, c);
+  return max(mid, max(0.75 * side, net));
 }
 void main(){
-  vec2 px = vec2(gl_FragCoord.x, rows - gl_FragCoord.y) * reach, uv = uv_(px);
-  vec4 g = textureLod(form, uv, 0.0); if (g.b < 0.02) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
-  ivec2 c = ivec2(px / lens.w); float mine = texelFetch(form, c, 0).r; if (abs(g.r - mine) > %(J)f * 0.5 * mine) g.r = mine;       // beside an edge the nearest cell says which surface this is
-  vec3 P = spot(px, g.r), N = normalize(textureLod(way_, uv, 0.0).xyz), own = texelFetch(way_, c, 0).xyz; if (dot(N, own) < 0.8) N = own;
-  vec3 to = lamp - P; float far = length(to); to /= far; float blur, face = dot(N, to), see = free_(P, N, gl_FragCoord.xy, blur);
-  float lit = max(face, 0.0) * see / (far * far + size * size);
+  vec2 px = vec2(gl_FragCoord.x, rows - gl_FragCoord.y) * reach; float mine = surface(px); if (here_ < 0.02) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  vec3 P = spot(px, mine), N = facing_.xyz; float leaf = facing_.w, line = textureLod(rim_, uv_(px), 0.0).r;
   // the projector's own light: weaker with distance and on slanted surfaces; ours makes up for it, as far as it can
-  float d2 = dot(P, P), own_ = max(dot(N, -P) / sqrt(d2), 0.0) / d2;
-  float make = 1.0 / max(own_, 0.22);
-  // a rim: the thing ends here, towards the lamp, and what lies beyond is further away
-  vec3 ahead = P + to * 0.02; vec2 way2 = ahead.xy / max(ahead.z, 0.05) * lens.x + lens.yz - px; float edge = 0.0;
-  if (length(way2) > 1e-4) { way2 = normalize(way2); for (int i = 1; i <= 6; i++) { float r = float(i) * 1.6; vec2 at = px + way2 * r; float z = texelFetch(form, ivec2(at / lens.w), 0).r; if (z > mine * 1.03) edge = max(edge, 1.0 - (r - 1.6) / 9.6); } }
-  float glow = edge * edge * rim * mix(0.25, 1.0, see) / (far * far + 0.05);
-  vec3 sum = (tint * (power * lit + glow) + sky * low * (0.35 + 0.65 * max(-N.y, 0.0)) ) * make * g.b;
-  sum = sum / (1.0 + max(max(sum.r, max(sum.g, sum.b)) - 0.75, 0.0));            // straight up to three quarters of full light, then it bends: nothing burns out
+  float d2 = dot(P, P), own_ = max(dot(N, -P) / sqrt(d2), 0.0) / d2, make = 1.0 / max(own_, 0.22);
+  // where the projector itself throws a shadow no light of ours can go. A soft shade round it makes it part of the scene instead of a hole in it
+  float beside = line < 0.0 && leaf < 0.5 ? 1.0 - shade * pow(clamp(1.0 + line / wide_, 0.0, 1.0), 2.0) : 1.0;
+  vec2 out_ = vec2(textureLod(rim_, uv_(px + vec2(2, 0)), 0.0).r - textureLod(rim_, uv_(px - vec2(2, 0)), 0.0).r, textureLod(rim_, uv_(px + vec2(0, 2)), 0.0).r - textureLod(rim_, uv_(px - vec2(0, 2)), 0.0).r);
+  out_ = -out_ / max(length(out_), 1e-3); float thin = line > 0.0 && line < 12.0 ? exp(-max(line - 0.6, 0.0) / 1.9) : 0.0;
+  float vein = leaf > 0.05 ? veins(textureLod(leaves_, uv_(px), 0.0), 0.002) : 0.0;
+  vec3 sum = vec3(0.13, 0.24, 0.55) * low;
+  for (int k = 0; k < 2; k++) {
+    if (power[k] <= 0.0) continue;
+    vec3 to = lamp[k] - P; float far = length(to); to /= far;
+    float face = dot(N, to), near_ = pow(0.5 + 0.5 * dot(-to, beam[k]), lantern) / (far * far + 0.004) * power[k];
+    if (near_ < 0.0006) continue;
+    float see = face > 0.0 || thin > 0.0 ? free_(k, P, N, gl_FragCoord.xy) : 0.0;
+    sum += tint[k] * near_ * max(face, 0.0) * see * (1.0 - 0.25 * vein * leaf);
+    sum += leaf * near_ * (0.60 * max(-face, 0.0) + 0.06) * mix(vec3(0.30, 0.85, 0.06), vec3(0.75, 1.0, 0.25), vein) * (0.55 + 1.5 * vein) * (0.35 + 0.65 * dot(tint[k], vec3(0.4, 0.5, 0.1)));      // behind the leaf: it glows through, the veins brighter
+    vec3 ahead = P + to * 0.02; vec2 way2 = ahead.xy / max(ahead.z, 0.05) * lens.x + lens.yz - px;
+    if (thin > 0.0) sum += tint[k] * near_ * rim * thin * pow(max(dot(out_, way2 / max(length(way2), 1e-3)), 0.0), 1.5) * mix(0.3, 1.0, see);                      // a rim on the lamp's side
+  }
+  sum *= make * here_ * beside; sum *= bent(max(sum.r, max(sum.g, sum.b)));
   vec3 e = pow(max(sum, 0.0), vec3(1.0 / 2.2));
   float d = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * seed, vec2(0.06711056, 0.00583715)))) - 0.5;
   o = vec4(max(e + d / 255.0 * step(0.002, max(e.r, max(e.g, e.b))), 0.0), 1.0);
-}""" % dict(C=CAST, J=JUMP)
+}""" % dict(C=CAST)
 
 
 class Illusions:
@@ -155,25 +260,28 @@ class Illusions:
         self.cast = ctx.program(vertex_shader=SHADOW_VS, fragment_shader=SHADOW_FS)
         self.lamp = ctx.program(vertex_shader=_FULL, fragment_shader=LAMP_FS)
         self.cast_vao, self.lamp_vao = ctx.vertex_array(self.cast, []), ctx.vertex_array(self.lamp, [])
-        self.shadow = ctx.texture((CAST, CAST), 1, dtype="f4")
-        self.shadow.filter, self.shadow.repeat_x, self.shadow.repeat_y = (moderngl.NEAREST, moderngl.NEAREST), False, False      # distances of two things must not be mixed
-        self.cast_fbo = ctx.framebuffer([self.shadow], ctx.depth_renderbuffer((CAST, CAST)))
-        self.space, self.some, self.texs, self.target = None, None, (), None
+        self.shadows, self.cast_fbos = [], []
+        depth = ctx.depth_renderbuffer((CAST, CAST))
+        for _ in (0, 1):
+            t = ctx.texture((CAST, CAST), 1, dtype="f4")
+            t.filter, t.repeat_x, t.repeat_y = (moderngl.NEAREST, moderngl.NEAREST), False, False      # distances of two things must not be mixed
+            self.shadows.append(t)
+            self.cast_fbos.append(ctx.framebuffer([t], depth))
+        self.space, self.texs, self.target = None, (), None
 
     def release(self):
-        for o in (self.cast_vao, self.lamp_vao, self.cast, self.lamp, self.cast_fbo, self.shadow, *self.texs, *(self.target or ())[1:]):
+        for o in (self.cast_vao, self.lamp_vao, self.cast, self.lamp, *self.cast_fbos, *self.shadows, *self.texs, *(self.target or ())[1:]):
             o.release()
 
     def _use(self, sp):
         if self.space is not sp:
             for t in self.texs:
                 t.release()
-            rows, cols = sp.form.data.shape[:2]
-            self.texs = tuple(self.ctx.texture((cols, rows), 4, a.astype("f4").tobytes(), dtype="f4") for a in (sp.form.data, sp.way))
+            tex = lambda a, n: self.ctx.texture((a.shape[1], a.shape[0]), n, np.ascontiguousarray(a, "f4").tobytes(), dtype="f4")
+            leaves = sp.leaves if sp.leaves is not None else np.zeros((2, 2, 4), np.float32)
+            self.texs = (tex(sp.form.data, 4), tex(sp.way, 4), tex(sp.rim, 1), tex(leaves, 4))
             for t in self.texs:
                 t.filter, t.repeat_x, t.repeat_y = (self.mgl.LINEAR, self.mgl.LINEAR), False, False
-            P, m = places(sp.form)[::12, ::12], sp.form.data[::12, ::12, 2] > 0.5
-            self.some = P[m]
             self.space = sp
         for k, t in enumerate(self.texs):
             t.use(k)
@@ -193,23 +301,31 @@ class Illusions:
         self._use(sp)
         f = sp.form
         rows, cols = f.data.shape[:2]
-        M, half = lamp_matrix(s["lamp"], s["aim"], self.some)
-        same = dict(form=0, way_=1, lens=(f.focal, *f.centre, f.step), cells=(float(cols), float(rows)), cast=M.T, lamp=tuple(float(x) for x in s["lamp"]))
+        same = dict(form=0, way_=1, rim_=2, leaves_=3, lens=(f.focal, *f.centre, f.step), cells=(float(cols), float(rows)))
         ctx.disable(self.mgl.BLEND | self.mgl.CULL_FACE)
         ctx.enable(self.mgl.DEPTH_TEST)
-        self._set(self.cast, **same)
-        self.cast_fbo.use()
-        ctx.viewport = (0, 0, CAST, CAST)
-        self.cast_fbo.clear(1e3, 1e3, 1e3, 1e3, depth=1.0)
-        self.cast_vao.render(self.mgl.TRIANGLES, vertices=(cols - 1) * (rows - 1) * 6)
+        casts, opens = [], []
+        for k in (0, 1):
+            M, half = lamp_matrix(s["lamp"][k], s["aim"][k], sp.some)
+            casts.append(M.T)
+            opens.append(0.5 / half)
+            if s["power"][k] <= 0:
+                continue
+            self._set(self.cast, cast=M.T, lamp=tuple(float(x) for x in s["lamp"][k]), **same)
+            self.cast_fbos[k].use()
+            ctx.viewport = (0, 0, CAST, CAST)
+            self.cast_fbos[k].clear(1e3, 1e3, 1e3, 1e3, depth=1.0)
+            self.cast_vao.render(self.mgl.TRIANGLES, vertices=(cols - 1) * (rows - 1) * 6)
         ctx.disable(self.mgl.DEPTH_TEST)
         if self.target is None or self.target[0] != size:
             for o in (self.target or ())[1:]:
                 o.release()
             t = ctx.texture(size, 4)
             self.target = (size, ctx.framebuffer([t]), t)
-        self.shadow.use(2)
-        self._set(self.lamp, shadow=2, open_=tuple(0.5 / half), reach=f.size[0] / size[0], rows=float(size[1]), **{k: s[k] for k in ("tint", "sky", "power", "size", "rim", "low", "seed")}, **same)
+        for k in (0, 1):
+            self.shadows[k].use(4 + k)
+        self._set(self.lamp, shadow0=4, shadow1=5, cast=np.array(casts), open_=np.array(opens), reach=f.size[0] / size[0], rows=float(size[1]),
+                  **{k: np.array(s[k], float) for k in ("lamp", "tint", "beam")}, **{k: s[k] for k in ("power", "size", "rim", "low", "seed", "shade", "wide_", "lantern")}, **same)
         self.target[1].use()
         ctx.viewport = (0, 0, *size)
         self.lamp_vao.render(self.mgl.TRIANGLES, vertices=3)
@@ -240,28 +356,34 @@ def lamp_matrix(at, to, points=None):
     return np.stack([row(r, 1 / half[0], mid[0]), row(u, 1 / half[1], mid[1]), depth, np.append(f, -(f @ at))]), half
 
 
+OPEN, ROUND = 16.0, 88.0       # seconds: how long the lamps take to leave the projector's place, and until they are back there
+
+
 def settings(sp, t, strength=0.7, speed=0.5, level=0.0, bass=0.0, hue=0.0, calm=False, lamp=None):
-    """The numbers of one frame. t: seconds of this look's own clock (it runs with `speed`). level, bass: what the music does, already slow."""
-    f = sp.form
-    P = sp_middle(sp)
+    """The numbers of one frame. t: seconds of this look's own clock (it runs with `speed`). level, bass: what the music does, already slow. lamp: one bare bulb there, for sums and tests.
+
+    Two lamps, gold and deep blue, begin at the projector's own place: there every shadow of theirs lies behind the thing that throws it, exactly on the real shadow the projector makes. Then they part
+    and wander round the plants, one one way and one the other, and out of each real shadow come a blue and a golden one. After a while they are back, and it begins again."""
     k = 0.35 if calm else 1.0
-    a = t * 0.16
-    x, y, z, wide, high = P
-    if lamp is None:                                                              # close to things, so that it lights a part of the room and its shadows are long; now before them, now behind
-        lamp = np.array([x + wide * (0.80 * math.sin(a) + 0.12 * math.sin(2.7 * a + 1.0)), y + high * (-0.15 + 0.55 * math.sin(1.31 * a + 0.6)), z * (0.80 + 0.08 * math.sin(0.83 * a + 2.0))])
-    warm = np.array([1.0, 0.72, 0.42])
+    here, there = np.array(sp.heart[0]), np.array(sp.heart[1])
+    ease = lambda x: (lambda y: y * y * y * (y * (6 * y - 15) + 10))(min(max(x, 0.0), 1.0))
+    u = t % ROUND
+    go = ease(u / OPEN) * ease((ROUND - u) / OPEN)
+    a = t * 0.13
+    around = lambda b: here + np.array([0.36 * math.sin(b) + 0.03 * math.sin(2.7 * b), -0.08 + 0.15 * math.sin(1.31 * b + 0.6), -0.20 - 0.09 * math.cos(b * 0.83)])
+    lamps = [np.asarray(lamp, float)] * 2 if lamp is not None else [go * around(a + 0.5), go * around(-0.87 * a - 0.9)]
+    aims = [here + (there - here) * (0.36 - 0.30 * math.cos(0.41 * a + q)) for q in (0.0, 2.0)]
+    beams, near = [], []
+    for p, q in zip(lamps, aims):
+        w = q - p
+        beams.append(w / max(np.linalg.norm(w), 1e-6))
+        d = np.sort(np.linalg.norm(sp.some - p, axis=1))
+        near.append(float(d[len(d) // 50]) if len(d) else 0.3)                      # the nearest things set how strong it is, as an eye would: it is never blinding
+    gold, blue = np.array([1.0, 0.60, 0.22]), np.array([0.07, 0.20, 1.0])
     if hue > 0.004:
         from .blocks import _colour
-        warm = 0.25 + 0.75 * _colour(hue)
-    return dict(lamp=np.asarray(lamp, float), aim=np.array([x, y, z * 1.02]), tint=tuple(warm), sky=(0.16, 0.26, 0.55), power=0.018 * (0.4 + 0.9 * strength) * (1 + 0.35 * k * level), size=0.030 + 0.012 * k * bass,
-                rim=0.008 * strength, low=0.004, seed=float(int(t * 60) % 64))
-
-
-def sp_middle(sp):
-    """(x, y, z, half width, half height) of what was measured."""
-    f = sp.form
-    P, m = places(f)[::4, ::4], f.data[::4, ::4, 2] > 0.5
-    q = P[m] if m.any() else P.reshape(-1, 3)
-    lo, hi = np.percentile(q, 4, axis=0), np.percentile(q, 96, axis=0)
-    c = (lo + hi) / 2
-    return float(c[0]), float(c[1]), float(np.percentile(q[:, 2], 80)), float(hi[0] - lo[0]) / 2, float(hi[1] - lo[1]) / 2
+        gold, blue = 0.18 + 0.82 * _colour(hue), 0.06 + 0.94 * _colour(hue + 0.5)
+    power = [(n * n + 0.004) * (0.12 + 0.44 * strength) * (0.22 + 0.78 * go) * q * (1 + 0.30 * k * level) for n, q in zip(near, (1.0, 1.15))]      # faint while they stand together
+    if lamp is not None:
+        power[1] = 0.0
+    return dict(lamp=lamps, aim=aims, beam=beams, tint=[gold, blue], power=tuple(power), size=(0.030 + 0.012 * k * bass, 0.036), rim=1.1 * strength, low=0.0012, shade=0.72, wide_=46.0, lantern=6.0 if lamp is None else 0.0, seed=float(int(t * 60) % 64))
