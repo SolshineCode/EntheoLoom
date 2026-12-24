@@ -1099,7 +1099,7 @@ class StageServer:
         return self._json(fn())
 
     def _midi_routes(self):
-        return {"/api/midi": ("GET", self.r_midi), "/api/figures": ("GET", self.r_figures), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
+        return {"/api/midi": ("GET", self.r_midi), "/api/figures": ("GET", self.r_figures), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap), "/api/check_picture.jpg": ("GET", self.r_check_picture),
                 "/api/automap/photo.jpg": ("GET", self.r_automap_photo), "/api/automap/view": ("POST", self.r_automap_view),
                 "/api/room/seen": ("GET", self.r_room_seen), "/api/room/seen/photo": ("POST", self.r_room_seen_photo),
                 "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}
@@ -1117,7 +1117,7 @@ class StageServer:
     def r_automap_photo(self, h, q, body):
         box = getattr(self.engine, "automap", None)
         i = q.get("i", ["0"])[0]
-        which = -1 if i == "room" else int(i) if i.isascii() and i.isdigit() and len(i) < 3 else 0      # room: the picture of several scans
+        which = -1 if i == "room" else -2 if i == "unseen" else int(i) if i.isascii() and i.isdigit() and len(i) < 3 else 0      # room: the picture of several scans
         data = box.photo(which) if box is not None else None
         if not data:
             raise _Reply(404, "no scan yet")
@@ -1191,6 +1191,20 @@ class StageServer:
 
     def r_hands_picture(self, h, q, body):
         data = self._hands(h).picture()
+        if not data:
+            raise _Reply(404, "no picture")
+        return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
+
+    # ---- Picture check (stage.picturecheck). Its words are in /api/live; these are its two pictures, for a browser on this computer only
+    def r_check_picture(self, h, q, body):
+        desk = getattr(self.engine, "picture", None)
+        if desk is None:
+            raise _Reply(404, "the picture check is not available in this run")
+        if h.headers.get("X-Agent") or h.headers.get("X-Stage-Client") != "panel":
+            raise _Reply(403, "pictures of the room are for the person, in the panel: an agent reads the words in stage_check")
+        if str(h.client_address[0]) not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            raise _Reply(403, "the webcam's picture stays on the computer that runs Stage")
+        data = desk.image("webcam" if q.get("what", ["map"])[0] == "webcam" else "map")
         if not data:
             raise _Reply(404, "no picture")
         return 200, "image/jpeg", data, {"Cache-Control": "no-store"}

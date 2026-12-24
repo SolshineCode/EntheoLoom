@@ -64,7 +64,7 @@ async function fetchAuto(force) {
       if (r.running) A.applied = false;
       A.data = r; A.rev = r.rev;
       if (r.scan && r.scan !== A.photoOf && r.photo) loadPhoto(r.scan);
-      loadPics(r); loadRoom(r);
+      loadPics(r); loadRoom(r); loadGone(r);
       paint();
     }
   } catch { /* the next live packet asks again */ } finally { A.busy = false; }
@@ -89,6 +89,18 @@ async function loadPics(d) {
   paint();
 }
 
+// What no scan has seen yet, in red, as the projector sees the room.
+async function loadGone(d) {
+  const want = d.places ? d.places.id + ':' + d.places.places : '';
+  if (want === (A.goneOf || '')) return;
+  A.goneOf = want;
+  const b = want ? await getBlob('/api/automap/photo.jpg?i=unseen').catch(() => null) : null;
+  if (A.goneOf !== want) return;
+  if (A.gone) URL.revokeObjectURL(A.gone);
+  A.gone = b ? URL.createObjectURL(b) : null; A.sig = '';
+  paint();
+}
+
 // The whole room as the projector sees it, from several scans (view -1).
 async function loadRoom(d) {
   const want = d.room ? JSON.stringify(d.room) + d.scan : '';
@@ -108,7 +120,7 @@ function paint() {
   [...el.steps.children].forEach((li, i) => { li.classList.toggle('on', i === step); li.classList.toggle('past', i < step); if (i === step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
   if (phase === 'working') { paintWorking(d); return; }
   if (A.drag) return;
-  const sig = JSON.stringify([phase, d.rev, A.pick, A.photo, A.pics, A.room, A.view, A.agreed, photoNote()]);
+  const sig = JSON.stringify([phase, d.rev, A.pick, A.photo, A.pics, A.room, A.gone, A.view, A.agreed, photoNote()]);
   if (sig === A.sig) return;
   A.sig = sig;
   A.working = false;
@@ -138,11 +150,17 @@ const para = (text, cls) => h('p', { class: cls || '', text });
 function roomBlock(d) {
   const agree = h('input', { type: 'checkbox', id: 'auto-agree-more' }), r = d.room;
   const more = btn('Scan from here too', () => send('scan', Object.assign({ agree: true, more: true }, A.camera !== null ? { camera: A.camera } : null)), '', { title: 'Keeps the scan you have and adds one from where the webcam stands now.', disabled: true });
-  agree.addEventListener('change', () => { more.disabled = !agree.checked; });
+  const p = d.places, last = p && p.unsure > 0 ? btn('Did the projector stand still?', () => send('settle', Object.assign({ agree: true }, A.camera !== null ? { camera: A.camera } : null)), '', { title: 'Put the laptop back to about where it stood first. Three still pictures, a few seconds: they show whether the projector was moved between the scans.', disabled: true }) : null;
+  agree.addEventListener('change', () => { more.disabled = !agree.checked; if (last) last.disabled = !agree.checked; });
   return h('details', { class: 'auto-more', open: '' }, h('summary', { text: 'The whole room (' + d.scans + ' scan' + (d.scans === 1 ? '' : 's') + ')' }),
     h('p', { text: 'For a room with walls, a ceiling and things in it. Scan, move only the webcam to the other side, scan again. Two or three places are enough. Then put them together: walls end in clean corners, and leaves and other things are found by their shadows.' }),
+    p ? h('p', { class: 'auto-say', role: 'status', 'data-ui': 'auto.places', text: p.words }) : null,
+    p && p.missing > 0.004 && A.gone ? h('figure', { class: 'auto-gone' }, h('img', { src: A.gone, alt: 'The room as the projector sees it. Red stripes: what no scan has seen yet, ' + (p.missing * 100).toFixed(0) + '% of the picture.' }),
+      h('figcaption', { class: 'dim', text: 'Red: not seen yet, ' + (p.missing * 100).toFixed(0) + '%. ' + (p.hint || '') })) : null,
+    p && p.missing > 0.004 ? h('div', { class: 'row-inline' }, btn(d.red ? 'Take the red down' : 'Show it on the wall', () => send('unseen', { on: !d.red }), 'toggle' + (d.red ? ' on' : ''), { 'aria-pressed': String(!!d.red), title: 'Still red light on the wall where no scan has seen anything yet. It stands still and replaces the show until you take it down.' })) : null,
+    p && p.still ? h('p', { class: p.moved ? 'auto-bad' : p.unsure ? 'auto-fix' : 'auto-say', text: p.still }) : null,
     h('label', { class: 'auto-agree', for: 'auto-agree-more' }, agree, h('span', { text: 'The warning above still holds: no one here is sensitive to flashing light or stripes, and the webcam may take pictures.' })),
-    h('div', { class: 'row-inline' }, more, btn('Put the room together', () => send('room'), d.scans > 1 ? 'primary' : '', { title: 'Uses the kept scans; no pattern is shown. It takes a minute or two and changes nothing until you accept.' })),
+    h('div', { class: 'row-inline' }, more, last, btn('Put the room together', () => send('room'), d.scans > 1 && !(p && p.worth) ? 'primary' : '', { title: 'Uses the kept scans; no pattern is shown. It takes a minute or two and changes nothing until you accept.' })),
     r && r.unseen > 0.002 ? h('p', { class: 'auto-fix', text: 'Red in the picture: ' + (r.unseen * 100).toFixed(1) + '% that no scan has seen. It is treated as wall. A scan from the other side of what stands there would settle it.' }) : null);
 }
 const kinds = { ok: 'OK', warn: 'Look', fail: 'Fix' };
@@ -229,6 +247,7 @@ function row(p, i, d) {
   head.firstChild.addEventListener('click', () => { A.pick = i; A.sig = ''; paint(); });
   const kids = [head];
   if (p.trust !== 'good') kids.push(para(p.words, 'auto-fix'));
+  if (p.maybe) kids.push(h('div', { class: 'row-inline', role: 'group', 'aria-label': 'Is this ' + p.maybe.name + '?' }, h('b', { text: 'Is this "' + p.maybe.name + '"?' }), btn('Yes', () => send('set', { i, same: true }), '', { title: 'It gets the name and the look of the one you have, and its new place.' }), btn('No', () => send('set', { i, same: false }), '', { title: 'It is something new.' })));
   if (p.match !== undefined && p.match !== null) kids.push(pickBox('You have this one already' + (p.edited ? ', changed by hand' : ''), d.choices.map((c) => [c, CHOICE_WORDS[c]]), p.choice, (v) => send('set', { i, choice: v }),
     'Keep mine changes nothing. Take the new one replaces the shape. New one, with my changes puts what you moved on top of the new measurement.'));
   if (on && p.view === -1) {
