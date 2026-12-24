@@ -93,6 +93,24 @@ def test_in_every_room_all_that_must_be_seen_is_seen(name):
     assert rx >= 0 and ry >= 0 and rx + rw <= 1.0001 and ry + rh <= 1.0001
 
 
+@pytest.mark.parametrize("name", ROOMS)
+def test_the_neighbours_part_of_the_picture_is_never_shown_and_a_drawing_that_can_change_its_shape_fills_the_surface(name):
+    """One picture holds two: the main one in its left three fifths, what the walls get in the rest."""
+    s = studio()
+    s.surfaces[0]["content"] = "glow"
+    s.surfaces[1]["source"] = dict(mode="rect", rect=[0.0, 0.0, 0.6, 1.0])
+    l = dict(layer=md.Layer("x").to_json(), slot=md.ClipSlot(dict(id="gen:rings", name="Rings", beats=4, frames=1, fps=1)).to_json(), proportion=["gen/count"])
+    for layers in ((), (l,)):
+        p, sset = P.clean(P.capture(s, layers, name="Two in one")), ROOMS[name]()
+        f = P.fit(p, sset)
+        x, y, w, h = next(x for x in f.surfaces if x["id"] == f.main)["source"]["rect"]
+        assert p["main"]["frame"] == [0.0, 0.0, 0.6, 1.0] and x >= 0 and x + w <= 0.6001 and y >= 0 and y + h <= 1.0001
+    x0, y0, x1, y1 = shown(sset, f.main, (x, y, w, h))
+    if name != "half_hidden":
+        assert x0 <= 0.06 and x1 >= 0.54 and y0 <= 0.06 and y1 >= 0.94                      # nearly all of it, whatever the shape
+    assert not any("wider" in t or "higher" in t for t in f.says)
+
+
 def test_the_shapes_of_the_room_stay_as_they_are():
     sset = testroom.sset((1920, 1200))
     before = copy.deepcopy(sset.surfaces)
