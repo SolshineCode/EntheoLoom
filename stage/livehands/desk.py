@@ -25,7 +25,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ..drivers import HAND_SOURCES as SOURCES
-from . import camera as _camera, drive, gesture as G, model as _model, moves as _moves, retarget as R
+from . import camera as _camera, drive, gesture as G, model as _model, moves as _moves, retarget as R, track as _track
 from .check import Check
 from .forms import form
 from .signs import Judge, References
@@ -233,6 +233,22 @@ class _Person:
         return np.array([min(max(0.32 + (out - 0.35) * k, -0.10), 0.85), min(max(up * 0.5 * k, -0.48), 0.42)])
 
 
+def tune(people, smoothing, references):
+    """How calm the hands are, and by whose hands they are judged: by the person's own open hand, fist and touches where they have shown them. One hand stands in for the other."""
+    for s, p in people.items():
+        p.tune(smoothing)
+        p.judge.ref = References.read(references.get(s) or references.get(SIDES[1 - SIDES.index(s)]) or {})
+
+
+def look(tracker, people, reach, bgr, t):
+    """All the work on one picture: ({side: Seen}, [sides that pushed], {side: (signs, points, flat)} for the check, how bright it was, the side that only waited its turn). Done by
+    stage.livehands.apart in a process of its own; here only in tests."""
+    hands = tracker.see(bgr, t)
+    pushed = [h.side for h in hands if people[h.side].take(h, t, reach)]
+    return ({h.side: people[h.side].seen for h in hands}, pushed, {h.side: (people[h.side].judge.signs, h.points, h.flat) for h in hands}, getattr(tracker, "bright", 255.0),
+            getattr(tracker, "waiting", None))
+
+
 class _Drawn:
     """One of the two drawn hands: how much it is held, eased; and what it does."""
 
@@ -271,7 +287,6 @@ class LiveHands:
         self.note = ("", -math.inf)                                    # what went wrong with a file, and when
         self.people = {s: _Person(s) for s in SIDES}
         self._tune()
-        self._refer()
         self.check, self.checked = None, None                          # the guided check that runs; what the last one found
         self.drawn, self._else = (_Drawn(), _Drawn()), [None, None]
         self.playing, self._move, self._play_t, self._play_hold = "", None, 0.0, 0.0
@@ -281,6 +296,7 @@ class LiveHands:
         self.recent, self.pushes = collections.deque(maxlen=6), collections.deque(maxlen=32)
         self._showing, self._fired = {}, {}
         self._box, self._wake, self._thread, self._over = None, threading.Event(), None, False
+        self._tracker, self._died = None, -math.inf
         self.rate, self.readings, self._drawn_n, self._read_t, self.work_ms = 0.0, 0, 0, None, 0.0
         self._delays = collections.deque(maxlen=300)
         self.light, self._wanted, self._small = "", -math.inf, None
@@ -291,8 +307,9 @@ class LiveHands:
         path = _model.find(self.state_dir)
         if path is None:
             raise FileNotFoundError(_model.HINT)
-        from .track import Tracker
-        return Tracker(_model.read(path))
+        _model.read(path)                                             # that it is the right file is said here, in this process
+        from .apart import Apart
+        return Apart(path)
 
     def _picture(self, bgr, t):
         self._box = (bgr, t)                                           # the newest one wins; an older one is never worked on
@@ -306,12 +323,12 @@ class LiveHands:
             box, self._box = self._box, None
             if not self.on:
                 self._small = None
-                if tracker is not None:
-                    tracker.forget()
+                if tracker is not None:                               # nothing of it stays while the camera is off
+                    self._tracker = tracker = _ended(tracker)
                 continue
             if tracker is None:
                 try:
-                    tracker = self._make()
+                    self._tracker = tracker = self._make()
                 except Exception as ex:   # noqa: BLE001
                     self.error = "Live hands needs the package opencv-python" if isinstance(ex, ImportError) else str(ex)[:300] or type(ex).__name__
                     self.on = False
@@ -322,25 +339,30 @@ class LiveHands:
                 continue
             try:
                 self.read(tracker, *box)
+            except (EOFError, OSError):   # its process has gone: a new one, unless that happens again at once
+                self._tracker = tracker = _ended(tracker)
+                if self.on and time.monotonic() - self._died < 10:
+                    self.error, self.on = "The hands' recognition stopped twice in a row. Switch the camera on again to try once more", False
+                    self.camera.stop()
+                self._died = time.monotonic()
             except Exception as ex:       # noqa: BLE001  one bad picture
                 self.log(f"live hands: {type(ex).__name__}: {ex}")
+        _ended(tracker)
 
     def read(self, tracker, bgr, t):
         """One picture to one reading. (The hands' thread; tests call it themselves.)"""
         begin = time.perf_counter()
-        hands = tracker.see(bgr, t)
+        seen, pushed, raw, bright, waiting = tracker.look(bgr, t, self.c) if hasattr(tracker, "look") else look(tracker, self.people, self.c["reach"], bgr, t)
         if not self.on:
             return
-        from .track import DARK, DIM
-        bright = getattr(tracker, "bright", 255.0)
-        self.light = "too dark" if bright < DARK else "dim" if bright < DIM else "good"
-        for h in hands:
-            if self.people[h.side].take(h, t, self.c["reach"]):
-                self.pushes.append(h.side)
+        self.light = "too dark" if bright < _track.DARK else "dim" if bright < _track.DIM else "good"
+        for side, one in seen.items():
+            self.people[side].seen = one
+        self.pushes.extend(pushed)
         check = self.check
         if check is not None:
-            check.add(t, {h.side: dict(name=p.seen.name, sure=round(p.seen.sure, 3), closed=p.seen.curl[1:], touch=p.seen.touch, signs=p.judge.signs, points=h.points, flat=h.flat, bright=bright)
-                          for h in hands for p in [self.people[h.side]]}, getattr(tracker, "waiting", None))
+            check.add(t, {side: dict(name=p.name, sure=round(p.sure, 3), closed=p.curl[1:], touch=p.touch, signs=raw[side][0], points=raw[side][1], flat=raw[side][2], bright=bright)
+                          for side, p in seen.items()}, waiting)
         if self._now() - self._wanted < 2.0:
             f = max(1, bgr.shape[1] // 320)
             self._small = np.ascontiguousarray(bgr[::f, ::f])
@@ -430,7 +452,7 @@ class LiveHands:
                 self.check.begin(self._now())
         if "reference" in v:
             self.c["references"] = taken
-            self._refer()
+            self._tune()
             self._keep({k: self.c[k] for k in KEPT})
 
     def _may(self, v):
@@ -453,14 +475,7 @@ class LiveHands:
         return [x for x in self.c["triggers"] if (x["gesture"], x["hand"]) != (t["gesture"], t["hand"])]
 
     def _tune(self):
-        for p in self.people.values():
-            p.tune(self.c["smoothing"])
-
-    def _refer(self):
-        """How each hand is judged: by the person's own open hand, fist and touches where they have shown them. One hand stands in for the other."""
-        r = self.c["references"]
-        for s, p in self.people.items():
-            p.judge.ref = References.read(r.get(s) or r.get(SIDES[1 - SIDES.index(s)]) or {})
+        tune(self.people, self.c["smoothing"], self.c["references"])
 
     def _learned(self):
         """The person's own references from the last check, for settings.json. ValueError when it did not see enough."""
@@ -749,6 +764,12 @@ class LiveHands:
         self._over, self.on, self._box, self._small = True, False, None, None
         self._wake.set()
         self.camera.close()
+        _ended(self._tracker)                                         # whoever waits for its answer goes on
+
+
+def _ended(tracker):
+    if tracker is not None and hasattr(tracker, "close"):
+        tracker.close()
 
 
 def without(reason):

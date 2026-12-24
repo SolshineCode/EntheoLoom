@@ -75,26 +75,32 @@ def light(bgr):
 
 
 class Tracker:
-    def __init__(self, data, cv=None):
-        """data: the bytes of the model file (stage.livehands.model.read)."""
+    def __init__(self, data, cv=None, pair=False):
+        """data: the bytes of the model file (stage.livehands.model.read). pair: both hands are looked at at the same time, each by a network of its own on a thread of its own, and the search
+        for a second hand goes on beside them (stage.livehands.apart, with cv2.setNumThreads(1))."""
         if cv is None:
             import cv2 as cv
         self.cv = cv
         with zipfile.ZipFile(BytesIO(data)) as z:
             self.palms, self.marks = (cv.dnn.readNetFromTFLite(np.frombuffer(z.read(n), np.uint8)) for n in ("hand_detector.tflite", "hand_landmarks_detector.tflite"))
+            self.second = cv.dnn.readNetFromTFLite(np.frombuffer(z.read("hand_landmarks_detector.tflite"), np.uint8)) if pair else None
+        self.pair, self._search = None, None
+        if pair:
+            from concurrent.futures import ThreadPoolExecutor
+            self.pair = ThreadPoolExecutor(3, thread_name_prefix="hand")
         self.anchors = anchors()
         self.squares, self.looked, self.bright = [], -math.inf, 0.0
         self.waiting = None                                           # "left" or "right": the hand that was not looked at in this picture, only because of turns
         self.turns, self._took, self._clock = False, 0.0, time.perf_counter      # on a busy computer: one hand a picture, so that each reading is fresh
 
     def forget(self):
-        self.squares, self.looked = [], -math.inf
+        self.squares, self.looked, self._search = [], -math.inf, None
 
     def see(self, bgr, t=0.0):
         """The hands in a picture (h, w, 3, uint8) taken at t seconds. In `turns` only one of two followed hands is in it; the other one comes with the next picture."""
         begin, both = self._clock(), len(self.squares) == HANDS
         out = self._see(bgr, t)
-        if both and len(self.squares) == HANDS:
+        if both and len(self.squares) == HANDS and self.pair is None:
             took = self._clock() - begin
             self._took += (took - self._took) * (0.15 if self._took else 1.0)
             if self._took > SLOW and not self.turns:
@@ -109,18 +115,30 @@ class Tracker:
             bgr = self.cv.convertScaleAbs(bgr, alpha=min(110.0 / max(self.bright, 1.0), 4.0))
         squares = list(self.squares)
         if len(squares) < HANDS and (not squares or not 0 <= t - self.looked < LOOK_EVERY):
-            self.looked = t
-            squares += [(*s, None) for s in self._palms(bgr)]
+            if self.pair is None or not squares:
+                self.looked, self._search = t, None
+                squares += [(*s, None) for s in self._palms(bgr)]
+            elif self._search is None:                                # one hand is followed: it does not wait for the search
+                self.looked, self._search = t, self.pair.submit(self._palms, bgr)
+        if self._search is not None and self._search.done():
+            found, self._search = self._search.result(), None
+            squares += [(*s, None) for s in found]
         out, kept, h = [], [], bgr.shape[0]
         if self.turns and len(squares) == HANDS:
             other, squares = squares[1], squares[:1]
             kept.append(other)                                        # it is first in the next picture
+        ahead = {}
+        if self.pair is not None:                                     # the first two that are not the same hand, at the same time
+            two = squares[:1] + [s for s in squares[1:] if math.hypot(s[0] - squares[0][0], s[1] - squares[0][1]) >= 0.35 * squares[0][2]][:1]
+            if len(two) == 2:
+                other = self.pair.submit(self._marks, bgr, two[1], self.second)
+                ahead = {two[0]: self._marks(bgr, two[0]), two[1]: other.result()}
         for sq in squares:
             if len(out) == HANDS:
                 break
             if any(math.hypot(sq[0] - k[0], sq[1] - k[1]) < 0.35 * k[2] for k in kept):      # that one is followed already
                 continue
-            got = self._marks(bgr, sq)
+            got = ahead[sq] if sq in ahead else self._marks(bgr, sq)
             if got is None:
                 continue
             nxt = from_points(got[0])
@@ -168,14 +186,15 @@ class Tracker:
             out.append(square(to(m @ lo[g]), to(m @ hi[g]), _turned(wrist, knuckle), 2.6, 0.5))
         return out
 
-    def _marks(self, bgr, sq):
+    def _marks(self, bgr, sq, net=None):
         """(points in pixels (21, 3), points in space (21, 3), right: 0..1, score) of the hand in a square, or None."""
         cx, cy, side, turn = sq[:4]
         k, c, s = side / 224.0, math.cos(turn), math.sin(turn)
         m = np.array([[k * c, -k * s, cx - 112 * k * c + 112 * k * s], [k * s, k * c, cy - 112 * k * s - 112 * k * c]])
         crop = self.cv.warpAffine(bgr, m, (224, 224), flags=self.cv.INTER_LINEAR | self.cv.WARP_INVERSE_MAP, borderMode=self.cv.BORDER_CONSTANT)
-        self.marks.setInput(self.cv.dnn.blobFromImage(crop, 1 / 255.0, swapRB=True))
-        flat, there, right, world = (x.reshape(-1) for x in self.marks.forward(["Identity", "Identity_1", "Identity_2", "Identity_3"]))
+        net = net or self.marks
+        net.setInput(self.cv.dnn.blobFromImage(crop, 1 / 255.0, swapRB=True))
+        flat, there, right, world = (x.reshape(-1) for x in net.forward(["Identity", "Identity_1", "Identity_2", "Identity_3"]))
         if not np.isfinite(flat).all() or not np.isfinite(world).all() or not float(there[0]) > SURE:
             return None
         p, q = flat.reshape(21, 3).astype(float), world.reshape(21, 3).astype(float)

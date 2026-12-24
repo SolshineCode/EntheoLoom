@@ -48,12 +48,18 @@ def main(argv=None):
     ap.add_argument("--seconds", type=float, default=40.0)
     ap.add_argument("--model")
     ap.add_argument("--size", default="1920x1080")
-    ap.add_argument("--shot")
+    ap.add_argument("--threads", type=int, help="processor threads for each hand's network")
+    ap.add_argument("--inside", action="store_true", help="the recognition in Stage's own process, as it was until 2026-12-23, to compare")
     a = ap.parse_args(argv)
     import hand_pictures as P
     from stage import app, engine as E
     from stage.livehands import model
+    from stage.livehands import apart, desk as D, track as T
     from stage.sources import camera
+    if a.threads:
+        apart.Apart.__init__.__defaults__ = (a.threads, True)
+    if a.inside:
+        D.LiveHands._load = lambda self: T.Tracker(model.read(a.model or model.find()))
     if a.model:
         model.HERE = Path(a.model)
     pics = [[P.picture([(P.POSES[k], "right", P.PALM, (0.3, 0.85), 0.55), (P.POSES[k], "left", P.PALM, (0.7, 0.85), 0.55)], size=(640, 480), seed=i) for i in range(6)] for k in ("open", "fist")]
@@ -87,19 +93,7 @@ def main(argv=None):
         for p, v in (("room_on", 1), ("room_kind", 6), ("room_hands", 2), ("room_hand_life", 0.3)):
             e.submit(dict(cmd="set", path=f"comp/{p}", value=v), source="panel")
         time.sleep(8)
-        box["before"] = e.live()["fps"]                               # what the drawing does without Live hands
-        from stage.livehands import desk as D, track as T
-        see, fit, marks, spent = T.Tracker.see, D.R.fit, T.Tracker._marks, box.setdefault("spent", dict(see=[], one=[], fit=[], take=[]))
-
-        def clocked(fn, name):
-            def run(*x, **k):
-                t = time.perf_counter()
-                try:
-                    return fn(*x, **k)
-                finally:
-                    spent[name].append((time.perf_counter() - t) * 1000)
-            return run
-        T.Tracker.see, D.R.fit, T.Tracker._marks, D._Person.take = clocked(see, "see"), clocked(fit, "fit"), clocked(marks, "one"), clocked(D._Person.take, "take")
+        box["on"] = time.monotonic()
         desk, steps = box["desk"], box.setdefault("steps", [])
         read, show = desk.read, desk.frame
 
@@ -116,6 +110,7 @@ def main(argv=None):
         desk.read, desk.frame = reading, shown
         e.submit(dict(cmd="livehands", on=True), source="panel")
         time.sleep(a.seconds)
+        box["off"] = time.monotonic()
         box["packet"], box["fps"], box["errors"], box["work"] = e.live()["livehands"], e.live()["fps"], e.live()["errors"], box["desk"].work_ms
         box["turns"] = box["desk"].rate
         import _thread
@@ -143,8 +138,8 @@ def main(argv=None):
     p = box.get("packet", {})
     row = lambda x: f"median {np.median(x):.0f} ms, 95 % under {np.percentile(x, 95):.0f} ms ({len(x)} movements)" if len(x) else "nothing measured"
     print(f"frames a second {box.get('fps')}; readings a second {p.get('readings_per_s')}; work on a picture {box.get('work', 0):.0f} ms; a reading is {p.get('delay_ms')} ms old when it is drawn (median)")
-    print("frames a second before Live hands was on:", box.get("before"), "| medians:", ", ".join(f"{k} {np.median(v[5:]):.0f} ms ({len(v)})" for k, v in box.get("spent", {}).items() if len(v) > 5),
-          " (see: a whole picture; one: the network for one hand; fit: the pose of one hand)")
+    many = lambda a_, b_: ((f[:, 0] >= a_) & (f[:, 0] < b_)).sum() / (b_ - a_)
+    print(f"frames drawn a second: {many(box['on'] - 6, box['on']):.1f} before Live hands was on, {many(box['on'] + 6, box['off']):.1f} with it")
     st = np.array([x for x in box.get("steps", [])[10:] if x[3] is not None], float)
     if len(st):
         part = lambda a, b: f"{np.median((st[:, b] - st[:, a]) * 1000):.0f} / {np.percentile((st[:, b] - st[:, a]) * 1000, 95):.0f}"
