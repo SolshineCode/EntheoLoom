@@ -63,7 +63,7 @@ def test_the_drawn_fingertip_is_on_the_thing_when_it_touches_and_on_the_beat(do,
             tips = [f for f in s.r.sweeps.hands.fingertips()]
             near = min(math.hypot(f[0] - x, f[1] - y) for k, f in enumerate(tips) if k % 5 == 1)
             got.append((s.beat - beat, near, name, sid))
-    run(s, 16, look)
+    run(s, 28, look)                                                    # an act takes 6 to 8 s, from the wall and back into it
     assert len(got) >= 3, "it plays"
     assert all(-1e-9 <= late < 0.07 for late, *_ in got), "on the beat, to a frame"
     assert max(near for _, near, *_ in got) < 1.0, "to a pixel"
@@ -98,7 +98,7 @@ def test_no_hand_ever_does_what_no_person_could(name):
 @pytest.mark.parametrize("do", P.ACTIONS)
 def test_every_act_is_one_a_person_could_do_at_any_tempo(do):
     for bpm in (74.0, 175.0):
-        p, w, acts = anatomy.run("flat", 22, bpm=bpm, **only(do))
+        p, w, acts = anatomy.run("flat", 30, bpm=bpm, **only(do))
         assert acts[do] and w.found["any"] == 0, (bpm, dict(w.found), w.worst)
 
 
@@ -150,7 +150,7 @@ def test_it_chooses_by_itself_takes_turns_and_rests():
             if (h, p.hit) not in hands:
                 hands.append((h, p.hit))
         busy.append(bool(s.r.play.plans))
-    run(s, 60, look)
+    run(s, 90, look)
     assert {n for _, n, *_ in s.r.play.log} and len(hands) >= 8
     assert {h for h, _ in hands} == {0, 1}
     assert 0.2 < np.mean(busy) < 0.95, "there are rests"
@@ -158,6 +158,21 @@ def test_it_chooses_by_itself_takes_turns_and_rests():
     some = []
     run(quiet, 60, lambda: some.append(bool(quiet.r.play.plans)))
     assert 0 < np.mean(some) < np.mean(busy)
+
+
+def test_the_hands_take_the_walls_colour_slowly_and_as_soon_as_it_is_seen():
+    p = Stand().r.play
+    p._dt = 1 / 30
+    look = dict(tone=(0.2, 0.5), steps=4, fronts=[-9.0, -9.0])
+    old = p._kin(look)
+    new = [p._kin(dict(look, fronts=[0.5, -9.0])) for _ in range(300)]
+    p._hue = None
+    goal = p._kin(dict(look, steps=5))                                  # the same colour, once its front has left the picture
+
+    def off(a, b):
+        return abs(math.remainder(a - b, 1.0))
+    assert off(old, goal) > 0.02 and off(new[-1], goal) < 0.002
+    assert off(new[0], old) < 0.05 * off(old, goal), "no jump"
 
 
 def test_a_bare_wall_is_enough_and_so_is_a_mapping_without_shapes():
@@ -440,7 +455,7 @@ def test_blocks_sink_in_where_they_are_knocked_and_hands_stand_before_them(ctx):
         pic = show.frame(values=v, dt=1 / 60, settle=False)
         time.sleep(0.002)
     assert show.out.gate.error == "" and st.room.sweeps.hands.on
-    assert len(st.room.sweeps.hands.fingertips()) == 10 and pic.max() > 100
+    assert len(st.room.sweeps.hands.fingertips()) in (5, 10) and pic.max() > 100      # one hand or both; one that waits in the wall has no fingertips
     light = []
     for on in (1.0, 0.5, 0.02):
         for _ in range(3):

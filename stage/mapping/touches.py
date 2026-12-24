@@ -9,7 +9,7 @@
                tremble  the lines of a leaf tremble like a string, and light runs along it to both sides
                glow     the thing fills with light from within
                sparks   a few sparks jump up from it
-               print    light in the shape of the hand itself, as it was drawn when it touched (`shape`); soft, and it fades
+               print    a breath of light where the hand lay: its own edge, as it was drawn when it touched (`shape`), and the pads of its fingers
                pull     the lines are drawn along to where the finger is and snap back when it lets go
                trail    a line of light where the finger went
                none     nothing
@@ -25,7 +25,7 @@ MOST, TRAIL = 8, 12
 HOW = ("knock", "drum", "land", "pluck", "brush", "press", "pinch", "draw", "hold")
 ANSWERS = ("own", "ripple", "tremble", "glow", "sparks", "print", "pull", "trail", "none")
 CODE = dict(ripple=1, tremble=2, glow=3, sparks=4, print=5, pull=6, trail=7)
-LASTS = dict(ripple=4.0, tremble=3.8, glow=4.2, sparks=1.3, print=6.0, pull=2.0, trail=4.5)      # seconds after the touch is over
+LASTS = dict(ripple=4.0, tremble=3.8, glow=4.2, sparks=1.3, print=1.3, pull=2.0, trail=4.5)      # seconds after the touch is over
 
 
 class Touch(NamedTuple):
@@ -145,7 +145,7 @@ class Answers:
         """For SWAY_GLSL: places in the output's px. spacing: from line to line."""
         w, h = output
         A, B, C = (np.zeros((MOST, 4), "f4") for _ in range(3))
-        trail, ends, stamp = np.zeros((TRAIL, 4), "f4"), 0, None
+        trail, ends, stamp, pads = np.zeros((TRAIL, 4), "f4"), 0, None, np.full((6, 3), -1e5, "f4")
         near, i, S = np.zeros((MOST, 2), "f4"), 0, spacing                # px from where to where each one can be seen: the graphics card skips the rest
         for a in list(self.each.values())[:MOST]:
             t, much = a.touch, a.touch.much * a.level * (0.55 if self.calm else 1.0)
@@ -168,7 +168,7 @@ class Answers:
                 continue
             if a.code == "print":
                 stamp = a.touch.shape
-                C[i] = self._palm(stamp, w, h)
+                C[i], pads = self._palm(stamp, w, h), self._pads(stamp)
             if a.code == "trail":
                 pts = (a.trail + [(*a.to, 0.0)])[-TRAIL:]
                 for j, (x, y, old) in enumerate(pts):
@@ -176,7 +176,16 @@ class Answers:
                 ends = len(pts)
             i += 1
         ball = (self.ball[0] * w, self.ball[1] * h, self.ball[2] * w, self.ball[3]) if self.ball else (0.0,) * 4
-        return dict(touches=i, tR=near, tA=A, tB=B, tC=C, trail=trail, ends=ends, ball=ball, duck=self.duck, stamp=stamp)
+        return dict(touches=i, tR=near, tA=A, tB=B, tC=C, trail=trail, ends=ends, ball=ball, duck=self.duck, stamp=stamp, pads=pads)
+
+    def _pads(self, shape):
+        """(6, 3): the fingertips and the ball of the hand, px, and how large they are."""
+        from .hands import _TB, _TP
+        b, m = shape
+        X = np.concatenate([(b[_TB[:5]] @ _TP[:5, :, None])[:, :, 0], [b[0] @ np.array([-0.4, 5.4, -1.0, 1.0])]]) @ m.T
+        z = np.maximum(X[:, 2:3], 1e-3)
+        cm = float(np.linalg.norm(m[:3, 1])) * self.lens[0]
+        return np.concatenate([X[:, :2] / z * self.lens[0] + self.lens[1:3], cm / z * np.array([[0.9], [0.9], [0.9], [0.9], [0.8], [2.4]])], 1).astype("f4")
 
     def _palm(self, shape, w, h):
         """Where the wrist of a print is, px, and which way its fingers point, as long as the hand: what lies outside of that is the arm, and no print."""
@@ -214,7 +223,7 @@ def _to_line(p, a, b):
 
 SWAY_GLSL = """
 uniform int touches; uniform vec2 tR[%(M)d]; uniform vec4 tA[%(M)d], tB[%(M)d], tC[%(M)d];      // place (px), seconds since it (-1: it lasts), strength | what, which part, the way along it | see touches.py
-uniform vec4 trail[%(T)d]; uniform float duck; uniform int ends; uniform sampler2D stamp; uniform vec4 ball;      // where a finger went, how many places; a hand's own shape, as it was when it pressed; a ball of light: place, radius, strength
+uniform vec4 trail[%(T)d]; uniform float duck; uniform int ends; uniform sampler2D stamp; uniform vec3 pads[6]; uniform vec4 ball;      // where a finger went, how many places; a hand's own shape, as it was when it pressed, and where its pads lay (px, radius); a ball of light: place, radius, strength
 float sq_(float x){ return x * x; }                                   // pow of what may be below 0 is undefined
 bool of_(int i, int id){ return tB[i].y < 0.5 || abs(tB[i].y - float(id)) < 0.5; }
 float crest(int i, float r, float S){ float x = (tA[i].z * tC[i].x - r) / (5.6 * S);      // rings that run outwards, the first the highest
@@ -256,8 +265,9 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
     } else if (k == 5) {
       vec2 a = px - tC[i].xy, d = tC[i].zw; float along_ = dot(a, d) / max(dot(d, d), 1.0), far = length(a - 0.45 * d) / max(length(d), 1.0);
       float only_ = smoothstep(-0.04, 0.10, along_) * smoothstep(0.86, 0.70, far); vec2 u = vec2(px.x / view_.z, 1.0 - px.y / view_.w);      // the hand, not its arm
-      float in2 = textureLod(stamp, u, 1.0).r * only_, soft_ = textureLod(stamp, u, 2.6).r * only_, rim_l = in2 * (1.0 - textureLod(stamp, u, 2.2).r);
-      o += vec3(0.8 * in2, 0.04 * in2 + 0.45 * rim_l, 0.32 * in2 + 0.40 * soft_ + 0.5 * rim_l) * L;
+      float in2 = textureLod(stamp, u, 1.0).r * only_, rim_l = in2 * (1.0 - textureLod(stamp, u, 2.2).r), pad = 0.0;
+      for (int j = 0; j < 6; j++) { float e = length(px - pads[j].xy) / max(pads[j].z, 1.0); pad = max(pad, exp(-e * e)); }      // the pads of the fingers, and the ball of the hand
+      o += vec3(0.25 * in2, 0.05 * rim_l + 0.05 * pad, 0.16 * rim_l + 0.12 * pad) * L;
     } else if (k == 6) { vec2 D = tC[i].xy; q -= D; float w = 3.0 * S + 0.95 * length(D); o += vec3(2.6, 0.06, 0.1) * L * exp(-dot(q, q) / (2.0 * w * w)); }
     else if (k == 7) for (int j = 1; j < ends; j++) { float e = line_(px, trail[j - 1].xy, trail[j].xy); o.y = max(o.y, trail[j].z * L * (exp(-sq_(e / (0.22 * S))) + 0.16 * exp(-e / (0.9 * S)))); }
   }

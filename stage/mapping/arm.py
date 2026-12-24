@@ -22,7 +22,7 @@ BEND, SIDE = math.radians(50.0), math.radians(15.0)       # the wrist: up and do
 RISE = math.radians(9.0), math.radians(66.0)              # the forearm above the wall
 REACH = math.radians(-28.0), math.radians(112.0)          # which way it may point: from up towards its inner side
 OUT = 4.0, 30.0                                           # cm of forearm that are seen while it does something
-HOME = -(LONG + 3.0)                                      # out: the whole hand is in the wall
+HOME = -(LONG + 9.0)                                      # out: the whole hand is in the wall, so deep that it is under way when its fingertips come through
 STEEP = math.radians(56.0)                                # it comes out of the wall like that, and lies down to what it reaches for
 FAST, QUICK = 5.0, 9.0                                    # the wrist, the fingertips: hand lengths a second
 

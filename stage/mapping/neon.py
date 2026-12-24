@@ -541,6 +541,7 @@ uniform vec4 act; uniform vec2 heart;                                // how it i
 uniform float held;                                                  // 0..1: the hands hold a gesture, which has to be known at a glance: an outline, more light, a colour of its own
 uniform vec4 fronts; uniform int steps;                              // how far each front is, in picture widths; states passed for good
 
+uniform float kin, bare;                                             // the hue of hands that play, -1 none; 1: their arms have no sleeve of lines, they end in the dark
 float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 hue(float h){ vec3 c = 0.5 + 0.5 * cos(6.28318531 * (h + vec3(0.0, 0.33, 0.67))); float lo = min(c.r, min(c.g, c.b)), hi = max(c.r, max(c.g, c.b)); return (c - lo) / max(hi - lo, 1e-3); }
 vec2 sum;                                                            // light of the lines at this pixel: their core, the glow round them
@@ -644,10 +645,10 @@ vec2 sleeve(int k, float w, bool on_arm, float high){                // its ligh
     if (abs(n) < num - 0.5) { float e = abs(t - n) / gt; put(mod(abs(n), 2.0) < 0.5 || on_arm ? e : dash(-q_.x / gx, e, abs(n), 0.37), w * 0.9, a * 0.85 * smoothstep(1.6 * w, 3.2 * w, 1.0 / gt)); }
   }
   float deep = 0.62 * smoothstep(1.5, 0.2, l);                          // darkest where the arm comes from, and nowhere an edge
-  got = sum * open_; hid_ = 1.0 - max(in_, deep) * open_; sum = was * hid_ * (1.0 - 0.30 * open_ * exp(-2.2 * max(l - 1.0, 0.0)));
+  got = sum * open_ * (1.0 - bare); hid_ = 1.0 - max(in_, deep) * open_; sum = was * hid_ * (1.0 - 0.30 * open_ * exp(-2.2 * max(l - 1.0, 0.0)));
   return got;
 }
-vec3 hand_hue(float st, float all_){ return mix(hue(tone.x + tone.y * (all_ + 0.10 * (hash(vec2(st + 7.0, 0.93 * 173.0)) - 0.35))), hue(tone.x + tone.y * (all_ + 0.72) + 0.10), held); }
+vec3 hand_hue(float st, float all_){ if (kin >= 0.0) return mix(hue(kin), vec3(1.0), 0.28); return mix(hue(tone.x + tone.y * (all_ + 0.10 * (hash(vec2(st + 7.0, 0.93 * 173.0)) - 0.35))), hue(tone.x + tone.y * (all_ + 0.72) + 0.10), held); }
 vec3 skin_hue(float r){                                              // the colour of the hands' skin that far from a palm, for the light round them
   vec3 c = vec3(0.0);
   for (int i = 0; i <= 4; i++) { float k = i == 0 ? 1.0 : smoothstep(0.0, from_.w, fronts[i - 1] - r); if (k <= 0.0) break; float st = float((steps + i) % 4096); c = mix(c, hand_hue(st, hash(vec2(st, 3.0))), k); }
@@ -1171,7 +1172,7 @@ class Neon:
                 t = {k: v for k, v in t.items() if k != "stamp"}
                 self.stamped(s["touches"].get("stamp"), s["space"]).use(12)
                 t["stamp"] = 12
-            values.update(murk=self.murk, clears=s.get("clears", 0.0), alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), **(t or dict(touches=0, duck=0.0, ball=(0.0,) * 4)))
+            values.update(murk=self.murk, clears=s.get("clears", 0.0), alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), kin=s.get("kin", -1.0), bare=s.get("bare", 0.0), **(t or dict(touches=0, duck=0.0, ball=(0.0,) * 4)))
             self._put(self.show, **values)
             self.target[1].use()
             ctx.viewport = (0, 0, *size)
