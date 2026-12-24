@@ -81,6 +81,20 @@ def main(argv=None):
         e.submit(dict(cmd="surf", op="add"), source="panel")
         for p, v in (("room_on", 1), ("room_kind", 6), ("room_hands", 2), ("room_hand_life", 0.3)):
             e.submit(dict(cmd="set", path=f"comp/{p}", value=v), source="panel")
+        time.sleep(8)
+        box["before"] = e.live()["fps"]                               # what the drawing does without Live hands
+        from stage.livehands import desk as D, track as T
+        see, fit, marks, spent = T.Tracker.see, D.R.fit, T.Tracker._marks, box.setdefault("spent", dict(see=[], one=[], fit=[]))
+
+        def clocked(fn, name):
+            def run(*x, **k):
+                t = time.perf_counter()
+                try:
+                    return fn(*x, **k)
+                finally:
+                    spent[name].append((time.perf_counter() - t) * 1000)
+            return run
+        T.Tracker.see, D.R.fit, T.Tracker._marks = clocked(see, "see"), clocked(fit, "fit"), clocked(marks, "one")
         e.submit(dict(cmd="livehands", on=True), source="panel")
         time.sleep(a.seconds)
         box["packet"], box["fps"], box["errors"], box["work"] = e.live()["livehands"], e.live()["fps"], e.live()["errors"], box["desk"].work_ms
@@ -110,6 +124,8 @@ def main(argv=None):
     p = box.get("packet", {})
     row = lambda x: f"median {np.median(x):.0f} ms, 95 % under {np.percentile(x, 95):.0f} ms ({len(x)} movements)" if len(x) else "nothing measured"
     print(f"frames a second {box.get('fps')}; readings a second {p.get('readings_per_s')}; work on a picture {box.get('work', 0):.0f} ms; a reading is {p.get('delay_ms')} ms old when it is drawn (median)")
+    print("frames a second before Live hands was on:", box.get("before"), "| medians:", ", ".join(f"{k} {np.median(v[5:]):.0f} ms ({len(v)})" for k, v in box.get("spent", {}).items() if len(v) > 5),
+          " (see: a whole picture; one: the network for one hand; fit: the pose of one hand)")
     print("the drawn fingers begin to move after:", row(begun))
     print("the drawn fingers are half way after: ", row(half))
     print("status:", p.get("status"), "| hands:", {k: v.get("gesture") for k, v in (p.get("hands") or {}).items()}, "| errors:", box.get("errors"))
