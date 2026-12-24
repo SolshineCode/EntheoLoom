@@ -187,7 +187,7 @@ class _Player:
 
     def _smaller(self, tex, alpha=None, less=None, under=False, low=0.0, seen=1.0, soft=0, palms=None, aside=0.0):
         """The picture averaged to its final size, all on the graphics card. alpha None: a texture of floats, to go on with; else uint8 (h, w, 4), straight alpha, rows
-        from the top. `less`: such a texture that is taken away first, or with `under` lies behind. `low`: so much of its height it stands below its place. `seen`: how much of it there is. `soft`: 1 it goes over into the dark at the picture's lower edge and its sides, 2 at the upper edge and the sides, 3 the same but further down, for arms that end inside the picture. `aside`: so much of its width further to the right. `palms`: where the hands are (as stage.mapping.neon says it) and how large: beyond them the arms go over into the dark. Without alpha a grain of less than a step keeps soft shades from banding."""
+        from the top. `less`: such a texture that is taken away first, or with `under` lies behind. `low`: so much of its height it stands below its place. `seen`: how much of it there is. `soft`: 1 it goes over into the dark at the picture's lower edge and its sides, 2 at the upper edge and the sides, 3 the same but further down, for arms that end inside the picture, 4 as 1, but the arm goes on hiding what is behind it. `aside`: so much of its width further to the right. `palms`: where the hands are (as stage.mapping.neon says it) and how large: beyond them the arms go over into the dark. Without alpha a grain of less than a step keeps soft shades from banding."""
         ctx, k = self.ctx, self.big[0] // self.size[0]
         if self._small is None:
             prog = ctx.program(vertex_shader="#version 330\nvoid main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }",
@@ -201,7 +201,9 @@ void main(){
     vec4 s = vec4(0.0);
     for (int y = 0; y < k; y++) for (int x = 0; x < k; x++) if (in_) s += texelFetch(big, at + ivec2(x, y), 0);
     s *= seen / float(k * k);
+    float cover = s.a * smoothstep(0.0, 0.05, gl_FragCoord.y * float(k) / float(textureSize(big, 0).y));
     if (soft > 0) { vec2 at_ = gl_FragCoord.xy / vec2(textureSize(big, 0) / k); s *= (soft == 3 ? smoothstep(0.23, 0.45, 1.0 - at_.y) : soft == 2 ? smoothstep(0.0, 0.26, 1.0 - at_.y) : smoothstep(0.0, 0.17, at_.y)) * smoothstep(0.0, 0.07, min(at_.x, 1.0 - at_.x)); }
+    if (soft == 4) s.a = max(s.a, cover);                                // only its light fades: what is behind the arm stays hidden
     if (far > 0.0) { vec2 z = vec2(textureSize(big, 0)) / float(textureSize(big, 0).y), p = vec2(gl_FragCoord.x * float(k) - float(aside), gl_FragCoord.y * float(k) + float(low)) / float(textureSize(big, 0).y);
       float d = min(length(p - vec2(palms.x * z.x, 1.0 - palms.y)), length(p - vec2(palms.z * z.x, 1.0 - palms.w))); s *= 1.0 - smoothstep(0.40 * far, 0.66 * far, d); }
     if (minus == 2) s = vec4(s.rgb + texelFetch(less, ivec2(gl_FragCoord.xy), 0).rgb * (1.0 - s.a), 1.0);
@@ -426,7 +428,7 @@ void main(){
             self.rest.use()
             n.draw(sset, self.big, dict(s, bodies=s["bodies"] if bodies else [], holes=[], only=only, by_turns=self.turns))
             return n.target[0]
-        self._smaller(one(1, True), soft=1)
+        self._smaller(one(1, True), soft=4)
         ctx.copy_framebuffer(light_fbo, self._small[3])                   # kept while the set is drawn
         light.build_mipmaps()
         light.filter = (ctx.LINEAR_MIPMAP_LINEAR, ctx.LINEAR)
