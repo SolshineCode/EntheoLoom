@@ -84,3 +84,20 @@ def test_the_bakes_own_gate_lets_it_through(film):
         m.add(f)
     r = m.result(FPS, loops=False)
     assert r["safe"] and r["swings"] <= 2 and r["area"] == 0.0, r
+
+
+@pytest.mark.parametrize("way", ["front", "ring"])
+def test_the_graphics_card_draws_the_same(way):
+    moderngl = pytest.importorskip("moderngl")
+    try:
+        ctx = moderngl.create_standalone_context(require=330)
+    except Exception as e:  # pragma: no cover
+        pytest.skip(f"no OpenGL 3.3 context: {e}")
+    d = T.Drawer(ctx, stone())
+    for t in (0.0, 0.08, 0.2, 0.33, 0.5, 0.7, 0.9, 1.0):
+        a, b = T.picture(stone(), t, SECS, way), d.picture(t, SECS, way)
+        assert np.abs(a[..., 3].astype(int) - b[..., 3]).max() <= 2, t
+        seen = a[..., 3] > 200
+        assert not seen.any() or np.abs(a[..., :3].astype(int) - b[..., :3])[seen].mean() < 3, t
+    d.release()
+    ctx.release()

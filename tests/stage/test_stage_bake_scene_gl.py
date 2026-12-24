@@ -115,3 +115,15 @@ def test_a_mudra_is_no_short_decoration():
         Scene("mudra", gesture="dhyana", beats=8)
     with pytest.raises(ValueError, match="one of gyan"):
         Scene("mudra", gesture="wave", beats=32)
+
+
+@pytest.mark.parametrize("way", ["front", "ring"])
+def test_turning_blocks_change_every_point_once_in_and_once_out(ctx, way):
+    from test_stage_bake_turning import turns
+    s = Scene("turn", beats=16, calm=True, way=way)
+    f = film(ctx, s)
+    a = f[..., 3:] / 255.0
+    for behind in (0, 255):
+        assert turns((((f[..., :3] * a + behind * (1 - a)) / 255.0) ** 2.2).mean(-1)).max() <= 2
+    assert a[0].max() == 0 and a[-1].max() == 0 and (a[len(f) // 2] == 1).all()
+    assert np.abs(film(ctx, s, start=100).astype(int) - f[100:].astype(int)).max() == 0

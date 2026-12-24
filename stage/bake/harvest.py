@@ -28,6 +28,11 @@ def _bricks(title, model="", colours=0.0, tags=(), calm=False):
     return dict(title=title, beats=16 if calm else 8, scene=dict(scene="wipe", model=model, colours=colours, calm=calm), tags=_B + ("transition",) + tuple(tags) + (("calm",) if calm else ("fast",)), parts=())
 
 
+def _turning(title, model="", colours=0.0, tags=(), way="front"):
+    """Every point of the picture changes once in and once out: the transition that does not flicker."""
+    return dict(title=title, beats=16, scene=dict(scene="turn", model=model, colours=colours, calm=True, way=way), tags=_B + ("transition", "calm") + tuple(tags), parts=())
+
+
 def _facing(scene):
     """The same with a head that keeps looking at the viewer: the ones to use."""
     return dict(scene, title=scene["title"] + ", Faces You", scene=dict(scene["scene"], facing=True), tags=scene["tags"] + ("facing",))
@@ -47,6 +52,8 @@ SCENES = {
     "bricks-jaguar-pixel-calm": _bricks("Brick Transition, Jaguar, Pixel Art, Calm", JAGUAR, 1.0, ("jaguar", "pixel-art"), True),
     "bricks-jaguar-pixel-calm-facing": _facing(_bricks("Brick Transition, Jaguar, Pixel Art, Calm", JAGUAR, 1.0, ("jaguar", "pixel-art"), True)),
     "bricks-jaguar-stone-calm": _bricks("Brick Transition, Jaguar, Stone, Calm", JAGUAR, 0.0, ("jaguar", "stone"), True),
+    "turning-plain": _turning("Turning Blocks Transition"),
+    "turning-jaguar": _turning("Turning Blocks Transition, Jaguar", JAGUAR, 1.0, ("jaguar", "pixel-art"), "ring"),
     "bricks-plain": _bricks("Brick Transition, Fast"),
     "bricks-jaguar-pixel": _bricks("Brick Transition, Jaguar, Pixel Art, Fast", JAGUAR, 1.0, ("jaguar", "pixel-art")),
     "bricks-jaguar-stone": _bricks("Brick Transition, Jaguar, Stone, Fast", JAGUAR, 0.0, ("jaguar", "stone")),
@@ -110,7 +117,7 @@ def recipes(name, size, bpm=120.0, beats=None, private=False, look=None):
     parts = ("whole",) + (s["parts"] if size == "small" else tuple(p for p in s["parts"] if p == "hands"))
     for part in parts:
         params = dict(s["scene"], layer=s["scene"].get("layer", part))
-        alpha = params["scene"] == "wipe" or params["layer"] == "hands"
+        alpha = params["scene"] in ("wipe", "turn") or params["layer"] == "hands"
         title = s["title"] + (f", {PART[part]}" if part in PART else "") + dict(full="", hd=" (720p)", small=" (small)")[size]
         out.append((part, R.BakeRecipe(kind="scene", title=title, params=params, size=(w, h), fps=fps, beats=beats or s["beats"], bpm=bpm, codec="hap_alpha" if alpha else "hap", alpha=alpha,
                                        tags=("baked", *s["tags"], *(("lean",) if size == "small" else ()), *(("layer",) if part not in ("whole", "hands") else ())), credits=credits, licence=CREDIT["licence"] if own else "unknown", commercial=own, licence_notes=s.get("note", ""),
@@ -168,7 +175,7 @@ def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_
                         meter.add(f)
                         yield f
                 res = runner.bake_one(rec, root, frame_renderer=watched)
-                slug, m = res.slug, meter.result(rec.fps, loops=rec.params["scene"] != "wipe")
+                slug, m = res.slug, meter.result(rec.fps, loops=rec.params["scene"] not in ("wipe", "turn"))
                 mark(root / "clips" / slug, m)
                 if not m["safe"]:
                     say(f"WARNING {slug}: {FLICKERS.format(share=round(100 * m['area']), **m)}")

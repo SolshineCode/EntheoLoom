@@ -64,18 +64,23 @@ def _moments(size, way, heart):
     return d, d
 
 
+def _there(size, phase, seconds, way, heart):
+    """For every block (how far it is there: 0 not at all, 1 its front is turned to us; whether it turns about its level middle)."""
+    t, half = phase * seconds, seconds / 2
+    first, last = _moments(size, way, heart)
+    rng = np.random.default_rng(5)
+    own, lies = rng.random(first.shape), rng.random(first.shape) < 0.5    # each block has a moment of its own; some turn about their upright middle, some about the level one
+    wave = half - REST / 2 - TAKES - OWN - 0.04                           # how long the front is on its way
+    come, go = _ease((t - 0.02 - wave * first - OWN * own) / TAKES), _ease((t - half - REST / 2 - 0.02 - wave * last - OWN * own) / TAKES)
+    return np.where(t < half, come, 1.0 - go), lies
+
+
 def picture(stone, phase, seconds, way="front", heart=(0.5, 0.5)):
     """way: "front" from the left across, or "ring" from `heart` (0..1 of the picture, y down) outwards, which leaves from the edge inwards."""
     h, w = stone.shape[:2]
     i, j, u, v, c = _grid((w, h))
     j = j - j.min()
-    t, half = phase * seconds, seconds / 2
-    first, last = _moments((w, h), way, heart)
-    rng = np.random.default_rng(5)
-    own, lies = rng.random(first.shape), rng.random(first.shape) < 0.5    # each block has a moment of its own; some turn about their upright middle, some about the level one
-    wave = half - REST / 2 - TAKES - OWN - 0.04                           # how long the front is on its way
-    come, go = _ease((t - 0.02 - wave * first - OWN * own) / TAKES), _ease((t - half - REST / 2 - 0.02 - wave * last - OWN * own) / TAKES)
-    k = np.where(t < half, come, 1.0 - go)                                # 0 not there, 1 its front is turned to us
+    k, lies = _there((w, h), phase, seconds, way, heart)
     rise, turn = np.clip(k / 0.25, 0, 1), np.clip((k - 0.25) / 0.75, 0, 1)
     angle = (1.0 - turn) * math.pi / 2
     front, side = np.cos(angle), THICK * np.sin(angle)
@@ -96,3 +101,57 @@ def picture(stone, phase, seconds, way="front", heart=(0.5, 0.5)):
     c_ = np.clip(mean + (lit_at - mean) * mix[..., None], lit - NEAR, lit + NEAR)      # but never far from what will stand here: each point goes to its own light in one step
     rgb = (np.clip(c_, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)
     return np.dstack([rgb, (cover * 255 + 0.5).astype(np.uint8)])
+
+
+FS = """#version 330
+uniform sampler2D stone, mean, there; uniform vec3 grid; uniform float thick, near_; out vec4 o;      // grid: a block in pixels, where the rows begin, the picture's height
+vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
+float ease(float k){ k = clamp(k, 0.0, 1.0); return k * k * (3.0 - 2.0 * k); }
+void main(){
+  vec2 at = vec2(gl_FragCoord.x, grid.z - gl_FragCoord.y), p = (at - vec2(0.0, grid.y)) / grid.x; ivec2 b = ivec2(floor(p)); vec2 u = 2.0 * (p - vec2(b)) - 1.0;
+  vec4 h = texelFetch(there, b, 0); bool lies = h.g > 0.5; float k = h.r, turn = clamp((k - 0.25) / 0.75, 0.0, 1.0), angle = (1.0 - turn) * 1.57079633, front = cos(angle), px = 2.0 / grid.x;
+  float wide = turn >= 1.0 ? 1.0 : min(front + thick * sin(angle), 1.0), tall = 0.90 * clamp(k / 0.25, 0.0, 1.0) + 0.10 * ease((turn - 0.80) / 0.20), across = lies ? u.y : u.x, along = lies ? u.x : u.y;
+  float cover = k <= 0.0 ? 0.0 : (wide >= 1.0 ? 1.0 : clamp((wide - abs(across)) / px + 0.5, 0.0, 1.0)) * (tall >= 1.0 ? 1.0 : clamp((tall - abs(along)) / px + 0.5, 0.0, 1.0));
+  float step_ = (clamp(across / max(front, 1e-3), -1.0, 1.0) - across) * grid.x * 0.5; vec2 from = at + (lies ? vec2(0.0, step_) : vec2(step_, 0.0)), size = vec2(textureSize(stone, 0));
+  vec3 own = lin(texelFetch(stone, ivec2(at), 0).rgb), seen = lin(texture(stone, clamp(from, vec2(0.5), size - 0.5) / size).rgb), m = texelFetch(mean, b, 0).rgb;
+  vec3 c = clamp(mix(m, seen, clamp((front - abs(across)) / px + 0.5, 0.0, 1.0) * ease((turn - 0.35) / 0.65)), own - near_, own + near_);
+  o = vec4(pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)), cover);
+}"""
+
+
+class Drawer:
+    """The same picture from the graphics card, for large sizes."""
+
+    def __init__(self, ctx, stone):
+        self.ctx, (h, w, _), self.stone = ctx, stone.shape, stone
+        self.size = (w, h)
+        i, j, _, _, c = _grid(self.size)
+        self.y0 = (h / 2) % c - c + j.min() * c
+        self.prog = ctx.program(vertex_shader="#version 330\nvoid main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }", fragment_shader=FS)
+        self.vao = ctx.vertex_array(self.prog, [])
+        self.wall = ctx.texture(self.size, 3, stone.tobytes(), alignment=1)
+        _, mean = _light(stone.tobytes(), stone.shape)
+        a, b = np.unique(j, return_index=True)[1], np.unique(i, return_index=True)[1]
+        m = np.ascontiguousarray(mean[a][:, b].astype("f4"))
+        self.mean = ctx.texture((len(b), len(a)), 3, m.tobytes(), dtype="f4")
+        self.mean.filter = ctx.NEAREST, ctx.NEAREST
+        self.k = ctx.texture((len(b), len(a)), 2, dtype="f4")
+        self.out = ctx.texture(self.size, 4)
+        self.fbo = ctx.framebuffer([self.out])
+
+    def picture(self, phase, seconds, way="front", heart=(0.5, 0.5)):
+        k, lies = _there(self.size, phase, seconds, way, heart)
+        self.k.write(np.ascontiguousarray(np.stack([k, lies], -1).astype("f4")).tobytes())
+        self.fbo.use()
+        self.ctx.viewport = (0, 0, *self.size)
+        self.ctx.disable(self.ctx.BLEND | self.ctx.DEPTH_TEST)
+        for n, t in enumerate((self.wall, self.mean, self.k)):
+            t.use(n)
+        p = self.prog
+        p["stone"].value, p["mean"].value, p["there"].value, p["grid"].value, p["thick"].value, p["near_"].value = 0, 1, 2, (cell(self.size), self.y0, float(self.size[1])), THICK, NEAR
+        self.vao.render(vertices=3)
+        return np.frombuffer(self.fbo.read(components=4), np.uint8).reshape(self.size[1], self.size[0], 4)[::-1]
+
+    def release(self):
+        for o in (self.vao, self.prog, self.wall, self.mean, self.k, self.fbo, self.out):
+            o.release()
