@@ -158,15 +158,14 @@ def test_what_cannot_be_is_refused_and_changes_nothing(studio):
         e.go(c)
         assert len(errors(e)) > n, c
     settle(e.go(cmd("put", id="one", main=999)))
-    assert "not there any more" in errors(e)[-1]
+    assert errors(e)[-1] == "that surface is not there any more" and e.live()["scenes"]["says"] == [errors(e)[-1]]
     e.go(cmd("put", id="one"), source="mcp")
     settle(e)
     assert "for a person" in errors(e)[-1]
     assert shape(e) == was and grid(e) == was_grid and e.scenes.before == []
     for name in ("scene_put", "scene_back", "_scene_put"):                                # not for anybody but the desk: the way back would be missing
-        n = len(errors(e))
         e.go(dict(cmd=name, layers=[], room={}, comp={}), source="mcp")
-        assert len(errors(e)) == n + 1 and grid(e) == was_grid
+        assert name in errors(e)[-1] and grid(e) == was_grid
 
 
 def test_a_mapping_that_changes_meanwhile_is_not_overwritten(studio):

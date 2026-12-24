@@ -111,8 +111,7 @@ class Desk:
                 then()
             except ValueError as ex:
                 self.says = [str(ex)[:300]]
-                self._changed()
-                raise
+                self.e._err(0, "scene_pack", str(ex))
             self._changed()
 
     # ------------------------------------------------------------------ what is on the wall
