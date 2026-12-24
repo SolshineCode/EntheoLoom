@@ -95,6 +95,23 @@ def _watcher(*a, **k):
     return Watcher(*a, **k)
 
 
+def photos(cam, size):
+    """([dark, even, coded], did something move meanwhile). When no light arrives, three black pictures: that is an answer too."""
+    from .rig import light as L, markers as MK
+    from .rig.room import Stop
+    w = _watcher(cam.light, cam.camera, cam.clock, average=4, guard=cam.guard)
+    try:
+        w.ready()
+    except Stop as ex:
+        if ex.kind != "unusable":
+            raise
+        return [np.zeros((90, 160), np.float32)] * 3, False
+    level = min(MK.LEVEL, w.top)
+    a = [w.photo(p) for p in (L.flat(size, 0), L.flat(size, level), MK.pattern(size, "large", level))]
+    cam.light.black()
+    return a, w.stirred
+
+
 class PictureCheck:
     def __init__(self, automap, state_dir, kept=None, keep=lambda d: None, now=time.monotonic):
         self.am, self.state_dir, self._keep, self._now = automap, Path(state_dir), keep, now
@@ -189,22 +206,12 @@ class PictureCheck:
         return s if tuple(s["size"]) == tuple(size) else None
 
     def _job(self, size, camera):
-        from .rig import indicators as I, light as L, markers as MK
+        from .rig import indicators as I
         from .rig.room import Stop
 
         def use(cam):
-            w = _watcher(cam.light, cam.camera, cam.clock, average=4, guard=cam.guard)
-            try:
-                w.ready()
-            except Stop as ex:
-                if ex.kind != "unusable":
-                    raise
-                none = np.zeros((90, 160), np.float32)
-                return I.read(none, none, none, size)                 # no light arrives: that is an answer
-            level = min(MK.LEVEL, w.top)
-            a = [w.photo(p) for p in (L.flat(size, 0), L.flat(size, level), MK.pattern(size, "large", level))]
-            cam.light.black()
-            return I.read(*a, size, self._scan(size), w.stirred)
+            a, stirred = photos(cam, size)
+            return I.read(*a, size, self._scan(size) if a[1].any() else None, stirred)
         try:
             out = self.am._session(size, camera, "picture", use)
         except Stop as ex:
@@ -316,17 +323,8 @@ class PictureCheck:
     # ---------------------------------------------------------------- putting it back
     def _unsure(self, fit, size):
         """Names of the surfaces with a corner or an edge where the correction may be off by more than picture.EXACT. What ends in a corner of the picture ends there afterwards too."""
-        from .rig import picture as P
-        if fit.get("doubt") is None:
-            return []
-        out = []
-        for s in self.am.store.output().set.surfaces:
-            rings = [s["corners"], *((s.get("cut") or {}).get("rings") or [])]
-            p = np.concatenate([np.asarray(r, float).reshape(-1, 2) for r in rings])
-            inside = ((p > 1) & (p < np.array(size) - 1)).any(1)
-            if inside.any() and P.doubt_at(fit["doubt"], p[inside], size).max() > P.EXACT:
-                out.append(str(s["name"]))
-        return out
+        from .mapping.putback import unsure
+        return [] if fit.get("doubt") is None else unsure(self.am.store.output().set.surfaces, fit["doubt"], size)
 
     def _fix(self):
         from .mapping import putback as PB
@@ -430,7 +428,7 @@ def _saved(r, folder):
 
 
 def summary(lights):
-    bad = [x for x in lights if x["state"] in ("look", "stop")]
+    bad = [x for x in lights if x["state"] in ("look", "stop") and x["name"] != "webcam"]
     if not bad:
         return "All is well." if any(x["state"] == "good" for x in lights) else "Nothing could be checked."
     first = max(bad, key=lambda x: x["state"] == "stop")

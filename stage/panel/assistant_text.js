@@ -113,6 +113,7 @@ const TABLE = {
   copilot_skip: () => 'Skip the idea the co-pilot cued',
   mudra: (c) => (Array.isArray(c.names) && !c.names.length ? 'Neon hands: let go of the mudras' : 'Neon hands hold ' + (Array.isArray(c.names) ? c.names.join(', then ') : 'mudras')),
   figures: (c) => (c.text ? 'Suggest for the figures scene: ' + c.text : 'Suggest a change to the figures scene') + ' (you take it or not, on the Figures tab)',
+  check_picture: (c) => ({ run: 'Check with the webcam whether the picture still fits the room', stop: 'Stop the picture check' }[c.do] || 'Ask you to let the webcam check whether the picture still fits the room'),
   copilot_next: () => 'Ask the co-pilot for another idea',
   livehands: (c) => (c.ask ? 'Ask you to switch the hands\' camera on' : c.trigger ? (c.trigger.do === 'none' ? 'The gesture ' + c.trigger.gesture + ' does nothing any more' : 'When you show ' + c.trigger.gesture + ': ' + (c.trigger.do === 'column' ? 'column ' + (Number(c.trigger.column) + 1) : c.trigger.do === 'next' ? 'the next column' : c.trigger.do === 'cast' ? 'cast' : 'the look ' + c.trigger.look))
     : c.mode ? 'Drawn hands: ' + ({ free: 'free', follow: 'follow yours', mudra: 'hold your mudra' }[c.mode] || c.mode) : c.mudra !== undefined ? (c.mudra ? 'Drawn hands hold the mudra ' + c.mudra : 'Let go of the mudra')

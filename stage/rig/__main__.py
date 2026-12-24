@@ -110,6 +110,10 @@ def parser():
     w.add_argument("map")
     w.add_argument("--against", help="folder of a scan from where the camera stands now (default: the session's latest)")
     w.add_argument("--hold", type=float, default=15.0, help="seconds the coloured map stays on the wall")
+    c = common(sub.add_parser("picture", help="is the picture visible, sharp, and still where it was at a scan? Three still, dim pictures, about 12 seconds"))
+    c.add_argument("--base", action="append", default=[], metavar="SCAN", help="folder of a scan to compare with; more than one may be given")
+    c.add_argument("--photos", metavar="FILE", help="look at photos kept with --save instead of using the projector and the webcam")
+    c.add_argument("--save", metavar="FILE", help="keep the three photos (.npz). They show the room: never into a repository. Without this nothing is kept")
     b = sub.add_parser("black", help=argparse.SUPPRESS)
     b.add_argument("--display")
     b.add_argument("--off")
@@ -558,10 +562,60 @@ def do_form(args):
     return 0
 
 
+def do_picture(args):
+    """0: all good or nothing to complain of; 3: something to look at; 4: something is wrong."""
+    import numpy as np
+
+    from ..picturecheck import photos
+    from . import indicators as I, scan as SC
+    try:
+        bases = [(Path(b).name, SC.load(Path(b))) for b in args.base]
+    except (OSError, KeyError) as ex:
+        raise ValueError(f"not a finished scan: {ex}") from None
+    if args.save:
+        out = Path(args.save)
+        if out.suffix.lower() != ".npz":
+            raise ValueError("--save must end in .npz")
+        SE.outside_any_repo(out.resolve().parent)
+    if args.photos:
+        try:
+            with np.load(args.photos) as z:
+                names = ("dark", "even", "coded") if "dark" in z.files else z.files[:3]
+                three = [z[k].astype(np.float32) for k in names]
+        except (OSError, KeyError) as ex:
+            raise ValueError(f"not three kept photos: {ex}") from None
+        size, stirred = bases[0][1]["size"] if bases else (1920, 1080), False
+    else:
+        display, camera, clock, _ = devices(args)                     # still pictures no brighter than 82 %: there is nothing to agree to but the webcam, and that was asked for by name
+        try:
+            cam = Shooter(Light(display, clock), camera, clock, log=print)
+            size = tuple(display.size)
+            three, stirred = photos(cam, size)
+        finally:
+            try:
+                display.close()
+            finally:
+                camera.close()
+        if args.save:
+            np.savez_compressed(args.save, dark=three[0], even=three[1], coded=three[2])
+    worst = "good"
+    for name, scan in bases or [("", None)]:
+        if scan is not None and tuple(scan["size"]) != tuple(size):
+            print(f"{name}: that scan was made at another projector resolution, not compared")
+            continue
+        got = I.read(*three, tuple(size), scan if three[1].any() else None, stirred)
+        print(f"== against {name}" if name else "== without a scan")
+        for x in got["lights"]:
+            print(f"  {x['state']:5s} {x['title']}: {x['words']}" + ("  " + ", ".join(f"{k} {v}" for k, v in x["numbers"].items()) if x["numbers"] else ""))
+        worst = max(worst, I.worst(got["lights"]), key=lambda s: ("none", "good", "look", "stop").index(s))
+    print(f"Altogether: {worst}")
+    return dict(look=3, stop=4).get(worst, 0)
+
+
 def do_merge(args):
     import cv2
 
-    from . import mapshow as MS, scan as SC, silhouettes as SL, views as V
+    from . import mapshow as MS, places as PL, scan as SC, silhouettes as SL, views as V
     out = Path(args.out)
     if out.suffix.lower() != ".json":
         raise ValueError("--out must end in .json")
@@ -576,6 +630,13 @@ def do_merge(args):
         print(f"{f}: {c['words']}")
         if c["verdict"] == "other":
             raise ValueError("these scans do not belong together: the projector or the things moved in between")
+    together = PL.Together()
+    for i, f in reversed(list(enumerate(args.scan))):
+        together.add(f, {args.scan[j]: PL.relation(scans[j], scans[i])[0] for j in range(i + 1, len(scans))})
+    for f, r in together.of(args.scan[0]).items():
+        if r == "moved":
+            raise ValueError(f"the projector was moved between {f} and {args.scan[0]}: a map from both would be wrong everywhere")
+        print(f"{f}: " + ("the projector stood still" if r == "still" else "whether the projector stood still cannot be seen from places so far apart: be sure of it yourself"))
     print(V.coverage(scans)["words"])
     surf, more = SL.scene(scans)
     if not surf:
@@ -663,8 +724,8 @@ def main(argv=None):
             return do_black(args)
         if args.do == "pattern":
             return do_pattern(args)
-        if args.do in ("photo", "merge", "show", "room", "form"):
-            return dict(photo=do_photo, merge=do_merge, show=do_show, room=do_room, form=do_form)[args.do](args)
+        if args.do in ("photo", "picture", "merge", "show", "room", "form"):
+            return dict(photo=do_photo, picture=do_picture, merge=do_merge, show=do_show, room=do_room, form=do_form)[args.do](args)
         s = open_session(args)
         if args.do == "status":
             print(N.table(s))

@@ -1258,6 +1258,7 @@ class Engine(TimelineMixin, LooksMixin):
             self.mapping.tick(t)                         # mapping.json autosave and the editor's JSON
             self.automap.tick(t)                         # BLACKOUT ends a wall scan
             self.picture.tick(self.mapping.window, self._performing(), bool(getattr(self.mapping, "dark", False)))      # the check at the start, where a person chose it
+            self.checks.tick()
         except Exception as ex:
             self._err(0, "surf", f"{type(ex).__name__}: {ex}")
         self._guard("blackout", self._settle_blackout)
@@ -1525,6 +1526,9 @@ class Engine(TimelineMixin, LooksMixin):
         self.automap = AutoMap(self.mapping, _scan_home(self.state_dir), busy=self._scan_waits, log=lambda m: self._err(0, "automap", m))
         from .picturecheck import PictureCheck
         self.picture = PictureCheck(self.automap, self.state_dir, kept=self.settings.get("picture_check"), keep=lambda d: self.settings.update(picture_check=d), now=self._now)
+        from .checks import Checks
+        self.checks = Checks(self.picture, self.state_dir, clips=lambda: dict(self.clip_paths), used=self._clips_in_show, recordings=self.state_dir / "recordings", record=self._checks_record,
+                             recording=lambda: bool((self.recorder_state() or {}).get("active")) if self.recorder_state is not None else False, busy=self._performing, now=self._now)
         from .mapping.objscan import ScanBox
         self.objscan = ScanBox(self.state_dir / "objscan")     # a stripe scan to take points from (GET /api/objscan)
         cal = self.mapping.objcal
@@ -1599,6 +1603,20 @@ class Engine(TimelineMixin, LooksMixin):
         who = self._cur_who
         src = who[0] if isinstance(who, (tuple, list)) and who else None
         self.picture.command(c, src if isinstance(src, str) else None)
+
+    def _cmd_checks(self, cid, c, ts):
+        """{do: run|record|stop, what?: picture|flicker|speed|sound|all, file?}: the checks before a show (stage.checks). For persons only."""
+        from .picturecheck import PERSON
+        who = self._cur_who
+        self.checks.command(c, (who[0] if isinstance(who, (tuple, list)) and who else None) in PERSON)
+
+    def _checks_record(self, c):
+        if self.recorder_command is None:
+            raise ValueError("recording is not available")
+        self.recorder_command(c)
+
+    def _clips_in_show(self):
+        return [s.clip_id for d in self.comp.decks for s in d.slots.values() if getattr(s, "clip_id", None)]
 
     def _starts_mapping_scene(self, c):
         """Would this command bring another look onto the mapped room? Asked of the pilots only, while the picture check is red."""
@@ -3519,7 +3537,7 @@ class Engine(TimelineMixin, LooksMixin):
             vision=self.vision_state(),
             reactivity=dict(level=self.reactivity, section=self.reactor.section),
             room=room, lyrics=lyrics,
-            picture=self.picture.packet(),
+            picture=self.picture.packet(), checks=self.checks.packet(),
             livehands=self.livehands.packet() if self.livehands is not None else _hands_without(self.lean_active),
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))), changes=self.changes.packet(self._now()),
             obs=self.obs.brief() if self.obs is not None else None,
@@ -3568,6 +3586,7 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["livehands"])    # a person's own hands move the drawn ones (stage.livehands)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap"])      # mapping from a webcam scan (stage.mapping.automap)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["checks"])             # the checks before a show (stage.checks)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["check_picture"])      # is the picture where it belongs? (stage.picturecheck)
 
 

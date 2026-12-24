@@ -13,6 +13,8 @@ NAMES = tuple(TITLES)
 WORST = ("none", "good", "look", "stop")
 SCAN_S = 70                    # a scan from one place, measured on a real wall
 LIT = 12.0                     # grey levels the even grey must bring
+UNREAD = 0.05                  # share of the picture: so many squares on plain wall must be gone before that alone counts as something in the way
+ELSEWHERE = 0.15               # of the photo's width: a webcam moved further than this sees other sides of things
 SOFT, BLURRED = 0.45, 0.30     # of the contrast that the finest part of the squares keeps. A sharp picture on a real wall, by a laptop's webcam: 0.59
 CHANGED = 0.13                 # on the logarithmic scale of a projector's view: about twice or half the light
 TILT = dict(top=("up", "tilt the laptop's screen back a little"), bottom=("down", "tilt the laptop's screen forward a little"),
@@ -24,8 +26,8 @@ def light(name, state, words, **numbers):
 
 
 def worst(lights):
-    """The state of the whole: the worst of all; none while nothing was checked."""
-    return max((x["state"] for x in lights), key=WORST.index, default="none")
+    """The state of the whole: the worst of all; none while nothing was checked. A webcam that was moved is said, but it harms nothing on the wall."""
+    return max(("good" if x["name"] == "webcam" and x["state"] == "look" else x["state"] for x in lights), key=WORST.index, default="none")
 
 
 def _grid(got):
@@ -98,6 +100,8 @@ def _new_things(scan, fit, size):
     s = cv2.GaussianBlur(a, (0, 0), 1.5)
     plain = cv2.erode(((np.hypot(cv2.Sobel(s, cv2.CV_32F, 1, 0, scale=1 / 8), cv2.Sobel(s, cv2.CV_32F, 0, 1, scale=1 / 8)) < 0.012) & (s > 0.55) & ka).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     gone = cv2.morphologyEx((plain & ~cv2.dilate(kb.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    m, lab, st, _ = cv2.connectedComponentsWithStats(gone)               # a few unread squares are nothing: a person or a chair takes more
+    gone = np.isin(lab, [i for i in range(1, m) if st[i, cv2.CC_STAT_AREA] > UNREAD * gone.size]).astype(np.uint8)
     n, _, stats, mid = cv2.connectedComponentsWithStats(cv2.morphologyEx(changed | gone, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)))
     if n < 2:
         return 0.0, ""
@@ -137,6 +141,8 @@ def read(dark, even, coded, size, scan=None, stirred=False):
     much, where = _new_things(scan, fit, size) if scan is not None and (fit["moved"] is False or fit["turn"] is not None) else (0.0, "")
     if stirred:
         lights.append(light("way", "look", "Something moves in the picture. Step aside, or wait until it is still, then check again."))
+    elif scan is not None and (fit["webcam"] or 0) > ELSEWHERE * np.asarray(even).shape[1]:
+        lights.append(light("way", "none", "Not checked: the webcam looks from quite another place than at the scan, and everything looks different from there."))
     elif scan is None or fit["moved"] is None or (fit["moved"] and fit["turn"] is None):
         lights.append(light("way", "none", "Nothing moves. Whether something new stands in the light cannot be told without a scan to compare with." if scan is None else "Not checked: first it must be known where the picture lies."))
     elif much > 0.02:

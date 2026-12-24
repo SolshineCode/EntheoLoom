@@ -42,6 +42,7 @@ import { initSetup } from './setup.js';
 import './setup_lights.js';                  // the Setup sheet's Lights card
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
 import { initFocusNote } from './focus_chart.js';                 // the Focus chart's note on every tab
+import './setup_checks.js';                  // the Setup tab's Checks card
 import './setup_focus.js';                   // the Setup tab's Focus chart card
 import { initSafeTop } from './safe_top.js';
 import { initPictureLight } from './picture_check.js';

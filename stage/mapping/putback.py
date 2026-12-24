@@ -93,6 +93,18 @@ def new_scan(folder, save):
     os.replace(part, folder)
 
 
+def unsure(surfs, doubt, size):
+    """Names of the surfaces with a corner or an edge where a correction with this `doubt` (stage.rig.picture) may be off by more than picture.EXACT."""
+    from ..rig import picture as P
+    out = []
+    for s in surfs:
+        p = np.concatenate([np.asarray(r, float).reshape(-1, 2) for r in (s["corners"], *((s.get("cut") or {}).get("rings") or []))])
+        p = p[((p > 1) & (p < np.array(size) - 1)).any(1)]              # a corner in the picture's own corner stays there anyway
+        if len(p) and P.doubt_at(doubt, p, size).max() > P.EXACT:
+            out.append(str(s["name"]))
+    return out
+
+
 def surfaces(surfs, turn, size):
     """All of them moved, or ValueError with the name of the one that cannot be."""
     from ..rig.drift import turned

@@ -26,7 +26,7 @@ export function pictureCard() {
   v.stop = btn('Stop', () => send('stop'), 'danger', { 'data-ui': 'picture.stop' });
   v.fix = btn('Fix it', () => send('fix'), 'primary', { 'data-ui': 'picture.fix', title: 'Moves the whole mapping and what was measured of the room back onto their places. Undo takes it back.' });
   v.scan = btn('Scan and put back...', () => { v.sure.hidden = false; }, 'primary', { 'data-ui': 'picture.rescan', title: 'A scan of about 70 seconds shows exactly how to put the picture back, and then it is done. Undo takes it back.' });
-  v.go = btn('Nobody here is sensitive: start', () => { const p = packet(); v.sure.hidden = true; send('rescan', p && p.busy ? { agree: true, during_show: true } : { agree: true }); }, 'primary');
+  v.go = btn('Start the scan', () => { const p = packet(); v.sure.hidden = true; send('rescan', p && p.busy ? { agree: true, during_show: true } : { agree: true }); }, 'primary');
   v.sure = h('div', { class: 'pc-offer', role: 'note', hidden: true }, h('span', { text: 'For about 70 seconds the projector shows slowly changing stripes. Nobody who is sensitive to flashing light or stripes should look. Stand still, and do not touch the laptop.' }),
     v.go, btn('Not now', () => { v.sure.hidden = true; }));
   v.undo = btn('Undo', () => send('undo'), '', { 'data-ui': 'picture.undo', title: 'Takes the last Fix it back: the mapping and what was measured of the room.' });
@@ -48,7 +48,10 @@ export function pictureCard() {
   v.allow = btn('Allow for this session', () => send('allow', { on: true }), 'primary');
   v.deny = btn('No', () => send('allow', { on: false }));
   v.offer.append(v.yes, v.no, v.allow, v.deny);
-  v.root = h('section', { class: 'mcard pc', 'aria-label': 'Picture check', 'data-ui': 'mapping.picture' }, h('h3', { class: 'mcard-h', text: 'Picture check' }), v.offer,
+  // One line until it is opened: the mapping's own picture needs the room. The line shows the seven signs and the words.
+  v.signs = h('span', { class: 'pc-signs' });
+  v.short = h('span', { class: 'pc-short', text: '' });
+  v.root = h('details', { class: 'pc', role: 'region', 'aria-label': 'Picture check', 'data-ui': 'mapping.picture' }, h('summary', { class: 'pc-sum' }, h('b', { text: 'Picture check' }), v.signs, v.short), v.offer,
     h('div', { class: 'row-inline' }, v.run, v.aim, v.stop, v.fix, v.scan, v.undo, v.anyway), v.sure, v.words, v.list, v.fig,
     h('label', { class: 'pc-tick' }, v.auto, ' Check by itself when an output opens (off until you choose it)'),
     h('label', { class: 'pc-tick' }, v.ai, ' AI helpers may start the check until Stage closes'),
@@ -85,8 +88,12 @@ function paint() {
   show(v.offer, !on && (asks || p.offer));
   setText(v.offerWords, asks ? 'An AI helper asks to check the picture with the webcam.' : 'Does the picture still fit the room? A check takes about ' + p.seconds + ' seconds.');
   show(v.yes, !asks); show(v.no, !asks); show(v.allow, asks); show(v.deny, asks);
+  const wants = on || (!on && (asks || p.offer));
+  if (wants && !v.wanted) v.root.open = true;                // it is at work, or a question waits: seen once, a person may fold it again
+  v.wanted = wants;
+  setText(v.short, p.lights.length || on ? v.words.textContent : 'Not checked yet: does the picture still lie where it belongs?');
   const now = JSON.stringify(p.lights);
-  if (now !== sig) { sig = now; v.list.replaceChildren(...p.lights.map(lightRow)); }
+  if (now !== sig) { sig = now; v.list.replaceChildren(...p.lights.map(lightRow)); v.signs.replaceChildren(...p.lights.map((x) => { const c = chip(x.state); c.title = x.title + ': ' + WORD[x.state]; return c; })); }
   const what = aiming ? 'webcam' : p.images.includes('map') ? 'map' : '';
   show(v.fig, !!what);
   if (what === 'webcam') picture(what); else if (what && seen !== what + sig) { seen = what + sig; picture(what); }

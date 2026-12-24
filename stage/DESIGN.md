@@ -388,6 +388,21 @@ with one gesture id `g` so the drag is one undo step).
 - **`#ai-control-slot`** in the lane and **`#ai-control-card`** on the AI tab are empty: the place for the AI CONTROL fader (`docs/AGENTS.md`). `whoPlays` is where its level would come in.
 - Colours: orange is live, blue is preview / next, violet (`--ai`) is an AI.
 
+### Checks before a show (`stage/checks.py`, `setup_checks.js`)
+
+`{"cmd": "checks", "do": "run", "what": "picture" | "flicker" | "speed" | "sound" | "all", "file"?}`, `{"cmd": "checks", "do": "record" | "stop"}`: persons only, never while something performs.
+Flicker (`stage/filecheck.py`, measured by `stage/bake/flashes.py`) looks at every library clip of the show; speed (`stage/speedcheck.py`) starts a second Stage without a window on a copy
+of the map and measures four parts of 20 s; sound looks for holes in the newest recording, `record` makes one of a minute first. Live packet: `checks: {running, doing, items: [{name, title,
+state, words, ago, more?}]}`. From the command line: `entheoloom check picture | flicker FILE | speed | sound FILE | all`. No network, no model, no account.
+
+### Picture check (`stage/picturecheck.py`, `stage/rig/picture.py`, `picture_check.js`)
+
+`{"cmd": "check_picture", "do": "run" | "aim" | "rescan" | "stop" | "fix" | "undo" | "ask" | "allow" | "auto" | "anyway" | "later", "camera"?, "on"?, "during_show"?, "agree"?}`: three
+still, dim pictures and the webcam say whether the projection is visible and still fits the room, as seven lights. The parts of the picture vote: a moved projector takes all of them
+along, a cloth only its own. The answer carries its doubt for each part of the picture, and nothing is put back by itself where that is more than 5 px. `rescan` (about 70 s, stripes,
+`agree: true`) settles what three stills cannot. Only a person starts the webcam, or allows an AI to `run` it; nobody but a person fixes. Ordinary arithmetic on this computer: no
+network, no model, no account. Pictures stay in memory. Live packet: `picture`.
+
 ### The focus chart (`stage/focuschart.py`, `focus_chart.js`)
 
 `{"cmd": "focus_chart", "on": bool, "output"?: 0.., "kind"?: "bright" | "dim" | "inverted" | "grid"}`: a still picture to turn a projector's lens by, on one output

@@ -31,6 +31,10 @@ def test_browser_the_lights_the_buttons_and_the_small_light_on_every_tab(browser
     real = pc.command
     pc.command = lambda c, who=None: (sent.append(c["do"]), None if c["do"] in ("run", "aim", "fix") else real(c, who))
     card = page.get_by_role("region", name="Picture check", exact=True)
+    picture = page.locator(".map-wrap").bounding_box()["height"]
+    assert card.bounding_box()["height"] < 45 and "Not checked yet" in card.inner_text(), "one line until it is opened"
+    card.locator("summary").click()
+    assert picture > 250
     assert "No AI and no internet are needed" in card.inner_text() and not card.locator("#pc-auto").is_checked()
     result(pc, fits=("stop", "The picture lies 26 projector pixels too far right. \"Fix it\" puts it back."), way=("look", "Something in the lower left of the picture is not as it was."))
     pc._turn = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
