@@ -263,3 +263,14 @@ def test_the_pose_being_tried_is_nobodys_place(tmp_path):
         st.mudra_command(dict(save="one-more", pose=[0.1] * 19))
     d = st.file_dict()["mudras"]
     assert len(d["own"]) == MU.MOST and "draft" not in d["own"] and d["names"] == []
+
+
+def test_browser_the_assistant_says_in_words_what_the_hands_will_do(browser, fresh):  # noqa: F811
+    _, page, bad = page_of(browser, fresh)
+    say = lambda **c: page.evaluate("async (c) => (await import('/static/assistant_text.js')).describeCommand(c)", dict(cmd="mudra", **c))
+    assert say(names=["abhaya"], every=0) == say(names="abhaya") == 'Let the neon hands hold the gesture "abhaya"'
+    assert say(names=["gyan", "anjali"], every=8) == 'Let the neon hands hold these gestures in turn: "gyan", "anjali", a new one every 8 bars'
+    assert say(names=[]) == "Let the neon hands move freely again"
+    assert say(every=1).endswith("every bar")
+    assert not bad, bad
+    page.close()
