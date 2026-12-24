@@ -1194,6 +1194,10 @@ def settings(v, sweeps, t, space, watch=(0.5, 0.5), model="", hands=None):
         middle = (v["room_px"], v["room_py"]) if model else (0.0, 0.0)
         hands.beside = 1.8 * big if model else 0.0
         bodies, p, holes = hands.ahead(space, middle)
+        if len(p) == 2:                                                # a hand that is in the wall has no light and no shade of its own there: its palm goes over into the other one's
+            out = [min(max((o.x[18] - 0.36) / 0.5, 0.0), 1.0) for o in hands.each]
+            if max(out) > 0.99:
+                p = [tuple(b + (a - b) * k * k * (3 - 2 * k) for a, b in zip(p[n], p[1 - n])) for n, k in enumerate(out)]
         palms, cast = (*p[0], *p[-1]) if p else (0.0,) * 4, (hands.charge(), 1.0 if p else 0.0)
     thick = min(max(gap * v["room_width"] * 0.36 * (1.0 + 0.25 * sweeps.bass), 1.0), 0.6 * gap)
     u = sweeps.uniforms()
