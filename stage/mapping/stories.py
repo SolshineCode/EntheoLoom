@@ -329,7 +329,8 @@ class Story:
         self.start += dt
         light, end = (self._leaf if self.name == "leaf" else self._pot)(self.start)
         self.level = (1.0 - _smooth((self.start - end) / 6.0)) * fade
-        return light._replace(level=self.level, hush=1.0 if light.back >= 1.0 else self.level if self.over else 1.0, size=self.size)
+        return light._replace(level=self.level, hush=(self.level if self.over else 1.0) * (1.0 - _smooth((light.back - 0.60) / 0.40)),      # with it the softer edges go, and nothing jumps when the story has ended
+                              size=self.size)
 
     def lamp(self):
         """(one end px, the other px, how bright): what shines on the hand now. It wakes with the touch, and grows dim as its light runs off."""

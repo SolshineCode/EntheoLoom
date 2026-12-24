@@ -252,3 +252,10 @@ def test_the_room_is_dark_before_the_hand_comes_and_returns_slowly_to_the_eye():
     a = np.array([seen(r[1]) for r in rows[out + 30:] if r[1] is not None])
     first, last = np.argmax(a > 0.1), np.argmax(a > 0.9)
     assert last - first > 4.0 * 30 and np.abs(np.diff(a)).max() < 0.012, ((last - first) / 30, np.abs(np.diff(a)).max())
+
+
+def test_nothing_is_left_that_could_jump_when_the_story_ends():
+    for name in Y.STORIES:
+        _, rows = told(name)
+        light = [r[1] for r in rows if r[1] is not None]
+        assert light[-1].hush < 0.02 and light[-1].level < 0.03 and np.abs(np.diff([q.hush for q in light])).max() < 0.08, name

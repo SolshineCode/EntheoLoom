@@ -463,7 +463,9 @@ void main(){ float edge_ = 0.0;                 // how close the lines lie is me
     for (int i = 0; i < 9; i++) if (x >= cuts[r + i]) { per = cuts[r + i + 1] - cuts[r + i]; t = float(i) + (x - cuts[r + i]) / per; }
     g /= per;
     float f = o_.y, h = max(length(vec2(dFdx(f), dFdy(f))), 1e-6); if (abs(f) < 0.13) { t = 0.5 * f; g = 0.5 * h; edge_ = 1.0; } }      // the rim of a nail
-  vec3 m = normalize(n); if (dot(m, look * (dir - eye_)) > 0.0) m = -m;
+  vec3 m = normalize(n), to = look * (dir - eye_);
+  if (kind == 1) { vec3 f = cross(dFdx(look * dir), dFdy(look * dir)); f /= max(length(f), 1e-12); if (dot(f, to) > 0.0) f = -f; m = normalize(mix(f, m, smoothstep(0.35, 0.80, dot(m, f)) + 1e-3)); }      // where skin is much bent its slope and the way it was laid to face part: there the slope itself is asked
+  if (dot(m, to) > 0.0) m = -m;
   a = vec4(t, g, kind == 0 ? floor(o_.y + 0.5) + 1.0 : 1000.0 + 4.0 * whose + (kind == 1 ? clamp(max(skin_.y, 0.66 * edge_), 0.0, 1.0) : 1.0), length(dir - eye_) * unit); b = vec4(m, bright * smoothstep(root + 1.0, max(min(root + 11.0, -1.0), root + 3.0), o_.x)); gl_FragDepth = clamp(d, 0.0, 1.0); }"""
 SHADE_FS = """#version 330
 in float d; out vec2 o;                                              // the shadow; the things themselves are put beside it by SMALL_FS
@@ -752,7 +754,7 @@ void main(){
     if (id == 0) { if (max(out_.x, out_.y) < 0.004) { o = vec4(0.0); return; } own = 0.37; mid = view_.zw * 0.5; } else {
     vec4 p0 = texelFetch(parts, ivec2(0, id - 1), 0), p1 = texelFetch(parts, ivec2(1, id - 1), 0), fd = texelFetch(field, at, 0);
     if (touches > 0) { moved = sway(px, id, line.x, fd.x) * mix(1.0, smoothstep(1.5, 7.0, fd.x), fill_.z); if (dot(moved, moved) > 0.03) fd = near(px + moved, id, fd); }
-    if (fill_.z > 0.0 && dot(moved, moved) <= 0.03) fd = near(px, id, fd);      // in the quiet of a story one sees every step at an edge
+    if ((fill_.z > 0.0 || view_.x < 0.75) && dot(moved, moved) <= 0.03) fd = near(px, id, fd);      // in the quiet of a story one sees every step at an edge; and drawn finer than it is laid out, a line could not tell how far it is to the next one
     own = p0.w; mid = p0.xy; big = p1.w; dark = p1.z * lift.x; w *= 1.0 + 0.9 * dark; kind = line.w > 0.5 ? line.w : p0.z;
     float d = fd.x, s = fd.y, S = line.x;
     put(abs(d - w - 0.5 - 0.9 * fill_.z), w * 1.15, 1.0); rim_ = smoothstep(3.0 * w, 1.5 * w, d);                            // the outline itself, whole and brightest
@@ -814,7 +816,7 @@ void main(){
         * (0.80 + 0.30 * beat.y + 0.35 * beat.z) * risen * (thread > 0.5 ? 0.0 : 1.0);
     if (thread > 0.5) {                                                 // one soft light from above left, a tenth as bright as a lamp would make it, and a fine rim: one sees a hand, and not its bones
       float f_ = clamp(sn.z, 0.0, 1.0), lamp = 0.5 + 0.5 * dot(sn.xyz, normalize(vec3(-0.52, 0.62, 0.58))); vec3 pale = mix(col, vec3(1.0), 0.22);
-      float lead = (kin >= 0.0 ? 1.0 : 2.4) * (0.80 + 0.30 * beat.y + 0.35 * beat.z);      // hands that are the picture are brighter than hands that touch something in it
+      float lead = (kin >= 0.0 ? 1.0 : 4.1) * (0.80 + 0.30 * beat.y + 0.35 * beat.z);      // hands that are the picture are brighter than hands that touch something in it
       if (thrown.y > 0.5) lead *= 1.0 + 1.2 * thrown.x * exp(-palm / 0.11);
       bool plays = kin >= 0.0;                                         // a hand that touches is nearly dark by itself: what it touches is the lamp
       vec3 X = eye_ + normalize(on_wall - eye_) * g.w / unit;
