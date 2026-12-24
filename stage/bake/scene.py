@@ -18,6 +18,7 @@ KINDS = ("blocks", "hands", "wipe", "mudra")
 ROOMS = ("front", "corner")
 LAYERS = ("whole", "base", "accent", "hands")
 ONE_HAND = ("karana", "abhaya", "varada")
+TURNED = dict(dharmachakra=(0.40, -0.58))      # the whole gesture leant and turned, in radians, so that its two rings are seen; its pose is stage.mapping.mudras' own
 FROM_ABOVE = ("gyan", "chin", "varada")      # their arms come from the top of the picture, so that is where they come from and go to
 RISES, RISE_BY = 6.0, 0.16      # seconds a gesture takes to come up out of the dark, and to go again; how far it rises, in heights of the picture
 TURN = math.radians(27.0)      # the corner's back wall against the picture
@@ -332,6 +333,10 @@ void main(){
                     self.casts.beat = beat
                 if still:                                                  # the gesture is whole from the first picture on: it comes slowly out of the dark, stays, and goes again; both ends are empty
                     if i == -before:
+                        if self.s.gesture in TURNED:
+                            from ..mapping.mudras import _turned
+                            (lean, turn), own = TURNED[self.s.gesture], st.mudras._target
+                            st.mudras._target = lambda name: [o and (o[0], _turned(o[1], pitch=lean, yaw=turn), o[2]) for o in own(name)]
                         st.mudras.play([self.s.gesture])
                     t = i * self.dt
                     takes = min(RISES, 0.19 * self.secs)
