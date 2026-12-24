@@ -17,6 +17,8 @@ from typing import NamedTuple
 
 import numpy as np
 
+WIDE = 34                      # px of a 1920 picture: over how wide a place the flow of a large thing is looked for
+BENT = 2.0                     # bent less than this (1 over the radius) is flat, or the scan's own noise
 STEP = 0.022                   # of the distance: a larger step between two cells is an edge
 SOFT = 5                       # cells: how far an edge is told
 FLAT = 0.10                    # how thick a flat thing is, of its width
@@ -63,6 +65,22 @@ def _spread(a, ties, times, much=0.2):
             add = add + t * (_shift(a, axis, by) - a)
         a = a + much * add
     return a
+
+
+def _wide(a, part, much):
+    """a, smoothed widely within each thing; what is small for that has been smoothed enough."""
+    import cv2
+    out = a.astype(np.float32)
+    many = np.bincount(part.ravel())
+    for i in np.flatnonzero(many > (5 * much) ** 2):
+        if i:
+            m = part == i
+            ys, xs = np.flatnonzero(m.any(1)), np.flatnonzero(m.any(0))
+            at = np.s_[ys[0]:ys[-1] + 1, xs[0]:xs[-1] + 1]
+            m = m[at].astype(np.float32)
+            soft = cv2.GaussianBlur(a[at].astype(np.float32) * m[..., None], (0, 0), much, borderType=cv2.BORDER_CONSTANT)
+            out[at] = np.where(m[..., None] > 0, soft / np.maximum(cv2.GaussianBlur(m, (0, 0), much, borderType=cv2.BORDER_CONSTANT), 1e-3)[..., None], out[at])
+    return out
 
 
 def _slope(a, ties):
@@ -150,11 +168,12 @@ def relief(form, walls=None):
     ax, ay = np.cos(turn), np.sin(turn)                                  # the long axis of each thing
     lean = np.sqrt((cxx - cyy) ** 2 + 4 * cxy ** 2) / np.maximum(cxx + cyy, 1e-9)
     J = _spread(J, ties, 40)
-    much = J[..., 0] + J[..., 2]
-    bent = much / (much + 3.0)                                           # 1: truly bent, radius below about half the middle distance
+    much = J[..., 0] + J[..., 2]                                         # here, for how thick a thing is
+    big = _wide(J, part, WIDE * form.size[0] / 1920 / form.step)
+    all_ = big[..., 0] + big[..., 2]
+    bent = all_ / (all_ + BENT ** 2)
     prior = np.stack([ay * ay, -ax * ay, ax * ax], -1)[part] * lean[part][..., None]
-    J = J / np.maximum(much, 1e-9)[..., None] * bent[..., None] + 0.6 * prior * (1 - bent)[..., None]
-    J = _spread(J, ties, 30)
+    J = big / np.maximum(all_, 1e-9)[..., None] * bent[..., None] + 0.6 * prior * (1 - bent)[..., None]
     a, b, c = J[..., 0], J[..., 1], J[..., 2]
     across = 0.5 * np.arctan2(2 * b, a - c)
     fx, fy = -np.sin(across), np.cos(across)
