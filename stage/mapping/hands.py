@@ -407,6 +407,17 @@ class Hands:
         held = max((o.told[2] for o in self.each if o.told is not None), default=0.0)      # a held gesture is not a means to throw light
         return (1.0 - held) * min(1.0, 0.85 * _soft((self.since - 1.0) / 2.2) + math.exp(-self.since / 0.16))
 
+    @staticmethod
+    def _seen_as(space, root, big):
+        """By how much a hand before that place has to be larger, or smaller, to look in the picture as it would before the middle of the set: two hands of one person are the same size, whichever wall each lies on."""
+        def step(root):
+            out = 0.9 * big * space.half(root)
+            at = root + (space.eye - root) / max(_long(space.eye - root), 1e-6) * min(out, 0.6 * _long(space.eye - root))
+            a, b, c, d = pixels(space, np.array([at - 0.2 * out * space.right, at + 0.2 * out * space.right, at - 0.2 * out * space.over, at + 0.2 * out * space.over])) * (1.0, space.g.size[1] / space.g.size[0])
+            return 0.5 * (_long(a - b) + _long(c - d))
+        there = step(root)
+        return min(max(step(np.asarray(space.g.middle, float)) / there, 0.75), 1.5) if there > 1e-6 else 1.0
+
     def _place(self, o, space, middle, fit=(0.0, 0.0, 1.0, 1.0), x=None):
         """4 x 4 from a hand's cm to the world. It comes out of the wall beside `middle` (half widths of the picture, y up) and reaches at the viewer, spread outwards; its shape is that of a
         right hand, thumb inwards, for the one at the left; the other is its mirror image. fit: the pair's middle moved to the right and up, how much of `apart`, and of the size, is left."""
@@ -421,10 +432,11 @@ class Hands:
             apart += (max(apart, 0.24 * scale * v["room_hand_big"], self.beside) - apart) * self.pair      # two arms beside each other, not one across the other, and both clear of a 3D shape
         key = (space.number, round(middle[0], 3), round(middle[1], 3), round(side * apart, 3), v["room_hand_y"])
         if self._wall.get(o.n, (None,))[0] != key:                        # it keeps its wall, however it drifts
-            self._wall[o.n] = (key, space.wall_at(middle[0] + side * apart, middle[1] + v["room_hand_y"])[1])
-        wall = self._wall[o.n][1]
+            at, wall = space.wall_at(middle[0] + side * apart, middle[1] + v["room_hand_y"])
+            self._wall[o.n] = (key, wall, self._seen_as(space, at, v["room_hand_big"]))
+        wall, seen_as = self._wall[o.n][1:]
         root, _ = space.wall_at(middle[0] + side * apart + 0.03 * across * side + dx, middle[1] + v["room_hand_y"] + 0.04 * up + dy, only=wall)
-        long_ = scale * v["room_hand_big"] * space.half(root)
+        long_ = scale * v["room_hand_big"] * space.half(root) * (1 + (seen_as - 1) * (self.pair if self.shown == 2 else 0.0))
         far = _long(space.eye - root)
         long_ /= 1.0 + 1.1 * long_ / far                                  # it comes nearer to the viewer, which makes it look larger: the size that was asked for is the one that is seen
         out = min(long_ * (0.80 + 0.9 * v["room_hand_reach"]), max((0.74 * far - 0.85 * long_) / 0.70, 0.35 * long_))      # so much of the forearm is seen; never into the viewer's face

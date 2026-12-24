@@ -663,7 +663,9 @@ void main(){
       vec2 u = gl_FragCoord.xy / vec2(textureSize(solid, 0)), e = 2.0 / vec2(textureSize(shade, 0)); float rim2 = 0.0, by = smoothstep(0.02, 0.55, 0.5 * (textureLod(shade, u, 3.0).g + textureLod(shade, u, 4.5).g));
       if (by > 0.0) for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398 + 0.3; rim2 = max(rim2, textureLod(shade, u + vec2(cos(a), sin(a)) * e, 0.0).g); }
       float far_ = 1.0; for (int k = 0; k < 2; k++) if (holeC[k].w > 0.0) far_ = min(far_, mix(1.0, smoothstep(0.4, 3.6, length(seen_[k])), holeC[k].w));      // where an arm has dissolved it casts neither shade nor margin
-      by *= far_; rim2 *= far_; hides *= far_;
+      by = max(by, smoothstep(0.0, 0.16, textureLod(shade, u, 5.0).g)) * far_; rim2 *= far_; hides *= far_;
+      // a soft light round them, as from a blurred copy, that swells with the beat
+      light += hue(tone.x + tone.y * (hash(vec2(float(steps % 4096), 3.0)) + 0.72) + 0.10) * 0.9 * (0.55 + 0.35 * beat.y + 0.60 * beat.z) * far_ * smoothstep(0.0, 0.75, 0.6 * textureLod(shade, u, 3.6).g + 0.4 * textureLod(shade, u, 4.8).g);
       hides = 1.0 - (1.0 - hides) * (1.0 - clears * by) * (1.0 - 0.9 * clears * smoothstep(0.15, 0.75, rim2)); }
     for (int k = 0; k < 2; k++) if (holeC[k].w > 0.0) { vec2 more = sleeve(k, line.y, false, 0.0); hides = max(hides, 1.0 - hid_); light = light * hid_ + (mix(its, vec3(1.0), 0.45) * more.x * 1.1 + its * more.y * 0.30); }      // the sleeve the arm comes out of
     vec3 c = 1.0 - exp(-1.7 * tone.z * light);
@@ -678,7 +680,7 @@ void main(){
     sn = texelFetch(facing_, ivec2(gl_FragCoord.xy), 0);
     // rings across the form, of even width whichever way it is turned; where they would run together they fade
     if (sliced) {                                                      // one family of planes cuts the whole hand; a lamp stands above it; what it does not reach is black
-      float t = g.x, n = floor(t), after = t - n, room = 1.0 / max(g.y, 1e-5), top = max(smoothstep(0.02, 0.80, dot(sn.xyz, vec3(0.0, 0.62, 0.78))), 0.62 * smoothstep(0.30, 0.85, dot(sn.xyz, vec3(0.0, -0.42, 0.91)))) * (g.z - 1000.0);      // and a softer one from in front and below: a raised palm looks there, and it is what one wants to see
+      float t = g.x, n = floor(t), after = t - n, room = 1.0 / max(g.y, 1e-5), top = max(smoothstep(0.02, 0.80, dot(sn.xyz, vec3(0.0, 0.62, 0.78))), 0.95 * smoothstep(0.25, 0.80, dot(sn.xyz, vec3(0.0, -0.42, 0.91)))) * (g.z - 1000.0);      // and a softer one from in front and below: a raised palm looks there, and it is what one wants to see
       top = max(top, 0.62 * held * (g.z - 1000.0));
       float a = smoothstep(1.7 * w, 4.0 * w, room) * smoothstep(0.0, 0.25, g.z - 1000.0), many = smoothstep(6.0 * w, 11.0 * w, room), wd = w * (0.40 + 0.45 * top);
       put(min(after, 1.0 - after) * room, wd * 1.15, a * (0.10 + 1.05 * top));
@@ -787,7 +789,9 @@ void main(){
   if (sliced && cast.y > 0.5) c *= 1.0 + 1.6 * cast.x * exp(-palm / 0.11);      // the light in the palms falls on the fingers
   if (sliced) {                                                       // the hands are the brightest thing there is: a clear light from above on whatever looks up
     float up = smoothstep(0.15, 0.95, dot(sn.xyz, vec3(0.0, 0.92, 0.39))) * risen;
-    c = c * (1.7 + 0.7 * up) + (0.75 * col + 0.25) * up * up * 0.12 * (0.35 + 0.65 * smoothstep(0.0, 0.25, g.z - 1000.0)); }
+    c = c * (1.7 + 0.7 * up) + (0.75 * col + 0.25) * up * up * 0.12 * (0.35 + 0.65 * smoothstep(0.0, 0.25, g.z - 1000.0));
+    // and the skin itself glows in its colour, deep where it turns away, palm and back alike: the hands lead
+    c += col * (0.10 + 0.34 * pow(clamp(sn.z, 0.0, 1.0), 1.5) + 0.16 * up) * (0.80 + 0.30 * beat.y + 0.35 * beat.z) * risen; }
   if (!body && act.x > 0.0) {                                          // played: it opens from the middle, or shape by shape; one group of shapes answers each beat
     float r0 = act.z < 0.5 || big > 0.12 ? length(px - heart) / W : 0.08 + 0.80 * hash(vec2(own * 47.0, 5.0)), there = smoothstep(0.0, 0.09, act.y - r0), a_ = min(1.45 * act.x, 1.0);
     float turn = mod(act.w - floor(4.0 * hash(vec2(own * 71.0, 8.0))), 4.0), beat_ = exp(-1.1 * turn);

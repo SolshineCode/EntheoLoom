@@ -505,6 +505,17 @@ def test_an_arm_does_only_what_an_arm_can_do_and_two_never_come_out_of_one_place
     assert len(apart) > 200 and min(apart) > 1.3, min(apart)
 
 
+def test_two_hands_look_the_same_size_whichever_wall_each_lies_on():
+    size = [[], []]
+    for v, s, space, (bodies, _, _) in sixteen_bars("corner", every=30):
+        if len(bodies) == 2 and min(o.x[18] for o in s.hands.each) > 0.98:
+            for k, (b, m) in enumerate(bodies):
+                p = F.pixels(space, (np.einsum("kij,kj->ki", b[Hd._KB], Hd._KP) @ m.T)[:, :3]) * (16, 9)
+                size[k].append(np.linalg.norm(np.ptp(p, axis=0)))
+    a, b = np.median(size, 1)
+    assert len(size[0]) > 20 and 0.82 < a / b < 1.22, (a, b)
+
+
 def test_no_end_of_an_arm_is_seen(ctx):  # noqa: F811
     """Where the arm meets the wall it has dissolved: along its outline there the picture hardly changes from inside to outside."""
     cv2 = pytest.importorskip("cv2")
