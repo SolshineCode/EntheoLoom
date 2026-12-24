@@ -279,8 +279,12 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
     } else if (k == 6) { vec2 D = tC[i].xy; q -= D; float w = 3.0 * S + 0.95 * length(D); o += vec3(2.6, 0.06, 0.1) * L * exp(-dot(q, q) / (2.0 * w * w)); }
     else if (k == 7) for (int j = 1; j < ends; j++) { float e = line_(px, trail[j - 1].xy, trail[j].xy); o.y = max(o.y, trail[j].z * L * (exp(-sq_(e / (0.22 * S))) + 0.16 * exp(-e / (0.9 * S)))); }
   }
-  if (fill_.z > 0.0 && !body && abs(told.z - float(id)) < 0.5) { o.x *= mix(1.0, 1.0 - smoothstep(2.6, 4.2, d), fill_.z); o.yz *= mix(1.0, smoothstep(0.0, 1.6, d), fill_.z); }      // in a story a leaf shows its veins, not its pattern
-  if (told.x + fill_.z > 0.0 && !body) o += story_(px, id, d, S);
+  if (fill_.z > 0.0 && !body && abs(told.z - float(id)) < 0.5) { o.x *= mix(1.0, 1.0 - smoothstep(2.6, 4.2, d), fill_.z); o.yz *= mix(1.0, smoothstep(0.0, 1.6, d), fill_.z); }
+  // in a story a leaf shows its veins, not its pattern
+  if (told.x + fill_.z > 0.0 && !body) { o += story_(px, id, d, S);
+    if (gold.w > 0.003 && abs(told.z - float(id)) < 0.5) {              // where the finger lies the leaf wakes golden; the gold spreads, and turns to the wall's colour further away
+      float w = gold.w * smoothstep(1.0, 0.30, length(px - gold.xy) / gold.z); gold_ += (vec3(1.0, 0.56, 0.16) * o.z + vec3(1.0, 0.78, 0.44) * o.y) * w * 1.25; o.yz *= 1.0 - w; o.x *= 1.0 - 0.8 * w; }
+    gold_ *= told.x; }
   if (ball.w > 0.0) { float e = length(px - ball.xy) / ball.z; o.y += ball.w * (smoothstep(1.0, 0.75, e) * 0.9 + 0.35 * exp(-max(e - 1.0, 0.0) * 1.3)) * (body ? 0.7 : 1.0); }
   return o;
 }

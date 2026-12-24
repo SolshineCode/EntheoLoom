@@ -546,6 +546,7 @@ uniform vec4 fronts; uniform int steps;                              // how far 
 uniform vec4 warm_a, warm_b;                                         // a fingertip that touches, and the joint to which its warmth runs back (the room's lengths); how warm; how thick the finger is
 uniform vec4 glow_a, glow_b; uniform mat3 views;                     // what a hand has touched and what now shines on it, from one end to the other (the room's lengths): how bright; a cm of the hand | how the viewer sees directions
 uniform vec4 gift_a, gift_b, gift_c;                                 // the small light that runs along the thread before the touch: fingertip, how bright; knuckle, how far it still has to go (cm); wrist
+uniform float own_light;                                             // how much light a hand that touches has of its own, 1: as little as in the dark
 uniform float thread;                                               // 1: the skin of threads: its form comes from one soft light, a thin thread to a finger lies on it; 0: the other skins
 uniform float kin, bare;                                             // the hue of hands that play, -1 none; 1: their arms have no sleeve of lines, they end in the dark
 float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -817,11 +818,12 @@ void main(){
       if (thrown.y > 0.5) lead *= 1.0 + 1.2 * thrown.x * exp(-palm / 0.11);
       bool plays = kin >= 0.0;                                         // a hand that touches is nearly dark by itself: what it touches is the lamp
       vec3 X = eye_ + normalize(on_wall - eye_) * g.w / unit;
-      float gift = 0.0; if (gift_a.w > 0.002) { vec3 v = gift_b.xyz - gift_a.xyz, z = gift_c.xyz - gift_b.xyz; float cm = max(glow_b.w, 1e-6), l1 = length(v), l2 = length(z), u = clamp(dot(X - gift_a.xyz, v) / (l1 * l1), 0.0, 1.0), y = clamp(dot(X - gift_b.xyz, z) / (l2 * l2), 0.0, 1.0);
+      float gift = 0.0, gift_x = 0.0; if (gift_a.w > 0.002) { vec3 v = gift_b.xyz - gift_a.xyz, z = gift_c.xyz - gift_b.xyz; float cm = max(glow_b.w, 1e-6), l1 = length(v), l2 = length(z), u = clamp(dot(X - gift_a.xyz, v) / (l1 * l1), 0.0, 1.0), y = clamp(dot(X - gift_b.xyz, z) / (l2 * l2), 0.0, 1.0);
         float e1 = length(X - gift_a.xyz - u * v), e2 = length(X - gift_b.xyz - y * z), far = (e1 < e2 ? u * l1 : l1 + y * l2) / cm, x = far - gift_b.w;
-        gift = gift_a.w * (x > 0.0 ? exp(-x / 2.6) : exp(-x * x / 0.5)); sum.x *= 1.0 + 4.0 * gift * smoothstep(1.7, 0.9, min(e1, e2) / cm); gift *= exp(-pow(min(e1, e2) / cm / 0.75, 2.0)); }
-      c = (plays ? 0.42 : 0.62) * core * sum.x * min(lead, 1.6) + pale * ((plays ? 0.003 : 0.006) + (plays ? 0.034 : 0.098) * pow(lamp, 4.6) + (plays ? 0.21 : 0.26) * pow(1.0 - f_, 4.0) * (0.35 + 0.65 * lamp)) * risen * lead;
-      c += vec3(1.0, 0.80, 0.50) * 0.30 * gift * risen;                // and a breath of it lies on the skin beside the thread
+        float near_ = min(e1, e2) / cm, front = exp(-x * x / (x > 0.0 ? 5.0 : 2.0)); gift_x = gift_a.w * (x > 0.0 ? exp(-x / 2.6) : front) * smoothstep(1.7, 0.9, near_) * sum.x; gift = gift_a.w * front * exp(-pow(near_ / (e1 < e2 ? 1.05 : 0.95), 4.0)) * (e1 < e2 ? 1.0 : 0.75); }      // a small soft drop
+      c = (plays ? 0.17 : 0.62) * core * sum.x * min(lead, 1.6) + pale * ((plays ? 0.003 : 0.006) + (plays ? 0.034 : 0.098) * pow(lamp, 4.6) + (plays ? 0.21 : 0.26) * pow(1.0 - f_, 4.0) * (0.35 + 0.65 * lamp)) * risen * lead;
+      if (plays) c *= own_light;
+      c += (vec3(1.0, 0.70, 0.32) * 0.46 * gift + vec3(1.0, 0.82, 0.50) * 1.6 * gift_x) * risen;      // golden, as what then wakes in the leaf; and a breath of it lies on the skin beside the thread
       if (glow_a.w > 0.002) {
         vec3 v = glow_b.xyz - glow_a.xyz, q = glow_a.xyz + clamp(dot(X - glow_a.xyz, v) / max(dot(v, v), 1e-9), 0.0, 1.0) * v - X; float far = length(q) / glow_b.w;
         float at_ = clamp((dot(sn.xyz, views * (q / max(length(q), 1e-6))) + 0.42) / 1.42, 0.0, 1.0), much = glow_a.w * pow(at_, 1.5) / (1.0 + pow(far / 3.4, 2.2)) * smoothstep(17.0, 9.0, far);
@@ -854,7 +856,7 @@ void main(){
   }
   if (fill_.z > 0.0 && !body && id > 0) c *= mix(1.0, smoothstep(0.0, 1.3, near(px, id, texelFetch(field, at, 0)).x), fill_.z);      // every shape ends softly: its edge is laid out coarser than it may be drawn
   if (touches > 0 || ball.w > 0.0 || told.x + fill_.z > 0.0) { vec3 l = answer(px, id, body ? 1e4 : fill_.z > 0.0 && id > 0 ? near(px, id, texelFetch(field, at, 0)).x : texelFetch(field, at, 0).x, line.x, body);
-    c = c * max(1.0 + l.x, 0.0) + (body ? 0.0 : max(l.x, 0.0)) * (0.35 * col + 0.65) * (0.55 * sum.x + 0.10 * sum.y) + (0.45 * col + 0.55) * l.y * (1.0 + 0.8 * dark) + col * l.z * (1.0 + 1.2 * dark); }      // lines that are bright already can only turn whiter
+    c = c * max(1.0 + l.x, 0.0) + (body ? 0.0 : max(l.x, 0.0)) * (0.35 * col + 0.65) * (0.55 * sum.x + 0.10 * sum.y) + (0.45 * col + 0.55) * l.y * (1.0 + 0.8 * dark) + col * l.z * (1.0 + 1.2 * dark) + gold_ * (1.0 + dark); }      // lines that are bright already can only turn whiter
   c = 1.0 - exp(-c * 1.7 * tone.z);
   if (body) { vec3 s_ = 1.0 - exp(-1.7 * tone.z * (mix(col_, vec3(1.0), 0.45) * under_.x * 1.1 + col_ * under_.y * 0.30)); c = c * there_ + s_ * (1.0 - there_); }
   o = vec4(c, body ? (alone > 0.5 ? 1.0 - (1.0 - there_) * below_ : 1.0) : clamp(max(c.r, max(c.g, c.b)) * 1.4, 0.0, 1.0));
@@ -1201,7 +1203,7 @@ class Neon:
                 t = {k: v for k, v in t.items() if k != "stamp"}
                 self.stamped(s["touches"].get("stamp"), s["space"]).use(12)
                 t["stamp"] = 12
-            values.update(murk=self.murk, clears=s.get("clears", 0.0), alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), kin=s.get("kin", -1.0), thread=float(s.get("skin") == 1), bare=s.get("bare", 0.0), warm_a=s.get("warm_a", (0.0,) * 4), **{k: s.get(k, (0.0, 0.0, 0.0, float(k == "glow_b"))) for k in ("glow_a", "glow_b", "gift_a", "gift_b", "gift_c")}, views=np.stack([s["space"].right, s["space"].over, -s["space"].ahead]).T, warm_b=s.get("warm_b", (0.0, 0.0, 0.0, 1.0)), **(t or dict(touches=0, duck=0.0, ball=(0.0,) * 4)))
+            values.update(murk=self.murk, clears=s.get("clears", 0.0), alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), kin=s.get("kin", -1.0), thread=float(s.get("skin") == 1), own_light=s.get("own_light", 1.0), bare=s.get("bare", 0.0), warm_a=s.get("warm_a", (0.0,) * 4), **{k: s.get(k, (0.0, 0.0, 0.0, float(k == "glow_b"))) for k in ("glow_a", "glow_b", "gift_a", "gift_b", "gift_c")}, views=np.stack([s["space"].right, s["space"].over, -s["space"].ahead]).T, warm_b=s.get("warm_b", (0.0, 0.0, 0.0, 1.0)), **(t or dict(touches=0, duck=0.0, ball=(0.0,) * 4)))
             self._put(self.show, **values)
             self.target[1].use()
             ctx.viewport = (0, 0, *size)
