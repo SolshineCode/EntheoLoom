@@ -34,8 +34,8 @@ def _turning(title, model="", colours=0.0, tags=(), way="front"):
 
 
 def _facing(scene):
-    """The same with a head that keeps looking at the viewer: the ones to use."""
-    return dict(scene, title=scene["title"] + ", Faces You", scene=dict(scene["scene"], facing=True), tags=scene["tags"] + ("facing",))
+    """The same with a head that keeps looking at the viewer, on a beat that swells instead of striking: the ones to use. With the hard beat a quarter of the picture turned eight times a second."""
+    return dict(scene, title=scene["title"] + ", Faces You", scene=dict(scene["scene"], facing=True, calm=True), tags=scene["tags"] + ("facing",))
 
 
 SCENES = {
