@@ -1006,6 +1006,7 @@ an edit that changes nothing is not an error and is not an undo step.
 | `dup` | `id` | a copy 24 px down right, its own colour, selected |
 | `remove` | `id` | the last one may go too (no surfaces = unmapped picture) |
 | `clear` | | remove every surface (one undo step) |
+| `dress` | `on` | true: every surface shows the room look (`look` auto) and its own choice is kept beside it as `look_own`; false: each has its own again. One undo step; the choice is saved with the mapping. Never done unasked |
 | `rename` | `id`, `name` (1..40) | |
 | `move` | `id`, `to` (0..63) | draw order |
 | `select` | `id` | not an undo step |
