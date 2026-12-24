@@ -81,7 +81,7 @@ ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "g
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
                "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "focus_chart", "figures",
                "room_go", "livehands", "mudra", "hands_play", "fairy", "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
-               "objcal", "automap"} | OUTPUT_CMDS
+               "objcal", "automap", "check_picture"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -295,6 +295,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.copilot = CoPilot(seed=0)                   # the co-pilot: its cues are applied at once, never logged, never the operator
         self.humanfly = HumanFly()                       # hands-on flying: the real switchboard, nothing to fly
         self._hands_dir = tempfile.TemporaryDirectory(prefix="stage-dev-hands-")
+        from stage.picturecheck import PictureCheck
+        self.picture = PictureCheck(self.automap, Path(self._map_dir.name))       # the real one, in the simulated room of the automatic mapping
         from stage.livehands import pretend as _pretend  # Live hands: the real desk, with made-up hands and no camera (needs numpy)
         self._pretend, self.livehands, self._hands_t = _pretend, _pretend.make(self._hands_dir.name), time.monotonic()
         self.anchor_files, self.anchor_recent = {}, []   # morph anchors: model name -> {points, provenance}
@@ -579,6 +581,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.mapping.tick(now)
         self.mapping.dark = self.black_stored is not None
         self.automap.tick(now)
+        self.picture.tick()
         self.mapping.wall.frame(0, (1280, 800), self.mapping.dark)      # as the output window would, so a preview gets on
         if batch or now - self._pub_t >= 0.033:           # 30 packets a second is plenty (the panel polls at 15) and keeps the mock light
             self._pub_t = now
@@ -877,6 +880,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         elif name == "humanfly":                        # hands-on flying (stage.humanfly): the mock keeps the mode, it flies nothing
             self.humanfly.configure(c, time.monotonic())
             self.humanfly.axes = dict.fromkeys(self.humanfly.axes, 0.0)
+        elif name == "check_picture":                    # as stage/engine.py
+            self.picture.command(c, "agent" if self._cur_who == "agent" else "panel")
         elif name == "livehands":                        # the server passes no word for the panel: whoever is not an agent is the person
             self.livehands.command(c, "agent" if self._cur_who == "agent" else "panel")
         elif name == "copilot_skip":
@@ -1101,7 +1106,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             flash_limit=self._flash_limit_state(),
             room=room, lyrics=lyrics,
             obs=dict(on=bool(self.obs["on"]), dropped=0),
-            humanfly=self.humanfly.packet(time.monotonic()), livehands=self._hands_packet(),
+            humanfly=self.humanfly.packet(time.monotonic()), livehands=self._hands_packet(), picture=self.picture.packet(),
             theme=self.theme_desk.status(),
             anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
@@ -1604,6 +1609,9 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/livehands/view":
                     return self.js(m.livehands.view())
                 raise Reply(404, "no picture")
+            if method == "GET" and path == "/api/check_picture.jpg":
+                data = m.picture.image("webcam" if "what=webcam" in self.path else "map")
+                return self.send(200, "image/jpeg", data) if data else self.js({"error": "no picture"}, 404)
             if method == "GET" and path == "/api/automap":
                 rev, text = m.automap.api()
                 return self.js({"unchanged": True}) if q.get("rev", [""])[0] == str(rev) else self.send(200, "application/json; charset=utf-8", text.encode())

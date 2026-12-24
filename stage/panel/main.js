@@ -15,7 +15,7 @@ import { initBrowser } from './browser.js';
 import { driversOpen, closeDrivers } from './drivers.js';
 import { importSheetOpen, closeImportSheet } from './importer.js';
 import { dialogOpen, closeDialog } from './dialog.js';
-import { initTabs, startTabs, tabKey, currentTab, backTab, pageTab } from './tabs.js';
+import { initTabs, startTabs, setTab, tabKey, currentTab, backTab, pageTab } from './tabs.js';
 import { initAi } from './ai_view.js';
 import { initFigures, figuresKey, figuresSays } from './figures.js';
 import { initSound } from './sound_page.js';
@@ -44,6 +44,7 @@ import './setup_outputs.js';                 // the Setup sheet's Outputs and OS
 import { initFocusNote } from './focus_chart.js';                 // the Focus chart's note on every tab
 import './setup_focus.js';                   // the Setup tab's Focus chart card
 import { initSafeTop } from './safe_top.js';
+import { initPictureLight } from './picture_check.js';
 import { initPhone } from './phone.js';
 import { initHands } from './hands_view.js';
 import { initWelcome, welcomeOpen, closeWelcome } from './welcome.js';
@@ -57,6 +58,7 @@ const modalOpen = () => sheetOpen() || popoverOpen();
 initPhone($('phone-root'));
 
 initTabs($('tabs'));
+initPictureLight($('footbar'), () => setTab('mapping'));
 initMonitors($('monitors'));
 initGrid(mountTimeline($('grid')));         // the grid draws into a pane inside its region; the timeline is the other pane
 initMidbar($('midbar'), $('vital'), $('filebar'));

@@ -84,7 +84,7 @@ _CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_fr
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",
-         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_figures", "stage_fly", "stage_hands", "stage_hands_play", "stage_anchors", "stage_safety", "stage_broadcast")
+         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_figures", "stage_fly", "stage_hands", "stage_hands_play", "stage_check", "stage_anchors", "stage_safety", "stage_broadcast")
 MANUAL_SECTIONS = {"paths": "CONTROL PATHS", "commands": "COMMANDS", "effects": "EFFECTS", "generators": "GENERATORS",
                    "motions": "MOTIONS", "selections": "SELECTIONS", "timeline": "TIMELINE", "blends": "BLENDS",
                    "drivers": "DRIVERS", "examples": "EXAMPLES"}
@@ -409,6 +409,10 @@ class Hub:
             if set(c) == {"cmd", "ask"}:
                 return c
             self._need_live(s, "livehands (it changes the drawn hands, and what a person's gestures do, at once)")
+            return c
+        if name == "check_picture":                                      # stage.picturecheck: the Stage itself lets an agent start it only when a person has allowed that
+            if set(c) - {"cmd", "do"} or c.get("do", "run") not in ("ask", "run", "stop"):
+                raise StageError("check_picture: an agent may ask, run or stop. Putting the picture back is for a person, in the Mapping tab")
             return c
         if name == "slot_from_source":
             self._screen_source(s, c)
@@ -1005,6 +1009,34 @@ class Hub:
         return self._finish(text, failed)
 
     @staticmethod
+    def _check_text(s, p):
+        """The last picture check, as text."""
+        if not p:
+            return f"stage {s.name}: this version has no picture check"
+        out = [f"stage {s.name}: " + (f"checked {round((p.get('ago') or 0) / 60)} min ago" + (", which is long ago" if p.get("old") else "") if p.get("lights") else "nothing checked yet")
+               + (f"; {p['running']} is running" if p.get("running") else "")]
+        word = dict(good="good", look="LOOK", stop="STOP", none="not checked")
+        for x in p.get("lights") or ():
+            n = ", ".join(f"{k} {v}" for k, v in (x.get("numbers") or {}).items() if v not in (None, ""))
+            out.append(f"- {x['title']}: {word.get(x['state'], x['state'])}. {x['words']}" + (f" ({n})" if n else ""))
+        if p.get("can_fix"):
+            out.append("It can be put back: a person presses Fix it in the Mapping tab.")
+        if p.get("holds"):
+            out.append("Until then no agent or pilot starts a new mapping scene.")
+        out.append("You may check: action run." if p.get("allowed") else "The webcam needs a person's yes: action ask.")
+        return "\n".join(out)
+
+    def tool_check(self, stage=None, action="state"):
+        self.caller(tool="stage_check")
+        s = self.stage(stage)
+        if action not in ("state", "ask", "run", "stop"):
+            raise StageError("action must be state, ask, run or stop")
+        if action == "state":
+            return self._check_text(s, self.live(s).get("picture") or {})
+        text, failed = self.run(s, [dict(cmd="check_picture", do=action)])
+        return self._finish(text + ("\nIt takes about 15 seconds: read the result with action state." if action == "run" and not failed else ""), failed)
+
+    @staticmethod
     def _theme_text(s, th):
         """The theme show of one stage as text: the storyboard, what runs, what is wrong."""
         th = th if isinstance(th, dict) else {}
@@ -1533,6 +1565,12 @@ def build_server(hub, name="entheoloom-stage"):
         Once on they choose by themselves, with rests; `do` asks for one action, e.g. knock on the back wall on the next bar. With no argument but the stage it says what they do and
         which things there are. How lively and how often each action comes: stage_set comp/room_play_life and comp/room_play_<action>, 0..1. Changes the output at once, so it needs a live-allowed stage."""
         return guard(hub.tool_hands_play, stage, on, things, do, at, when, hand, ctx=ctx)
+
+    @server.tool()
+    def stage_check(action: Annotated[Literal["state", "ask", "run", "stop"], Field(description="state reads the last result; ask asks the person for the webcam; run checks, once they allowed it; stop ends it.")] = "state",
+                    stage: StageName = None, ctx: Ctx = None):
+        """Does the projector show what it should, where it should? A webcam looks at three still pictures: seven lights in words and numbers, never a picture. The person puts the picture back."""
+        return guard(hub.tool_check, stage, action, ctx=ctx)
 
     @server.tool()
     def stage_hands(action: Annotated[Literal[HANDS_ACTIONS], Field(description="state, ask, off, mode, mudra, gesture, record, stop_record, play or stop.")],

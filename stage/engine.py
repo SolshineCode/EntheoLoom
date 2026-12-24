@@ -72,7 +72,7 @@ MODEL_SIDECAR_MAX = 64 * 1024          # bytes of a model's <name>.json that are
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "focus_chart", "figures", "livehands"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "focus_chart", "figures", "livehands", "check_picture"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 # automatic drivers: a protected clip plays to its end before their launches land (LONG_CLIPS_DESIGN.md). The demo
@@ -1065,6 +1065,8 @@ class Engine(TimelineMixin, LooksMixin):
             try:
                 if ai and self._hf_held and self._hand_has(cmd):
                     raise ValueError("a human is flying this model by hand: its camera and pose are theirs until they let go")
+                if (ai or pilot) and isinstance(cmd, dict) and self._starts_mapping_scene(cmd) and self.picture.holds():
+                    raise ValueError(f"no new mapping scene now, {self.picture.holds()} A person can press Play anyway in the Mapping tab")
                 held = self._held_slot_edit(cmd) if auto else None
                 if held is not None:                     # it would remove a protected clip that plays: after its end
                     self._after_end.append(held + (cid, cmd, ts))
@@ -1255,6 +1257,7 @@ class Engine(TimelineMixin, LooksMixin):
         try:
             self.mapping.tick(t)                         # mapping.json autosave and the editor's JSON
             self.automap.tick(t)                         # BLACKOUT ends a wall scan
+            self.picture.tick(self.mapping.window, self._performing(), bool(getattr(self.mapping, "dark", False)))      # the check at the start, where a person chose it
         except Exception as ex:
             self._err(0, "surf", f"{type(ex).__name__}: {ex}")
         self._guard("blackout", self._settle_blackout)
@@ -1520,6 +1523,8 @@ class Engine(TimelineMixin, LooksMixin):
         self.mapping.objcal.points_of = self._points_peek
         from .mapping.automap import AutoMap
         self.automap = AutoMap(self.mapping, _scan_home(self.state_dir), busy=self._scan_waits, log=lambda m: self._err(0, "automap", m))
+        from .picturecheck import PictureCheck
+        self.picture = PictureCheck(self.automap, self.state_dir, kept=self.settings.get("picture_check"), keep=lambda d: self.settings.update(picture_check=d), now=self._now)
         from .mapping.objscan import ScanBox
         self.objscan = ScanBox(self.state_dir / "objscan")     # a stripe scan to take points from (GET /api/objscan)
         cal = self.mapping.objcal
@@ -1587,6 +1592,28 @@ class Engine(TimelineMixin, LooksMixin):
     def _cmd_automap(self, cid, c, ts):
         """Automatic mapping from a webcam scan (stage.mapping.automap): only ever started by a person, never by an agent."""
         self.automap.command(c)
+
+    def _cmd_check_picture(self, cid, c, ts):
+        """{do?: run|aim|stop|fix|undo|ask|allow|auto|anyway|later, on?, camera?, during_show?}: a webcam looks whether the projector shows what it should, where it should
+        (stage.picturecheck says who may do what). The result is in the live packet, as words and numbers."""
+        who = self._cur_who
+        src = who[0] if isinstance(who, (tuple, list)) and who else None
+        self.picture.command(c, src if isinstance(src, str) else None)
+
+    def _starts_mapping_scene(self, c):
+        """Would this command bring another look onto the mapped room? Asked of the pilots only, while the picture check is red."""
+        name = c.get("cmd")
+        if name == "room_go":
+            return True
+        if name == "set":
+            return c.get("path") in ("comp/room_on", "comp/room_kind") and c.get("value") != 0
+        if name in ("launch_column", "cue_column"):
+            try:
+                deck = c.get("deck")
+                return bool(self.comp.decks[self.comp.deck if deck is None else int(deck)].column_opts(int(c.get("column", 0))).get("room"))
+            except (IndexError, TypeError, ValueError, AttributeError):
+                return False
+        return False
 
     def automap_api(self):
         """Any thread: (revision, json text) for GET /api/automap."""
@@ -3492,6 +3519,7 @@ class Engine(TimelineMixin, LooksMixin):
             vision=self.vision_state(),
             reactivity=dict(level=self.reactivity, section=self.reactor.section),
             room=room, lyrics=lyrics,
+            picture=self.picture.packet(),
             livehands=self.livehands.packet() if self.livehands is not None else _hands_without(self.lean_active),
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))), changes=self.changes.packet(self._now()),
             obs=self.obs.brief() if self.obs is not None else None,
@@ -3540,6 +3568,7 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["livehands"])    # a person's own hands move the drawn ones (stage.livehands)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap"])      # mapping from a webcam scan (stage.mapping.automap)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["check_picture"])      # is the picture where it belongs? (stage.picturecheck)
 
 
 _HANDS_ZERO = dict.fromkeys(_drivers.HAND_SOURCES, 0.0)

@@ -277,3 +277,10 @@ body > :is(.dlg-overlay, .drv-overlay, .imp-overlay, .setup-overlay, .wl-overlay
 .phone-panic .whochip { flex: 1; width: auto; min-height: 40px; }
 .phone-panic .btn.whoact { min-height: 40px; width: 118px; }
 .phone-stale { top: var(--safe-top, 0px); }
+
+/* the Picture check's small light, in the bottom bar of every page */
+.pc-sign{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font-weight:700;color:#000;background:#9aa0a6;flex:none}
+.pc-sign.good{background:#5fd38d}.pc-sign.look{background:#ffc14d}.pc-sign.stop{background:#ff6b5e}
+.pc-mini{display:inline-flex;gap:6px;align-items:center;white-space:nowrap;flex:none}
+.pc-mini[hidden]{display:none}
+.pc-mini.camera{outline:2px solid #ff6b5e}

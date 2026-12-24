@@ -339,7 +339,7 @@ class PictureCheck:
             return dict(state=self.state(), ago=ago, old=ago is not None and ago > OLD_S, running=self.am.running if self.am.running in ("picture", "aim") else None, seconds=SECONDS,
                         lights=[dict(x) for x in self.lights], arrows=list(self.arrows), words=self.words, can_fix=self._turn is not None, can_undo=self._fixed is not None, offer=self.offer,
                         auto=self.kept["auto"], allowed=self.allowed, asked=dict(by=self.asked[0]) if self.asked else None, anyway=self.anyway, holds=self.holds(), images=sorted(self._images),
-                        camera_on=self.am.running in ("picture", "aim"))
+                        camera_on=self.am.running in ("picture", "aim"), busy=self.am.busy())
 
     def image(self, what):
         with self.lock:
