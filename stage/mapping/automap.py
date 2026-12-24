@@ -48,6 +48,7 @@ STILLS = ("large", "small")
 NEED_AGREE = ("check", "scan", "drift", "settle")
 ON_THE_WALL = (*NEED_AGREE, "picture", "aim", "rescan")      # the last two: stage.picturecheck
 FILLS = ("straight", "face", "shape")
+SURE, PERHAPS = 0.45, 0.2       # the same after the picture has moved: surely, when nothing else fits half as well; between the two the person is asked
 SAME = 0.4                     # overlap over union: a new proposal is the thing an older surface was made for
 STEPS = dict(scan=46, check=36, drift=8, picture=12, aim=3, rescan=46, settle=8)     # pictures each shows, for the progress bar
 
@@ -79,7 +80,7 @@ def validate_cmd(c):
         n = 0
         for k, fn in (("use", lambda v: S._flag(v, "use")), ("name", S._name), ("fill", lambda v: S._choice(v, FILLS, "fill")),
                       ("cols", lambda v: None if v is None else S._int(v, 1, W.MAX_CELLS, "cols")), ("rows", lambda v: None if v is None else S._int(v, 1, W.MAX_CELLS, "rows")),
-                      ("choice", lambda v: S._choice(v, MS.CHOICES, "choice")), ("outline", _outline)):
+                      ("choice", lambda v: S._choice(v, MS.CHOICES, "choice")), ("outline", _outline), ("same", lambda v: S._flag(v, "same"))):
             if k in c:
                 out[k] = fn(c[k])
                 n += 1
@@ -458,6 +459,14 @@ class AutoMap:
                 p[k] = v[k]
         if "name" in v:
             p["surface"]["name"] = v["name"]
+        if "same" in v:
+            maybe = p.pop("maybe", None)
+            if maybe is None:
+                raise ValueError("there is nothing to say yes or no to")
+            s = self.store.output().set.get(maybe["id"])
+            if v["same"] and s is not None and not any(q.get("match") == maybe["id"] for q in self.proposals):
+                p.update(match=maybe["id"], edited=MS.edited(s), choice=self._choice(s, p, True, self.store.output().size), name=s["name"])
+                p["surface"]["name"] = s["name"]
         if "choice" in v:
             if p.get("match") is None:
                 raise ValueError("this one is new: there is nothing to keep")
@@ -694,7 +703,12 @@ class AutoMap:
         if notes:
             words += " The scan is not a good one: " + "; ".join(notes) + ". What it did find can still be a start."
         if lost:
-            words += f" Not found again, and kept as they are: {', '.join(lost)}."
+            ask = [p["maybe"]["name"] for p in found if p.get("maybe")]
+            gone = [n for n in lost if n not in ask]
+            if ask:
+                words += f" Please say whether these are the same: {', '.join(ask)}."
+            if gone:
+                words += f" Not found again, and kept as they are: {', '.join(gone)}." + (" The picture has moved since, so they may lie beside their things." if self._moves else "")
         self._over("review", words)
 
     def _tell(self, words):
@@ -724,35 +738,47 @@ class AutoMap:
         if f.turn is not None and not f.still:
             self._moves = {k: f.turn @ m for k, m in self._moves.items()} | {self.scan_id: f.turn}
 
+    @staticmethod
+    def _choice(s, p, moved, size):
+        """What becomes of a known surface: "new" shape; "keep" what a hand changed; "both" when its old place is wrong now, where the changes fit on the new measurement."""
+        if not MS.edited(s):
+            return "new"
+        if not moved:
+            return "keep"
+        try:
+            MS.merged(s, MS.shape_of(p["surface"]), size)
+            return "both"
+        except ValueError:
+            return "new"
+
     def _match(self, found):
         """Tie new proposals to surfaces an earlier scan made (by what the scan found then). Returns names of those not found."""
         o = self.store.output()
         old = [s for s in o.set.surfaces if s.get("auto")]
         size = o.size
-        from ..rig.drift import turned
-        where, moved = {}, {}
-        for s in old:                                                  # where each would lie now, when the picture has moved since its scan
-            where[s["id"]], moved[s["id"]], T = dict(s["auto"]["found"]), False, self._moves.get(s["auto"].get("scan"))
-            t = turned(dict(s["auto"]["found"], id=1), T, size) if T is not None else None
-            if t is not None:
-                where[s["id"]], moved[s["id"]] = MS.shape_of(t), True
-        pairs = sorted(((_overlap(p["surface"], where[s["id"]], size), i, s["id"]) for i, p in enumerate(found) for s in old), reverse=True)
-        taken = set()
-        for v, i, sid in pairs:
-            if v < SAME or found[i].get("match") is not None or sid in taken:
-                continue
+        table, moved, taken = {}, {}, set()
+        for s in old:
+            T = self._moves.get(s["auto"].get("scan"))
+            shape, moved[s["id"]] = dict(s["auto"]["found"]), T is not None
+            for i, p in enumerate(found):
+                table[i, s["id"]] = _overlap(p["surface"], shape, size) if T is None else 0.0
+            if T is not None:                                            # the picture has moved since its scan: compared where it would lie now
+                table.update({(i, s["id"]): v for i, v in enumerate(_overlaps_moved(shape, [p["surface"] for p in found], T, size))})
+
+        def tie(i, sid):
             s = o.set.get(sid)
             taken.add(sid)
             touched = MS.edited(s)
-            choice = "keep" if touched else "new"
-            if touched and moved[sid]:                                     # its old place is wrong now: what the hand changed goes on top of the new measurement, where that fits
-                try:
-                    MS.merged(s, MS.shape_of(found[i]["surface"]), size)
-                    choice = "both"
-                except ValueError:
-                    choice = "new"
-            found[i].update(match=sid, edited=touched, choice=choice, name=s["name"])
+            found[i].update(match=sid, edited=touched, choice=self._choice(s, found[i], moved[sid], size), name=s["name"])
             found[i]["surface"]["name"] = s["name"]
+        for v, i, sid in sorted(((v, i, sid) for (i, sid), v in table.items()), reverse=True):
+            if found[i].get("match") is not None or sid in taken:
+                continue
+            rest = max([w for (a, b), w in table.items() if (a == i) != (b == sid)], default=0.0)      # how well either goes with another one
+            if v >= (SURE if moved[sid] else SAME) and (not moved[sid] or rest < 0.5 * v):
+                tie(i, sid)
+            elif moved[sid] and v >= PERHAPS and rest < v and not any((p.get("maybe") or {}).get("id") == sid for p in found) and not found[i].get("maybe"):
+                found[i]["maybe"] = dict(id=sid, name=o.set.get(sid)["name"])                        # a wrong name is worse than none: the person says
         return [s["name"] for s in old if s["id"] not in taken]
 
     def _keep(self, r, lens, name):
@@ -1022,19 +1048,37 @@ def picture(proposals, output, size):
     return img
 
 
-def _overlap(a, b, size):
-    """Overlap over union of two shapes on the projector."""
+def _raster(s, size):
     import cv2
     import numpy as np
-    m = []
-    for s in (a, b):
-        s = dict(s)
-        if s.get("cut") and not s["cut"].get("off"):
-            from . import cutout
-            m.append(cutout.raster(s["cut"], size, (size[0] // 4 + 1, size[1] // 4 + 1))[::-1] > 127)
-            continue
-        pts = np.array(s["mask"], float) if s["shape"] == "poly" and len(s["mask"]) >= 3 else _lines(s, 1)[0]
-        g = np.zeros((size[1] // 4 + 1, size[0] // 4 + 1), np.uint8)
-        cv2.fillPoly(g, [np.rint(pts / 4 * 16).astype(np.int32)], 1, cv2.LINE_8, 4)
-        m.append(g > 0)
+    s = dict(s)
+    if s.get("cut") and not s["cut"].get("off"):
+        from . import cutout
+        return cutout.raster(s["cut"], size, (size[0] // 4 + 1, size[1] // 4 + 1))[::-1] > 127
+    pts = np.array(s["mask"], float) if s["shape"] == "poly" and len(s["mask"]) >= 3 else _lines(s, 1)[0]
+    g = np.zeros((size[1] // 4 + 1, size[0] // 4 + 1), np.uint8)
+    cv2.fillPoly(g, [np.rint(pts / 4 * 16).astype(np.int32)], 1, cv2.LINE_8, 4)
+    return g > 0
+
+
+def _overlaps_moved(old, new, T, size):
+    """Overlap over union of an old shape, moved by T, with each new one; only where the old picture and the new one both reach, for the frame cuts things off elsewhere now."""
+    import cv2
+    import numpy as np
+    k = np.diag([0.25, 0.25, 1.0])
+    W, shape = k @ np.asarray(T, float) @ np.linalg.inv(k), (size[0] // 4 + 1, size[1] // 4 + 1)
+    go = lambda g: cv2.warpPerspective(g.astype(np.uint8), W, shape, flags=cv2.INTER_NEAREST) > 0
+    both, was = go(np.ones(shape[::-1], np.uint8)), go(_raster(old, size))
+    if was.sum() < 12:                                                 # it has left the picture
+        return [0.0] * len(new)
+    out = []
+    for n in new:
+        m = _raster(n, size) & both
+        out.append(float((m & was).sum() / max((m | was).sum(), 1)))
+    return out
+
+
+def _overlap(a, b, size):
+    """Overlap over union of two shapes on the projector."""
+    m = [_raster(a, size), _raster(b, size)]
     return float((m[0] & m[1]).sum() / max((m[0] | m[1]).sum(), 1))

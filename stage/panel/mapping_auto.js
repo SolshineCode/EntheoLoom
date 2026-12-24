@@ -247,6 +247,7 @@ function row(p, i, d) {
   head.firstChild.addEventListener('click', () => { A.pick = i; A.sig = ''; paint(); });
   const kids = [head];
   if (p.trust !== 'good') kids.push(para(p.words, 'auto-fix'));
+  if (p.maybe) kids.push(h('div', { class: 'row-inline', role: 'group', 'aria-label': 'Is this ' + p.maybe.name + '?' }, h('b', { text: 'Is this "' + p.maybe.name + '"?' }), btn('Yes', () => send('set', { i, same: true }), '', { title: 'It gets the name and the look of the one you have, and its new place.' }), btn('No', () => send('set', { i, same: false }), '', { title: 'It is something new.' })));
   if (p.match !== undefined && p.match !== null) kids.push(pickBox('You have this one already' + (p.edited ? ', changed by hand' : ''), d.choices.map((c) => [c, CHOICE_WORDS[c]]), p.choice, (v) => send('set', { i, choice: v }),
     'Keep mine changes nothing. Take the new one replaces the shape. New one, with my changes puts what you moved on top of the new measurement.'));
   if (on && p.view === -1) {
