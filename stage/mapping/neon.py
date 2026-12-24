@@ -471,7 +471,7 @@ void main(){ float edge_ = 0.0;                 // how close the lines lie is me
     g /= per;
     float f = o_.y, h = max(length(vec2(dFdx(f), dFdy(f))), 1e-6); if (abs(f) < 0.13) { t = 0.5 * f; g = 0.5 * h; edge_ = 1.0; } }      // the rim of a nail
   vec3 m = normalize(n); if (dot(m, look * (dir - eye_)) > 0.0) m = -m;
-  a = vec4(t, g, kind == 0 ? floor(o_.y + 0.5) + 1.0 : 1000.0 + 4.0 * whose + (kind == 1 ? clamp(max(skin_.y, 0.75 * edge_), 0.0, 1.0) : 1.0), length(dir - eye_) * unit); b = vec4(m, bright * smoothstep(root + 1.0, max(min(root + 11.0, -1.0), root + 3.0), o_.x)); gl_FragDepth = clamp(d, 0.0, 1.0); }"""
+  a = vec4(t, g, kind == 0 ? floor(o_.y + 0.5) + 1.0 : 1000.0 + 4.0 * whose + (kind == 1 ? clamp(max(skin_.y, 0.66 * edge_), 0.0, 1.0) : 1.0), length(dir - eye_) * unit); b = vec4(m, bright * smoothstep(root + 1.0, max(min(root + 11.0, -1.0), root + 3.0), o_.x)); gl_FragDepth = clamp(d, 0.0, 1.0); }"""
 SHADE_FS = """#version 330
 in float d; out vec2 o;                                              // the shadow; the things themselves are put beside it by SMALL_FS
 """ + _WALL + """
@@ -551,6 +551,10 @@ uniform float held;                                                  // 0..1: th
 uniform vec4 fronts; uniform int steps, states, only_, by_turns;     // by_turns: 0 every front brings all parts new colours; n: each part answers one front in n alone
                                // how far each front is, in picture widths; states passed for good
 
+uniform vec4 warm_a, warm_b;                                         // a fingertip that touches, and the joint to which its warmth runs back (the room's lengths); how warm; how thick the finger is
+uniform vec4 glow_a, glow_b; uniform mat3 views;                     // what a hand has touched and what now shines on it, from one end to the other (the room's lengths): how bright; a cm of the hand | how the viewer sees directions
+uniform vec4 gift_a, gift_b, gift_c;                                 // the small light that runs along the thread before the touch: fingertip, how bright; knuckle, how far it still has to go (cm); wrist
+uniform float thread;                                               // 1: the skin of threads: its form comes from one soft light, a thin thread to a finger lies on it; 0: the other skins
 uniform float kin, bare;                                             // the hue of hands that play, -1 none; 1: their arms have no sleeve of lines, they end in the dark
 """ + _time.GLSL + """float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 hue(float h){ vec3 c = 0.5 + 0.5 * cos(6.28318531 * (h + vec3(0.0, 0.33, 0.67))); float lo = min(c.r, min(c.g, c.b)), hi = max(c.r, max(c.g, c.b)); return (c - lo) / max(hi - lo, 1e-3); }
@@ -701,11 +705,14 @@ void main(){
     if (sliced) {                                                      // one family of planes cuts the whole hand; a lamp stands above it; what it does not reach is black
       float t = g.x, n = floor(t), after = t - n, room = 1.0 / max(g.y, 1e-5), top = max(smoothstep(0.02, 0.80, dot(sn.xyz, vec3(0.0, 0.62, 0.78))), 0.95 * smoothstep(0.25, 0.80, dot(sn.xyz, vec3(0.0, -0.42, 0.91)))) * (g.z - 1000.0);      // and a softer one from in front and below: a raised palm looks there, and it is what one wants to see
       top = max(top, 0.62 * held * (g.z - 1000.0));
+      if (thread > 0.5) {                                              // their form comes from a soft light (below); on it lies one thin thread to a finger
+        float e = abs(t - floor(t + 0.5)) * room; put(e, 0.62 + 0.10 * w, 0.95 * smoothstep(0.50, 0.92, g.z - 1000.0) * smoothstep(3.0, 7.0, room)); sum.y = 0.0;
+      } else {
       float a = smoothstep(1.7 * w, 4.0 * w, room) * smoothstep(0.0, 0.25, g.z - 1000.0), many = smoothstep(6.0 * w, 11.0 * w, room), wd = w * (0.40 + 0.45 * top) * mix(0.62, 1.12, smoothstep(0.15, 0.95, g.z - 1000.0));      // (a line that leads is a little thicker)
      
       put(min(after, 1.0 - after) * room, wd * 1.15, a * (0.10 + 1.05 * top));
       put(abs(after - 0.15) * room, wd * 0.75, many * top * 0.85); put(abs(after - 0.31) * room, wd * 0.55, smoothstep(11.0 * w, 20.0 * w, room) * top * 0.55);
-      sum.y = max(sum.y * (0.35 + 0.65 * top), 0.34 * exp(-after * room / (5.0 * w)) * top * top + 0.05 * top * top * top);
+      sum.y = max(sum.y * (0.35 + 0.65 * top), 0.34 * exp(-after * room / (5.0 * w)) * top * top + 0.05 * top * top * top); }
       { vec3 X = eye_ + normalize(on_wall - eye_) * g.w / unit; float near0 = holeC[0].w > 0.0 ? length(X - holeC[0].xyz) : 1e9, near1 = holeC[1].w > 0.0 ? length(X - holeC[1].xyz) : 1e9; int k = whose >= 0 ? whose : near0 < near1 ? 0 : 1;
         if (holeC[k].w > 0.0) {                // near the wall the arm is black, and the sleeve's strands run on over it
         if (whose >= 0) {                      // no end of an arm is ever seen
@@ -734,8 +741,8 @@ void main(){
       else if (abs(q.w - g.w) < far) { float c = dot(texelFetch(facing_, k, 0).xyz, sn.xyz); fold += smoothstep(0.86, 0.72, c); }
     }
     float e = smoothstep(0.3, 3.0, edge), f = smoothstep(1.6, 5.0, fold);
-    float drawn = sliced ? held * risen : 1.0;
-    sum.x = max(sum.x, drawn * max(1.15 * e, f * 0.85)); sum.y = max(sum.y, drawn * max(e, f * 0.8));
+    float drawn = sliced ? held * risen * (1.0 - 0.72 * thread) : 1.0; f *= sliced ? 1.0 - thread : 1.0;      // (a fine outline, no crease: soft light shows them)
+    sum.x = max(sum.x, drawn * max(1.15 * e, f * 0.85)); sum.y = max(sum.y, drawn * max(e, f * 0.8) * (sliced ? 1.0 - thread : 1.0));
     }
   } else if (on_form > 0.0) {
     own = 0.37; mid = view_.zw * 0.5; kind = 8.0;
@@ -753,10 +760,11 @@ void main(){
     if (id == 0) for (int k = 0; k < 2; k++) { vec2 more = sleeve(k, w, false, 0.0); out_ = max(out_ * hid_, more); }
     if (id == 0) { if (max(out_.x, out_.y) < 0.004) { o = vec4(0.0); return; } own = 0.37; mid = view_.zw * 0.5; } else {
     vec4 p0 = texelFetch(parts, ivec2(0, id - 1), 0), p1 = texelFetch(parts, ivec2(1, id - 1), 0), fd = texelFetch(field, at, 0);
-    if (touches > 0) { moved = sway(px, id, line.x, fd.x); if (dot(moved, moved) > 0.03) fd = near(px + moved, id, fd); }
+    if (touches > 0) { moved = sway(px, id, line.x, fd.x) * mix(1.0, smoothstep(1.5, 7.0, fd.x), fill_.z); if (dot(moved, moved) > 0.03) fd = near(px + moved, id, fd); }
+    if (fill_.z > 0.0 && dot(moved, moved) <= 0.03) fd = near(px, id, fd);      // in the quiet of a story one sees every step at an edge
     own = p0.w; mid = p0.xy; big = p1.w; dark = p1.z * lift.x; w *= 1.0 + 0.9 * dark; kind = line.w > 0.5 ? line.w : p0.z;
     float d = fd.x, s = fd.y, S = line.x;
-    put(abs(d - w - 0.5), w * 1.15, 1.0); rim_ = smoothstep(3.0 * w, 1.5 * w, d);                            // the outline itself, whole and brightest
+    put(abs(d - w - 0.5 - 0.9 * fill_.z), w * 1.15, 1.0); rim_ = smoothstep(3.0 * w, 1.5 * w, d);                            // the outline itself, whole and brightest
     if (kind > 4.5) {
       float sort_ = p0.z > 4.5 ? floor((p0.z - 5.0) * 10.0 + 0.5) : 0.0, R = (sort_ > 0.5 && sort_ < 1.5 ? 2.15 : sort_ > 1.5 ? 0.90 : 0.99) * p1.y; vec2 q = px - mid;      // round it, and in the corners, the outline again and again
       if (p1.y > 60.0 && length(q) < R) { if (sort_ < 0.5) ornament(q, R, w, own); else if (sort_ < 1.5) shell(q, R, w, own); else star(q, R, w, own); } else nested(d, s, own, 400.0);
@@ -812,12 +820,27 @@ void main(){
   if (sliced && thrown.y > 0.5) c *= 1.0 + 1.6 * thrown.x * exp(-palm / 0.11);      // the light in the palms falls on the fingers
   if (sliced) {                                                       // the hands are the brightest thing there is: a clear light from above on whatever looks up
     float up = smoothstep(0.15, 0.95, dot(sn.xyz, vec3(0.0, 0.92, 0.39))) * risen;
-    c = c * (1.7 + 0.7 * up) + (0.75 * col + 0.25) * up * up * 0.12 * (0.35 + 0.65 * smoothstep(0.0, 0.25, g.z - 1000.0));
+    c = c * (1.7 + 0.7 * up) + (0.75 * col + 0.25) * up * up * 0.12;      // (the skin's light does not ask whether a line runs there, or patches without lines would be holes)
     // and the skin itself glows in its colour, deep where it turns away, palm and back alike: the hands lead
     c = min(c, vec3(1.6)) + col * (0.04 + 0.20 * pow(clamp(dot(sn.xyz, vec3(-0.42, 0.18, 0.89)), 0.0, 1.0), 3.0) + 0.05 * up)      // from a little to the side, so that knuckles and tendons show
-        * (0.80 + 0.30 * beat.y + 0.35 * beat.z) * risen * (kin >= 0.0 ? 0.30 : 1.0);
-    if (kin >= 0.0) {                                                  // hands that play are dark within: light lies on what turns away, so that one sees their form and not a coat of paint
-      float f_ = clamp(sn.z, 0.0, 1.0); c = c * (1.0 - 0.50 * smoothstep(0.30, 0.95, f_)) + mix(col, vec3(1.0), 0.30) * (0.95 * pow(1.0 - f_, 2.4)) * risen * smoothstep(0.0, 0.25, g.z - 1000.0); } }
+        * (0.80 + 0.30 * beat.y + 0.35 * beat.z) * risen * (thread > 0.5 ? 0.0 : 1.0);
+    if (thread > 0.5) {                                                 // one soft light from above left, a tenth as bright as a lamp would make it, and a fine rim: one sees a hand, and not its bones
+      float f_ = clamp(sn.z, 0.0, 1.0), lamp = 0.5 + 0.5 * dot(sn.xyz, normalize(vec3(-0.52, 0.62, 0.58))); vec3 pale = mix(col, vec3(1.0), 0.22);
+      float lead = (kin >= 0.0 ? 1.0 : 2.4) * (0.80 + 0.30 * beat.y + 0.35 * beat.z);      // hands that are the picture are brighter than hands that touch something in it
+      if (thrown.y > 0.5) lead *= 1.0 + 1.2 * thrown.x * exp(-palm / 0.11);
+      bool plays = kin >= 0.0;                                         // a hand that touches is nearly dark by itself: what it touches is the lamp
+      vec3 X = eye_ + normalize(on_wall - eye_) * g.w / unit;
+      float gift = 0.0; if (gift_a.w > 0.002) { vec3 v = gift_b.xyz - gift_a.xyz, z = gift_c.xyz - gift_b.xyz; float cm = max(glow_b.w, 1e-6), l1 = length(v), l2 = length(z), u = clamp(dot(X - gift_a.xyz, v) / (l1 * l1), 0.0, 1.0), y = clamp(dot(X - gift_b.xyz, z) / (l2 * l2), 0.0, 1.0);
+        float e1 = length(X - gift_a.xyz - u * v), e2 = length(X - gift_b.xyz - y * z), far = (e1 < e2 ? u * l1 : l1 + y * l2) / cm, x = far - gift_b.w;
+        gift = gift_a.w * (x > 0.0 ? exp(-x / 2.6) : exp(-x * x / 0.5)); sum.x *= 1.0 + 4.0 * gift * smoothstep(1.7, 0.9, min(e1, e2) / cm); gift *= exp(-pow(min(e1, e2) / cm / 0.75, 2.0)); }
+      c = (plays ? 0.42 : 0.62) * core * sum.x * min(lead, 1.6) + pale * ((plays ? 0.003 : 0.006) + (plays ? 0.034 : 0.098) * pow(lamp, 4.6) + (plays ? 0.21 : 0.26) * pow(1.0 - f_, 4.0) * (0.35 + 0.65 * lamp)) * risen * lead;
+      c += vec3(1.0, 0.80, 0.50) * 0.30 * gift * risen;                // and a breath of it lies on the skin beside the thread
+      if (glow_a.w > 0.002) {
+        vec3 v = glow_b.xyz - glow_a.xyz, q = glow_a.xyz + clamp(dot(X - glow_a.xyz, v) / max(dot(v, v), 1e-9), 0.0, 1.0) * v - X; float far = length(q) / glow_b.w;
+        float at_ = clamp((dot(sn.xyz, views * (q / max(length(q), 1e-6))) + 0.42) / 1.42, 0.0, 1.0), much = glow_a.w * pow(at_, 1.5) / (1.0 + pow(far / 3.4, 2.2)) * smoothstep(17.0, 9.0, far);
+        c += mix(vec3(1.0, 0.60, 0.24), vec3(1.0, 0.80, 0.52), smoothstep(4.0, 1.2, far)) * much * 1.15 * risen + core * sum.x * vec3(1.0, 0.72, 0.42) * much * 0.7; }
+      if (warm_a.w > 0.002) { vec3 v = warm_b.xyz - warm_a.xyz; float u = dot(X - warm_a.xyz, v) / dot(v, v), e = length(X - warm_a.xyz - clamp(u, 0.0, 1.0) * v) / warm_b.w;
+        float m = warm_a.w * smoothstep(1.9, 1.2, e) * smoothstep(1.0, 0.0, u); c = c * (1.0 - 0.35 * m) + vec3(1.0, 0.52, 0.20) * m * (0.05 + 0.16 * lamp * lamp + 0.34 * smoothstep(0.45, 0.0, u) + 0.22 * pow(1.0 - f_, 2.0)); } } }
   if (!body && act.x > 0.0) {                                          // played: it opens from the middle, or shape by shape; one group of shapes answers each beat
     float r0 = act.z < 0.5 || big > 0.12 ? length(px - heart) / W : 0.08 + 0.80 * hash(vec2(own * 47.0, 5.0)), there = smoothstep(0.0, 0.09, act.y - r0), a_ = min(1.45 * act.x, 1.0);
     float turn = mod(act.w - floor(4.0 * hash(vec2(own * 71.0, 8.0))), 4.0), beat_ = exp(-1.1 * turn);
@@ -842,7 +865,8 @@ void main(){
     for (int i = 0; i < 4; i++) if (fronts[i] > 0.0 && fronts[i] < 0.6) { float k = (fronts[i] - palm) * W / (2.5 * w);
       c += (0.6 * col + 0.4) * exp(-k * k) * pow(1.0 - fronts[i] / 0.6, 1.5) * 0.85; }
   }
-  if (touches > 0 || ball.w > 0.0 || told.x + fill_.z > 0.0) { vec3 l = answer(px, id, body ? 1e4 : texelFetch(field, at, 0).x, line.x, body);
+  if (fill_.z > 0.0 && !body && id > 0) c *= mix(1.0, smoothstep(0.0, 1.3, near(px, id, texelFetch(field, at, 0)).x), fill_.z);      // every shape ends softly: its edge is laid out coarser than it may be drawn
+  if (touches > 0 || ball.w > 0.0 || told.x + fill_.z > 0.0) { vec3 l = answer(px, id, body ? 1e4 : fill_.z > 0.0 && id > 0 ? near(px, id, texelFetch(field, at, 0)).x : texelFetch(field, at, 0).x, line.x, body);
     c = c * max(1.0 + l.x, 0.0) + (body ? 0.0 : max(l.x, 0.0)) * (0.35 * col + 0.65) * (0.55 * sum.x + 0.10 * sum.y) + (0.45 * col + 0.55) * l.y * (1.0 + 0.8 * dark) + col * l.z * (1.0 + 1.2 * dark); }      // lines that are bright already can only turn whiter
   c = 1.0 - exp(-c * 1.7 * tone.z);
   if (body) { vec3 s_ = 1.0 - exp(-1.7 * tone.z * (mix(col_, vec3(1.0), 0.45) * under_.x * 1.1 + col_ * under_.y * 0.30)); c = c * there_ + s_ * (1.0 - there_); }
@@ -1190,7 +1214,7 @@ class Neon:
                 t = {k: v for k, v in t.items() if k != "stamp"}
                 self.stamped(s["touches"].get("stamp"), s["space"]).use(12)
                 t["stamp"] = 12
-            values.update(murk=self.murk, clears=s.get("clears", 0.0), alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), kin=s.get("kin", -1.0), bare=s.get("bare", 0.0), **(t or dict(touches=0, duck=0.0, ball=(0.0,) * 4)))
+            values.update(murk=self.murk, clears=s.get("clears", 0.0), alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), kin=s.get("kin", -1.0), thread=float(s.get("skin") == 1), bare=s.get("bare", 0.0), warm_a=s.get("warm_a", (0.0,) * 4), **{k: s.get(k, (0.0, 0.0, 0.0, float(k == "glow_b"))) for k in ("glow_a", "glow_b", "gift_a", "gift_b", "gift_c")}, views=np.stack([s["space"].right, s["space"].over, -s["space"].ahead]).T, warm_b=s.get("warm_b", (0.0, 0.0, 0.0, 1.0)), **(t or dict(touches=0, duck=0.0, ball=(0.0,) * 4)))
             self._put(self.show, **values)
             self.target[1].use()
             ctx.viewport = (0, 0, *size)

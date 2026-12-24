@@ -191,6 +191,19 @@ def test_an_arm_is_drawn_from_where_it_leaves_the_wall():
     assert len(seen) > 60 and max(seen) < 0.5, "to half a centimetre"
 
 
+def test_no_arm_comes_out_of_a_corner():
+    p, n = anatomy.Play("corner", bpm=112.0, room_play_life=1.0), 0
+    for _ in range(60 * 30):
+        p.beat += 112.0 / 60 / 30
+        p.r.frame(p.v, 1 / 30, sig=dict(beat=p.beat, bpm=112.0, beats_per_bar=4, phrase_beats=16, level=0.5))
+        space = p.r.space(p.size)
+        for q in p.r.play.plans.values():
+            off = space.normals @ q.root.at - space.off
+            assert abs(off[q.root.wall]) < 0.2 * q.root.k and off[space.normals @ space.normals[q.root.wall] < 0.8].min(initial=9.0) > 2.4 * q.root.k
+            n += 1
+    assert n > 100
+
+
 def test_no_act_on_a_wall_that_is_seen_edge_on():
     s, n = Stand(room_play_life=1.0), 0
 
@@ -480,6 +493,7 @@ def test_blocks_sink_in_where_they_are_knocked_and_hands_stand_before_them(ctx):
         show.frame(values=v, dt=1 / 60, settle=False)
     assert (heights() - a).max() > 0.1, "then a wave runs out"
     v["room_play"] = 1.0
+    st.room.play.threaded = False                                        # on a slow computer it would still be thinking when we look
     st.room.touches.each.clear()
     for _ in range(90):
         pic = show.frame(values=v, dt=1 / 60, settle=False)

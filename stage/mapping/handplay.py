@@ -16,7 +16,7 @@ import numpy as np
 
 from .facing import pixels
 from . import arm as A
-from .hands import LONG, _KB, _KP, _KR, _TB, _TP, _posed, _soft, bones, unhooked
+from .hands import DIGITS, LONG, _KB, _KP, _KR, _TB, _TP, _posed, _soft, bones, unhooked
 from .touches import Touch
 from . import stories as _stories
 
@@ -384,8 +384,46 @@ class Player:
             out = float((m[:3, 3] - shot.root.at) @ m[:3, 1]) / shot.root.k ** 2 if shot is not None else 0.0      # cm of the forearm
             fade.append(_soft((out + LONG - 5.0) / 8.0))
             roots.append(min(-out, -2.0) if shot is not None else -1e6)      # the arm begins in the dark where it leaves the wall; what lies behind that is not drawn
+        s.update(self._warmth(s["bodies"], n))
+        s.update(self._lamp(s["bodies"], n, s.get("space")))
         s.update(kin=self._kin(s), roots=tuple(roots) or None, bare=k, cast=(0.0, 0.0), palms=(-1e5,) * 4,      # no light leaves the palm by itself: it would look like a touch before the touch
                  bright=tuple((1.0 + 0.55 * (self.shots[i].turn if self.shots[i] is not None else 0.0)) * f for i, f in zip((0, 1)[-n:], fade)) if n else ())
+
+    def _warmth(self, bodies, n):
+        """The finger that strokes or holds grows warm from its tip back to its second joint, while it touches and a little longer."""
+        for i, (b, m) in zip((0, 1)[-n:] if n else (), bodies):
+            p = self.plans.get(i)
+            if p is None or p.name not in ("stroke", "draw", "hold") or self.shots[i] is None or p.quit is not None:
+                continue
+            u = (self.beat - p.hit) * p.beat
+            much = _smooth((u + 0.05) / 0.7) * (1.0 - _smooth((u - p.last) / 1.6))
+            if much > 0.002:
+                tip, joint = (m @ (b[_TB[1]] @ _TP[1]))[:3], (m @ (b[_KB[7]] @ _KP[7]))[:3]
+                return dict(warm_a=(*map(float, tip), much), warm_b=(*map(float, joint), 0.75 * float(np.linalg.norm(m[:3, 1]))))
+        return dict(warm_a=(0.0,) * 4, warm_b=(0.0, 0.0, 0.0, 1.0))
+
+    def _lamp(self, bodies, n, space):
+        """What was touched shines on the hand, and before that a small light runs from the wrist to the fingertip: the hand gives, and the thing takes."""
+        out = dict(glow_a=(0.0,) * 4, glow_b=(0.0, 0.0, 0.0, 1.0), gift_a=(0.0,) * 4, gift_b=(0.0,) * 4, gift_c=(0.0,) * 4)
+        if space is None:
+            return out
+        for i, (b, m) in zip((0, 1)[-n:] if n else (), bodies):
+            p = self.plans.get(i)
+            if p is None or p.name not in ("stroke", "hold") or self.shots[i] is None or p.quit is not None:
+                continue
+            cm, u = float(np.linalg.norm(m[:3, 1])), (self.beat - p.hit) * p.beat
+            told = self.story.lamp() if self.story is not None else None
+            if told is None:                                           # without a story: the place that is touched
+                now = ACTS[p.name](min(max(u, 0.0), p.last), p.beat, p.target)
+                told = (now.x, now.y), (now.x, now.y), _smooth((u + 0.02) / 0.8) * (1.0 - _smooth((u - p.last) / 1.4))
+            ends = [spot(space, *q, p.root.wall)[0] + p.root.n * 0.9 * cm for q in told[:2]]
+            gift = _smooth((u + 1.7) / 0.5) * (1.0 - _smooth(u / 0.5))
+            place = lambda k, q: tuple(map(float, (m @ (b[k] @ np.append(q, 1.0)))[:3]))
+            finger = DIGITS[0]
+            tip, knuckle, wrist = (m @ (b[_TB[1]] @ _TP[1]))[:3], place(0, finger["root"]), place(0, (-0.6, 0.0, 0.8))
+            whole = 19.0 * (1.0 - _smooth((u + 1.55) / 1.6))            # it arrives with the touch
+            out.update(glow_a=(*map(float, ends[0]), told[2]), glow_b=(*map(float, ends[1]), cm), gift_a=(*map(float, tip), gift), gift_b=(*knuckle, whole), gift_c=(*wrist, 0.0))
+        return out
 
     def _kin(self, s):
         """The hue of the hands while they play: beside the wall's own, and it follows only slowly when that one changes."""
@@ -769,7 +807,9 @@ class Player:
             M = A.matrices(base, roots, *(np.where(good, v, 0.3) for v in (a, el, out)))
             P = (np.append(at, np.ones((len(at), 1)), 1) @ M.transpose(0, 2, 1))[:, :, :3]
             good &= (P @ space.normals.T - space.off).min((1, 2)) > -(3.2 if do == "press" else SLACK) * base.k      # a finger, or the wrist, would be in a wall
-            good &= (roots @ space.normals.T - space.off).min(1) > -0.05 * base.k      # the arm comes out of the wall one sees there, not of one behind another
+            clear = roots @ space.normals.T - space.off
+            least = np.where(space.normals @ space.normals[wall] > 0.8, -0.05, 2.5) * base.k      # not out of a wall behind another one (a cloth lies nearly flat on its wall); nor out of a corner: as thick as an arm is it would be in both
+            good &= (clear > least).all(1)
             good &= self._seen(P, roots, M[:, :3, 3], base.k, space, t, target)
             cost = np.abs(az - math.radians(45)) * 0.5 + np.abs(reach - 27.0) * 0.02
             if target.clear:                                           # from below or from the side, wherever it hides the least
@@ -827,9 +867,10 @@ class Player:
         thick, rim = (_KR * k * space.g.focal / np.maximum(P[..., 2], 0.05))[..., None], 0.006 * w
         if (((px - thick < rim) | (px + thick > np.array([w, h]) - rim)).any(2) & seen).any():
             return False
-        q = np.clip(px.astype(int), 0, (w - 1, h - 1))
-        if (~t.lit[q[..., 1], q[..., 0]] & seen).any():
-            return False
+        for way in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):         # with a little room to spare: between two of these moments it moves on
+            q = np.clip((px + np.array(way) * 0.007 * w).astype(int), 0, (w - 1, h - 1))
+            if (~t.lit[q[..., 1], q[..., 0]] & seen).any():
+                return False
         N, off = np.delete(space.normals, r.wall, 0), np.delete(space.off, r.wall)
         if len(N) and ((P @ N.T - off).min(2) < 0.0)[seen].any():
             return False
