@@ -27,6 +27,7 @@ class Stand:
         self.st = st or room()
         self.r, self.bpm, self.beat, self.fps = self.st.room, bpm, 0.0, 30
         self.r.things = T.Finder(threaded=False)
+        self.r.play.threaded = False
         self.r.things.want(self.st.output().set)
         self.v = dict(PLAY, **v)
 
@@ -199,6 +200,25 @@ def test_the_ball_goes_to_and_fro_and_is_in_the_hand_that_catches_it():
                 near.append((math.hypot(got[0] * W - x, got[1] * Hh - y), float(np.hypot(px[:, 0] - got[0], (px[:, 1] - got[1]) * Hh / W).min())))
     run(s, 9, look)
     assert len(near) >= 4 and max(a for a, _ in near) < 8 and max(b for _, b in near) < 0.03
+
+
+def test_a_hand_with_nothing_to_do_goes_into_the_wall_and_comes_when_it_is_called():
+    s, away, there = Stand(room_play_life=0.3), [], []
+
+    def look():
+        for o in s.r.sweeps.hands.each:
+            (there if o.n in s.r.play.plans else away).append(o.x[18])
+    run(s, 60, look)
+    assert min(there) > 0.9 and np.mean(np.array(away) < 0.05) > 0.3 and len(s.r.play.log) > 4
+
+
+def test_at_the_wall_it_chooses_places_where_one_sees_the_hand():
+    s, seen = Stand(**only("knock"), room_play_life=1.0), []
+    whole = s.r.play._whole
+    begin = s.r.play._begin
+    s.r.play._begin = lambda *a, **k: (seen.append(a[7][1][2]), begin(*a, **k))[1]
+    run(s, 40)
+    assert whole and len(seen) >= 6 and max(seen) < 0.12 and np.mean(seen) < 0.05
 
 
 def test_the_resting_hand_is_lower_and_darker_than_the_one_that_plays():

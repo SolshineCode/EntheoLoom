@@ -450,18 +450,18 @@ in vec3 n; in vec3 dir; in vec2 o_; in vec2 skin_; in float d; uniform float rin
 layout(location = 0) out vec4 a;               // the way along the form, how much of it one pixel covers, its number + 1, how far it is from the viewer (1: the middle of the walls)
 layout(location = 1) out vec4 b;               // where it faces, towards us
 """ + _WALL + """
-uniform float veil, outK, bright; uniform usampler2D ids; uniform sampler2D parts;      // how far real things stand before the wall, for a hand that is at the wall behind them, 0 none; output px a pixel
+uniform float root, veil, outK, bright; uniform usampler2D ids; uniform sampler2D parts;      // how far real things stand before the wall, for a hand that is at the wall behind them, 0 none; output px a pixel
 bool veiled(){                                  // a real thing stands before this spot of the hand
   if (veil <= 0.0 || d < 1.0 - veil) return false;
   int id = int(texelFetch(ids, clamp(ivec2(vec2(gl_FragCoord.x, eyeL.w - gl_FragCoord.y) * outK), ivec2(0), textureSize(ids, 0) - 1), 0).r);
   float k = id > 0 ? texelFetch(parts, ivec2(1, id - 1), 0).z : 0.0; return k > 0.6 && k < 0.9; }
-void main(){ if (d > 1.0 || d < 0.02) discard; only(); if (veiled()) discard;                 // what is still inside the wall is not seen
+void main(){ if (d > 1.0 || d < 0.02) discard; only(); if (o_.x < root || veiled()) discard;                 // what is still inside the wall is not seen
   float t = kind == 2 ? dot(look * (dir - from), slices.xyz) * slices.w : kind == 1 ? skin_.x : o_.x * rings, g = max(length(vec2(dFdx(t), dFdy(t))), 1e-6);
   if (kind == 1) { int r = int(floor(t / 32.0)) * 10; float x = t - 3.2 * float(r) - 16.0, per = cuts[r + 1] - cuts[r]; t = (x - cuts[r]) / per;      // which line it is, laid out unevenly
     for (int i = 0; i < 9; i++) if (x >= cuts[r + i]) { per = cuts[r + i + 1] - cuts[r + i]; t = float(i) + (x - cuts[r + i]) / per; }
     g /= per; }
   vec3 m = normalize(n); if (dot(m, look * (dir - eye_)) > 0.0) m = -m;
-  a = vec4(t, g, kind == 0 ? floor(o_.y + 0.5) + 1.0 : 1000.0 + (kind == 1 ? clamp(skin_.y, 0.0, 1.0) : 1.0), length(dir - eye_) * unit); b = vec4(m, bright); gl_FragDepth = clamp(d, 0.0, 1.0); }"""
+  a = vec4(t, g, kind == 0 ? floor(o_.y + 0.5) + 1.0 : 1000.0 + (kind == 1 ? clamp(skin_.y, 0.0, 1.0) : 1.0), length(dir - eye_) * unit); b = vec4(m, bright * smoothstep(root + 1.0, max(min(root + 11.0, -1.0), root + 3.0), o_.x)); gl_FragDepth = clamp(d, 0.0, 1.0); }"""
 SHADE_FS = """#version 330
 in float d; out vec2 o;                                              // the shadow; the things themselves are put beside it by SMALL_FS
 """ + _WALL + """
@@ -787,15 +787,15 @@ void main(){
     float by = smoothstep(0.02, 0.55, 0.5 * (textureLod(shade, u, 3.0).g + textureLod(shade, u, 4.5).g));
     c *= (1.0 - 0.82 * sh * 0.125) * (1.0 - mix(0.72, 0.86, cast.y) * by) * mix(1.0, 0.34 + 0.66 * smoothstep(0.10, 0.42, palm), cast.y * act.x) * (1.0 - 0.96 * smoothstep(0.15, 0.75, rim2));      // and a dark margin sets them apart
   }
-  if (max(out_.x, out_.y) > 0.0) c += (mix(col_, vec3(1.0), 0.45) * out_.x * 1.1 + col_ * out_.y * 0.30) * loud;      // an opening is drawn over what steps back round the hands
+  c *= body ? sn.w : 1.0 - 0.66 * duck;                                // the hand that plays is the brightest, its arm ends in the dark; the other one and the wall step back
+  if (body) out_ *= mix(1.0, 1.0 - smoothstep(0.10, 0.50, sn.w), lying);      // the strands end where the arm comes into the light
+  if (max(out_.x, out_.y) > 0.0) c += (1.0 + 1.3 * lying) * (mix(col_, vec3(1.0), 0.45) * out_.x * 1.1 + col_ * out_.y * 0.30) * loud;      // an opening is drawn over what steps back round the hands
   if (cast.y > 0.5) {                                                   // light gathers in the palms; a cast throws it: a ring of light runs ahead of the new colour, bright at first
     c += (0.4 * col + 0.35) * cast.x * (body ? 0.30 : 1.0) * (0.55 * exp(-pow(palm / 0.030, 2.0)) + 0.16 * exp(-palm / 0.045));
     for (int i = 0; i < 4; i++) if (fronts[i] > 0.0 && fronts[i] < 0.6) { float k = (fronts[i] - palm) * W / (2.5 * w);
       c += (0.6 * col + 0.4) * exp(-k * k) * pow(1.0 - fronts[i] / 0.6, 1.5) * 0.85; }
   }
-  if (body) c *= sn.w;                                                 // the hand that plays is the brightest, the other one steps back
   if (touches > 0 || ball.w > 0.0) { vec3 l = answer(px, id, body ? 1e4 : texelFetch(field, at, 0).x, line.x, body);
-    if (!body) c *= 1.0 - 0.38 * duck;
     c = c * max(1.0 + l.x, 0.0) + (body ? 0.0 : max(l.x, 0.0)) * (0.35 * col + 0.65) * (0.55 * sum.x + 0.10 * sum.y) + (0.45 * col + 0.55) * l.y * (1.0 + 0.8 * dark) + col * l.z * (1.0 + 1.2 * dark); }      // lines that are bright already can only turn whiter
   c = 1.0 - exp(-c * 1.7 * tone.z);
   o = vec4(c, body ? 1.0 : clamp(max(c.r, max(c.g, c.b)) * 1.4, 0.0, 1.0));
@@ -1007,14 +1007,14 @@ class Neon:
                 at, wall, radius, clock, front, across = s["place"]
                 rec = self.models.facing if self.models else DEFAULT
                 placed = space.model(at, wall, radius, rec, swing(*clock, rec["swing"]), front, across)
-                self._through(self.mesh[0], self.solid, space, size, (at, radius), place=placed.T, kind=0, rings=s["rings"][0], veil=0.0, bright=1.0, ids=1, parts=2)
+                self._through(self.mesh[0], self.solid, space, size, (at, radius), place=placed.T, kind=0, rings=s["rings"][0], veil=0.0, bright=1.0, ids=1, parts=2, root=-1e6)
             from .hands import LONG
             reach = [(m[:3, 3], 1.15 * LONG * math.sqrt(float(m[:3, 1] @ m[:3, 1]))) for _, m in s["bodies"]]
             posed = [dict(place=m.T, bones=bones.transpose(0, 2, 1)) for bones, m in s["bodies"]]
             self.field[1].use(1)
             self.field[2].use(2)
-            for vao_args, r, veil, bright in zip(posed, reach, s.get("veils") or (0.0,) * len(posed), s.get("bright") or (1.0,) * len(posed)):
-                self._through(self._hand()[0], self.skin, space, size, r, rings=s["rings"][1], kind=s["skin"], slices=s["slices"], veil=veil, bright=bright, outK=self.field[3][0] / size[0], ids=1, parts=2, **{"from": tuple(r[0])}, **vao_args)
+            for vao_args, r, veil, bright, root in zip(posed, reach, s.get("veils") or (0.0,) * len(posed), s.get("bright") or (1.0,) * len(posed), s.get("roots") or (-1e6,) * len(posed)):
+                self._through(self._hand()[0], self.skin, space, size, r, rings=s["rings"][1], kind=s["skin"], slices=s["slices"], veil=veil, bright=bright, root=root, outK=self.field[3][0] / size[0], ids=1, parts=2, **{"from": tuple(r[0])}, **vao_args)
             ctx.disable(self.mgl.DEPTH_TEST)
             self.shade[1].use()
             ctx.viewport = (0, 0, *self.shade[0].size)
@@ -1078,7 +1078,7 @@ class Neon:
                           formK=(1.0 / form[1], 1.0 / form[2], 1.0, s["true"] if self.drawn else 2.0) if form is not None else (1.0, 1.0, 0.0, 0.0), formL=form[3] if form is not None else (0.0, 0.0, 1.0, 0.0), line=s["line"], tone=s["tone"],
                           beat=s["beat"], from_=(x * out[0], y * out[1], s["one"], s["soft"]), fronts=tuple(s["fronts"]), steps=s["steps"])
             t = s.get("touches")
-            values.update(alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), **(t or dict(touches=0, ball=(0.0,) * 4)))
+            values.update(alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), **(t or dict(touches=0, duck=0.0, ball=(0.0,) * 4)))
             for k, v in values.items():
                 if k in self.show:
                     if isinstance(v, np.ndarray):

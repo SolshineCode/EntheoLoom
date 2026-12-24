@@ -398,7 +398,7 @@ class Hands:
                 said = self.play.said(o.n) or said
             if want == 1 or said is not None or told is not None or self.play is not None:      # the only hand never leaves, and one that is told what to do, or plays, is not sent away; the one that is not wanted goes
                 act = act.copy()
-                act[0] = 1.0 if o.n or both else 0.0
+                act[0] = (1.0 if o.n or both else 0.0) * (self.play.there(o.n) if o.played and told is None else 1.0)
             o.frame(o.goal(self.t, self.since, want, life, loud, bass, act), dt, calm, said, told)
 
     def charge(self):
@@ -612,7 +612,7 @@ class Hands:
     @property
     def openings(self):
         """Where the arms come out of the walls, as last drawn: rows as `openings` gives them."""
-        return self._have[1][2] if self.on and self._have is not None else ()
+        return self._have[2] if self.on and self._have is not None else ()
 
     def fingertips(self):
         """[(x px, y px, nx, ny, steady 0..1, hand 0 | 1), ...] of the output, y down: where the drawn fingertips are and where they point. Empty without hands."""
