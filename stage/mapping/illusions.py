@@ -218,7 +218,7 @@ float surface(vec2 px){
 }
 """ % dict(J=JUMP)
 SHADOW_VS = "#version 330\n" + _ROOM + """
-uniform mat4 cast; uniform vec3 lamp; out float far_; out float plant; flat out float torn;
+uniform mat4 thrown; uniform vec3 lamp; out float far_; out float plant; flat out float torn;
 void main(){                                                                    // two triangles a cell; one at an edge belongs to what is nearer, up to its middle
   int n = int(cells.x) - 1, k = gl_VertexID / 6, q = gl_VertexID %% 6; ivec2 c = ivec2(k %% n, k / n);
   ivec2 o = q == 0 ? ivec2(0, 0) : q == 1 || q == 4 ? ivec2(1, 0) : q == 2 || q == 3 ? ivec2(0, 1) : ivec2(1, 1);
@@ -231,19 +231,19 @@ void main(){                                                                    
     vec2 near_ = vec2(0.0); float n = 0.0; for (int i = 0; i < 4; i++) if (z[i] <= lo * (1.0 + 0.5 * %(J)f)) { near_ += vec2(c) + vec2(i %% 2, i / 2) + 0.5; n += 1.0; }
     near_ /= n; at = n > 1.5 && n < 2.5 && abs(near_.x - float(c.x) - 1.0) > 0.1 ? vec2(float(c.x) + 1.0, at.y) : n > 1.5 && n < 2.5 && abs(near_.y - float(c.y) - 1.0) > 0.1 ? vec2(at.x, float(c.y) + 1.0) : mix(near_, at, 0.5); mine = lo; }
   vec3 P = spot(at * lens.w, mine);
-  plant = texelFetch(way_, ivec2(at), 0).a; far_ = length(P - lamp); gl_Position = torn > 0.5 ? vec4(2.0, 2.0, 2.0, 1.0) : cast * vec4(P, 1.0);
+  plant = texelFetch(way_, ivec2(at), 0).a; far_ = length(P - lamp); gl_Position = torn > 0.5 ? vec4(2.0, 2.0, 2.0, 1.0) : thrown * vec4(P, 1.0);
 }""" % dict(J=JUMP)
 SHADOW_FS = "#version 330\nin float far_; in float plant; flat in float torn; out vec2 o; void main(){ if (torn > 0.5) discard; o = vec2(far_, plant); }"
 
 LAMP_FS = "#version 330\n" + _ROOM + """
 out vec4 o;
-uniform sampler2D shadow0, shadow1, leaves_; uniform mat4 cast[2]; uniform vec3 lamp[2], tint[2], beam[2]; uniform vec2 open_[2]; uniform vec2 power, size;
+uniform sampler2D shadow0, shadow1, leaves_; uniform mat4 thrown[2]; uniform vec3 lamp[2], tint[2], beam[2]; uniform vec2 open_[2]; uniform vec2 power, size;
 uniform float reach, rows, rim, low, seed, shade, wide_, lantern, fall, turned, pulse; uniform vec3 both;
 float bent(float x){ return pow(1.0 + pow(x / 0.92, 3.0), -1.0 / 3.0); }        // straight up to about half of full light, then it bends and never burns out
 float map_(int k, vec2 uv){ return k == 0 ? textureLod(shadow0, uv, 0.0).r : textureLod(shadow1, uv, 0.0).r; }
 float free_(int k, vec3 P, vec3 N, vec2 at){                                     // how much of a lamp P sees
   vec3 to = lamp[k] - P; float far = length(to), slant = clamp(dot(N, to / far), 0.0, 1.0);
-  vec4 q = cast[k] * vec4(P, 1.0); if (q.w <= 0.0) return 1.0;
+  vec4 q = thrown[k] * vec4(P, 1.0); if (q.w <= 0.0) return 1.0;
   vec2 uv = q.xy / q.w * 0.5 + 0.5; if (any(lessThan(uv, vec2(0.002))) || any(greaterThan(uv, vec2(0.998)))) return 1.0;
   float turn = 6.2832 * fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715))) + 0.5 * float(k));
   float bias = 0.0016 + 0.0030 * (1.0 - slant) + min(0.45 / (%(C)f * min(open_[k].x, open_[k].y)) * q.w * sqrt(1.0 - slant * slant) / max(slant, 0.04), 0.05);
@@ -259,7 +259,7 @@ float veins(vec4 w, float px);
 // The other way round: how much of a lamp the PLANT keeps from P (x), how bright the veins are of the spot of the leaf that does (y), how far that is from the plant's foot (z), and the light that falls from its outline inwards (w).
 vec4 plant_(int k, vec3 P, vec3 N, vec2 at){
   vec3 to = lamp[k] - P; float far = length(to), slant = dot(N, to / far); if (slant <= 0.02) return vec4(0.0);
-  vec4 q = cast[k] * vec4(P, 1.0); if (q.w <= 0.0) return vec4(0.0);
+  vec4 q = thrown[k] * vec4(P, 1.0); if (q.w <= 0.0) return vec4(0.0);
   vec2 uv = q.xy / q.w * 0.5 + 0.5; if (any(lessThan(uv, vec2(0.002))) || any(greaterThan(uv, vec2(0.998)))) return vec4(0.0);
   float turn = 6.2832 * fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715))) + 0.5 * float(k)), bias = 0.012;
   mat2 R = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)); vec2 open = open_[k] / max(q.w, 0.05) * size[k];
@@ -390,7 +390,7 @@ class Illusions:
             opens.append(0.5 / half)
             if s["power"][k] <= 0:
                 continue
-            self._set(self.cast, cast=M.T, lamp=tuple(float(x) for x in s["lamp"][k]), **same)
+            self._set(self.cast, thrown=M.T, lamp=tuple(float(x) for x in s["lamp"][k]), **same)
             self.cast_fbos[k].use()
             ctx.viewport = (0, 0, CAST, CAST)
             self.cast_fbos[k].clear(1e3, 1e3, 1e3, 1e3, depth=1.0)
@@ -406,7 +406,7 @@ class Illusions:
             self.target = (size, ctx.framebuffer([t]), t)
         for k in (0, 1):
             self.shadows[k].use(4 + k)
-        self._set(self.lamp, shadow0=4, shadow1=5, cast=np.array(casts), open_=np.array(opens), reach=f.size[0] / size[0], rows=float(size[1]),
+        self._set(self.lamp, shadow0=4, shadow1=5, thrown=np.array(casts), open_=np.array(opens), reach=f.size[0] / size[0], rows=float(size[1]),
                   **{k: np.array(s[k], float) for k in ("lamp", "tint", "beam")}, **{k: s[k] for k in ("power", "size", "rim", "low", "seed", "shade", "wide_", "lantern", "fall", "turned", "both", "pulse")}, **same)
         self.target[1].use()
         ctx.viewport = (0, 0, *size)
