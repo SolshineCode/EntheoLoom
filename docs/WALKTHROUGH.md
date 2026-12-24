@@ -996,6 +996,11 @@ Beside the Room look there is a button **Drop**. Press it before the moment in t
 
 Neon, the wall of blocks and the hands are also generators: **Room: neon lines**, **Room: wall of blocks** and **Room: hands**. Put one into a cell and launch it like a clip. Each has its own controls in the clip panel, and several can play at once, one over the other.
 
+![Nine pictures from about one second round a drop. First a dark wall of blocks with a round gate of thin blue rings behind it. Fingertips break through the wall, the neon lines light up again round a large rosette, and at the end two big open palms glow in magenta before the wall](img/layers_hands_on_the_drop.jpg)
+
+*About one second round a drop, on a mapped corner of a room: a film, neon lines, blocks and hands, one over the other. This was rendered picture by picture, with the moment set by a script. Live, four layers at once are still too slow on the laptop it was tried on (GTX 1650 Ti Max-Q): play up to three. The clip beneath is from the EntheoLoom starter loops
+(CC BY-SA 4.0).*
+
 - A picture to try: a film in layer 1, **neon lines** in layer 2, the **wall of blocks** in layer 3, the **hands** in layer 4. The film and the lines shine through the joints between the blocks, and the hands stand before everything. **Gap** makes the joints wider, and here and there a block is missing. **Act** says how much the blocks take part in the music's eight-bar phrases: they light up from the middle and go dark at the end, as the neon does.
 - Near the hands, whatever lies below them dims, so that they are easy to see.
 - The layer's opacity, transitions and the blends **alpha**, **add**, **screen** and **multiply** work on them; other blends cover. Effects and masks do not yet.
