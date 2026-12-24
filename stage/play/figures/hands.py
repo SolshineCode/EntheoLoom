@@ -216,6 +216,11 @@ class Troupe:
         if not self.pair:
             play.turn = 1
 
+    @property
+    def ball(self):
+        """(x, y, radius, how bright), 0..1 of the picture, of the light they throw to and fro; None."""
+        return self.room.touches.ball
+
     def far(self):
         return self.space
 

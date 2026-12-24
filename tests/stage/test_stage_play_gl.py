@@ -178,3 +178,18 @@ def test_a_scene_becomes_a_loop_without_a_seam(ctx):  # noqa: F811
     assert len(pieces) == len(got) and max(np.abs(a.astype(int) - b).max() for a, b in zip(pieces, got)) <= 2
     bare = next(frames(ctx, s, (160, 100), fps=15, bpm=120, bars=4, last=1, things=False))
     assert (got[0][..., 3] > 0).mean() > 0.2 > (bare[..., 3] > 0).mean()             # the leaves it hides behind are in the picture
+
+
+def test_the_ball_that_two_hands_throw_is_seen_where_it_is(draw, room):
+    from stage.play import scene as Sc
+    from stage.play.engine import Player
+    p, seen = Player(Sc.clean(dict(figures=[dict(kind="hands")], rules=[dict(act="throw", when=dict(on="start"), beats=12)]))), 0
+    for i in range(60 * 9):
+        f = p.frame(i / 30, 1 / 60, {}, room[0], space=room[1])
+        ball = f.troupes["hands"].ball
+        if ball and ball[3] > 0.9 and i % 12 == 0 and 0.05 < ball[0] < 0.95 and 0.1 < ball[1] < 0.75:
+            tex = draw.drawer.draw(Show(f.figures, f.marks, *room, f.troupes), (W, H))
+            a = np.frombuffer(tex.read(), np.uint8).reshape(H, W, 4)[::-1].astype(int)
+            assert a[int(ball[1] * H), int(ball[0] * W)].min() > 200, (ball, a[int(ball[1] * H), int(ball[0] * W)])      # white in the middle
+            seen += 1
+    assert seen >= 3

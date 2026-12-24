@@ -229,6 +229,8 @@ class Drawer:
                 if kind not in self.painters:
                     self.painters[kind] = ALL[kind].painter(ctx, self.veil)
                 self.painters[kind].draw(t, mine, show.space, show.things.output, size)
+                if getattr(t, "ball", None):
+                    self._ball(t.ball, t.hue[0], size)
             ctx.disable(gl.BLEND | gl.DEPTH_TEST | gl.CULL_FACE)
             ctx.copy_framebuffer(flat_fbo, fbo)
             pic_fbo.use()
@@ -276,6 +278,16 @@ class Drawer:
         ctx.blend_func = gl.ONE, gl.ONE_MINUS_SRC_ALPHA
         self._put(self.body, place=m.T, window=window.T, near_=tuple(near), turn=turn.T, hue=hue, light=a.light, shown=a.shown, look=LOOKS.index(d.look) if d.look in LOOKS else 0, before=before, front=front)
         vao.render(gl.TRIANGLES)
+
+    def _ball(self, ball, hue, size):
+        """The ball of light that two hands throw: (x, y down, radius in picture widths, how bright), before everything."""
+        ctx, gl, (x, y, r, much) = self.ctx, self.mgl, ball
+        ctx.disable(gl.DEPTH_TEST | gl.CULL_FACE)
+        ctx.enable(gl.BLEND)
+        ctx.blend_func = gl.ONE, gl.ONE
+        for wide, c, light in ((9.0, colour(hue), 0.45), (3.2, tuple(0.5 + 0.5 * v for v in colour(hue)), 0.9), (1.7, (1.0, 1.0, 1.0), 1.0)):
+            self._put(self.halo, box=(2 * x - 1, 1 - 2 * y, 2 * r * wide, 2 * r * wide * size[0] / size[1]), hue=c, much=light * much, before=0, front=1)
+            self.halo_vao.render(gl.TRIANGLE_STRIP, vertices=4)
 
     @staticmethod
     def _marks(show):
