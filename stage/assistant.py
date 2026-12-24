@@ -146,7 +146,7 @@ COMMANDS = {
     "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
     "room_go": _e("transport", "another room look, {room_kind: 1}", "look", "unit transition"),
-    "drop": _e("transport", "wall dark, then open on the bar; only when asked", "", "unit", adjust=False),
+    "drop": _e("transport", "dark, then open; only if asked", "", "unit", adjust=False),
     "fairy": _e("transport", "act " + "|".join(_fairies.WISHES) + "; at, to: things (big leaf); when now|beat|bar|phrase", "act", "at to when"),
     "hands_play": _e("transport", "TRIAL, if asked: touch things: knock stroke drum press pinch draw hold throw", "", "on things do at when hand"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
