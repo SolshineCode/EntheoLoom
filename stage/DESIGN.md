@@ -1093,31 +1093,39 @@ shows what the model cannot explain. It raises `TooLittle` for one view, one fla
 and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
 picture at the projector pixel's own place.
 
-### Room looks as layers (planned, not built: 2026-12-23)
+### Room looks as layers (2026-12-23; built so far: the order, `stage/mapping/room_layers.py`; nothing is drawn yet)
 
-**What a person gets.** Lines, eyes, the block wall and neon with its hands are also sources in the grid, beside films, models and scenes of figures: `gen:room_lines`, `gen:room_eyes`, `gen:room_blocks`, `gen:room_neon`. A cell holds one look with its own
-controls (`clip/.../gen/<name>`, the names of the Room look without `room_`), so launching, columns, NEXT, drivers, MIDI, undo and saving work as for any clip, and two looks can be on at once. The Room look (`comp/room_...`) stays as it is and lies underneath.
+**What a person gets.** Lines, eyes, the block wall, neon and the hands are also sources in the grid, beside films, models and scenes of figures: `gen:room_lines`, `gen:room_eyes`, `gen:room_blocks`, `gen:room_neon`, `gen:room_hands`. A cell holds one look with its own controls
+(`clip/.../gen/<name>`, the names of the Room look without `room_`), so launching, columns, NEXT, drivers, MIDI, undo and saving work as for any clip, and several looks can be on at once. The hands are a source of their own, or they could never stand before a wall of blocks that hides the neon. The Room look
+(`comp/room_...`) stays as it is and lies underneath.
 
-**Where they are drawn.** A film goes into the program picture and is then bent onto the surfaces. A room look belongs to the projector's own pixels, or its lines would miss the real edges. So it is drawn after the surfaces, over the finished picture, as scenes of figures are
-(`mapping.room.scenes`). Both go into ONE list, in the grid's order from the bottom up: `room.over = [Item(kind, source, much, blend, uid)]`, made by the engine from the plan after every guard (master, blackout, layer, transition), drawn by one function in the output pass.
+**The picture it has to pass** (step 2): a film, over it neon, over that the brick wall, over that the hands. The film and the neon lines shine through the joints between the blocks and nowhere else, the hands stand before everything. As a test (pixels in a joint, on a block, on a hand) and as a picture of the real layout.
 
-**What follows from that, and must be said in the panel:** a film in a layer above a room look still lies below it. With add and screen the order makes no difference. Room looks and figures are on the main output only; preview and recordings do not have them.
+**Where they are drawn.** A film goes into the program picture and is then bent onto the surfaces. A room look belongs to the projector's own pixels, or its lines would miss the real edges. So it is drawn after the surfaces, over the finished picture, as scenes of figures are. Both are in ONE list, in the
+grid's order from the bottom up: `room.over`, `Item(kind, source, much, blend, uid, layer)`, made by `room_layers.items` from the plan. `much` is layer, clip and transition; **master comes in once, in the output pass**, because every output has its owner. Blackout is held there as well. An error costs one item, not
+the list. In Lean Mode looks are not drawn, figures are.
 
-**Film and blocks.** The joints between blocks have alpha 0, so the film shines through the gaps; with `multiply` the film lights the blocks. **Target** `on`: 0 everything, 1 the walls, 2 the things, 3 and more one surface.
+**The order that cannot be kept.** A film in a layer above a look lies below it, and an effect layer above a look works on the film alone. That is only without consequence when both layers are `add`: light upon light has no order. As soon as the look covers (blocks, the dark behind the hands), darkens or screens, or
+the film does anything but add, the picture is another one than the grid shows. `room_layers.below` names these layers. The panel says it where it happens: a small mark on the cell and "Lies under the room look in layer 2: films go onto the walls first." The live packet carries it (`room_below`).
 
-**One depth.** Everything solid says how far it stands out from the wall on the way to the viewer (`facing.Space.nearness`: 1 the wall, 0 the viewer): blocks by the ray walk, hands and models by their depth buffer, figures by their place. One texture for the frame; each item reads it and writes to it, so a hand
-passes before one block and behind another. Lines on the wall are light, not bodies: they hide nothing.
+**Touches.** When a figure touches a real thing, one look answers with its light: the uppermost block wall or neon in the grid, else the Room look underneath, else none, and then the figures keep their own marks (`room_layers.answers`).
 
-**In steps, each useful alone, each a commit of its own:**
+**Film and blocks.** The joints between blocks have alpha 0; with `multiply` the film lights the blocks. **Target** `on`: 0 everything, 1 the walls, 2 the things, 3 and more one surface.
 
-1. `stage/mapping/room_layers.py`, without a graphics card: plan in, ordered items out; figures move into the same list with nothing changed for them.
-2. `gen:room_neon` and `gen:room_lines`: every playing cell has a state of its own (clock, sweeps, hands), drawn into one texture and laid over with opacity and the blends alpha, add, screen, multiply.
-3. `gen:room_blocks` and `gen:room_eyes`; the film through the joints; `on`.
-4. The shared depth.
+**In steps, each a commit of its own:**
+
+1. The list, figures move into it with nothing changed for them, the mark in the panel.
+2. `gen:room_neon`, `gen:room_blocks`, `gen:room_hands`: every playing cell has a state of its own (clock, sweeps, hands), is drawn into one texture and laid over with opacity and the blends alpha, add, screen, multiply. The picture above.
+3. `gen:room_lines`, `gen:room_eyes`, and `on`.
+4. One depth: everything solid says how far it stands out from the wall on the way to the viewer (`facing.Space.nearness`: 1 the wall, 0 the viewer), so that a hand passes before one block and behind another. Figures are drawn into a target of several samples whose depth nobody can read afterwards; they would need
+   it resolved. To be measured first.
 5. Effects and masks of the layer on a room look, through the compositor's own chain.
+6. **Films above a look, as the grid shows them.** What it takes: the grid is cut where films and looks alternate; every group of films above a look is rendered by itself, on black with its alpha kept (today the program picture has none that means anything after the last layer), carried onto the surfaces with that alpha, and
+   laid over the looks below it. So for each such group one more pass of the compositor and one more surface pass, two more pictures in the program's size, a surface shader that hands alpha on (soft edges, cut-outs, borders), and the show's effects, soft highlights and the flash limiter moved behind the last group, or they would see
+   only the lowest. Effect layers then work on their group and what lies below. One extra group a frame is probably what a small card can carry. The mark in the panel goes away where the order is kept.
 
-**Limits.** At most 2 room looks a frame beside the one underneath; when the frame takes too long, the rays per pixel of the blocks go down first. In Lean Mode a room look in a cell draws nothing. Without such a cell nothing of this is computed, compiled or drawn. **Cost is not known yet**: neon with two hands took
-about 3 ms of the graphics card at 1920 x 1080 on a loaded machine, the block wall 7 ms alone; the sum has to be measured before step 3 is called usable.
+**Limits.** At most 4 room looks a frame; the upper ones stay and the panel is told which are left out. Looks and figures are on the main output only; preview and recordings do not have them. When a frame takes too long, the rays per pixel of the blocks go down first. Without such a cell nothing of this is computed, compiled or
+drawn. **Cost is not known yet**: neon with two hands took about 3 ms of the graphics card at 1920 x 1080 on a loaded machine, the block wall 7 ms alone; the sum has to be measured before step 2 is called usable.
 
 ### Neon contours (`stage/mapping/neon.py`, `facing.py`, built 2026-12-23)
 
