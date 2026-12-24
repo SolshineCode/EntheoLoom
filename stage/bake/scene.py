@@ -207,7 +207,8 @@ void main(){
     float cover = s.a / max(seen, 1e-4) * smoothstep(0.0, 0.30, seen) * smoothstep(0.0, 0.012, gl_FragCoord.y * float(k) / float(textureSize(big, 0).y));      // the arm hides what is behind it before its own light comes, and until it has gone
     if (soft > 0) { vec2 at_ = gl_FragCoord.xy / vec2(textureSize(big, 0) / k); s *= (soft == 3 ? smoothstep(0.23, 0.45, 1.0 - at_.y) : soft == 2 ? smoothstep(0.0, 0.26, 1.0 - at_.y) : smoothstep(0.0, 0.17, at_.y)) * smoothstep(0.0, 0.07, min(at_.x, 1.0 - at_.x)); }
     if (far > 0.0) { vec2 z = vec2(textureSize(big, 0)) / float(textureSize(big, 0).y), p = vec2(gl_FragCoord.x * float(k) - float(aside), gl_FragCoord.y * float(k) + float(low)) / float(textureSize(big, 0).y);
-      float d = min(length(p - vec2(palms.x * z.x, 1.0 - palms.y)), length(p - vec2(palms.z * z.x, 1.0 - palms.w))); s *= 1.0 - smoothstep(0.40 * far, 0.66 * far, d); cover *= 1.0 - smoothstep(0.64 * far, 0.80 * far, d); }
+      float d = min(length(p - vec2(palms.x * z.x, 1.0 - palms.y)), length(p - vec2(palms.z * z.x, 1.0 - palms.w))); s *= 1.0 - smoothstep(0.40 * far, 0.66 * far, d); cover *= soft == 3 ? 1.0 - smoothstep(0.48 * far, 0.66 * far, d) : 1.0 - smoothstep(0.64 * far, 0.80 * far, d); }
+    if (soft == 3) cover *= smoothstep(0.20, 0.38, 1.0 - gl_FragCoord.y * float(k) / float(textureSize(big, 0).y));      // two arms from above lie across the whole arch: it comes back where they fade, or it falls to pieces
     if (soft > 0) s.a = max(s.a, cover);                                 // its light fades first: what is behind an arm stays hidden until nothing of the arm is seen
     for (int i = 0; i < 2; i++) if (spark[i].z > 0.0) {                  // the point a gesture is lit from, and its shine in the air
       float d = length(vec2(at) + 0.5 * float(k) - spark[i].xy) / wide.x, core = exp(-pow(d / wide.y, 2.0)), air = 0.16 * exp(-d / 1.5) + 0.05 * exp(-d / 4.5);
