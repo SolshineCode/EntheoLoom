@@ -350,6 +350,8 @@ def test_answers_live_and_die_and_there_are_never_too_many():
     a.frame(0.0, T.find(room().output().set))
     keys = [a.touched(A.Touch(1, 0.1 * k, 0.5)) for k in range(12)]
     assert a.count == A.MOST and len(set(keys)) == 12
+    assert a.uniforms((W, Hh))["touches"] == 0, "what gives no light yet is not drawn"
+    a.frame(1 / 60)
     u = a.uniforms((W, Hh))
     assert u["touches"] == A.MOST and u["tA"].dtype == np.float32
     for _ in range(420):
