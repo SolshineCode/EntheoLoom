@@ -419,6 +419,12 @@ def test_picture(ctx, size):
     return t
 
 
+def frame_ms(gpu_ns, wall_ms):
+    """A frame's time on the graphics card. It is never longer than the clock says, waiting included: some drivers answer the first
+    question of a new process with 2^32 ns, which made a good shader "too slow"."""
+    return min(gpu_ns / 1e6, wall_ms)
+
+
 def probe(ctx, shader, sizes=PROBE_SIZES, frames=8, max_ms=SLOW_MS):
     """Compile a shader and draw it at growing sizes: dict(ok, reason?, compile_ms, ms, blank, spread, pixels). `ms` is the graphics
     card's time for a frame at the last size; a shader that is slow when small is not tried larger."""
@@ -441,11 +447,11 @@ def probe(ctx, shader, sizes=PROBE_SIZES, frames=8, max_ms=SLOW_MS):
                 took = []
                 for k in range(frames):
                     inst.time = k * 0.25                      # two seconds of it: some start from black
-                    q = ctx.query(time=True)
+                    q, t1 = ctx.query(time=True), time.perf_counter()
                     with q:
                         tex = draw(ctx, prog, inst, vals, imgs, size, 1 / 60)
                     gpu_wait.finish()
-                    took.append(q.elapsed / 1e6)
+                    took.append(frame_ms(q.elapsed, (time.perf_counter() - t1) * 1e3))
                     if took[-1] > PROBE_STOP_MS:
                         break
                 ms = statistics.median(took[1:] or took)

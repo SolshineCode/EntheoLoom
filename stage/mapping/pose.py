@@ -34,9 +34,18 @@ KEYSTONE_FLOOR = 1.0        # ...and only when the lens fit is off by more than 
 # against each other, and a later object at a like distance does not see the difference); a lens from six points on
 # a face and one 0.1 off it (depth share 0.08) 4.3 to 5.4 px with a 90th percentile of 8 to 17; one 0.35 off it
 # (depth share 0.27) 2.6 px when the estimate below is under 0.15 and 6 to 12 px when it is over.
+# Measured again 2026-12-23, when the lens fit no longer got stuck on such points (250 tries, another second object): a lens
+# from 7 corners 3.7 px; from six points on a face and one 0.35 or 0.5 off it 6 to 7.5 px, whether the estimate is under 0.15
+# or over it. One point carries all the depth there and nothing checks it, so such a lens is never kept (`_checked`).
 LENS_DEPTH = 0.2            # the points' third singular value must be this share of the first...
 LENS_SIGMA = 0.15           # ...and the focal length's standard error under this share of it
 LENS_NOISE = 0.5            # ...with the crosshairs taken to be at least this many pixels off (a fit can be too good)
+# All points but one on a face leave the free fit open: a whole family of matrices fits, and noise picks one. That is seen in
+# the model's points, which carry no noise: without the one point the third singular value is under this share of the first.
+LONE = 0.02
+# The same seen in the fit's equations, for other layouts that leave it open: the 11th singular value under this share of the
+# first (0 when open; 0.05 to 0.24 for the seven corners of a box or a slab, 0.02 for those of a thin pole).
+ONE_WAY = 0.005
 MODES = ("auto", "free", "lens", "pose")
 
 
@@ -101,6 +110,15 @@ def _normalise(x):
     return (x - c) * s, t
 
 
+def _lone(pts, share):
+    """The index of a point without which all the others are on one plane (`share`: how flat that is), or None."""
+    for i in range(len(pts)):
+        s, _ = _spread(np.delete(pts, i, 0))
+        if s[2] < share * s[0]:
+            return i
+    return None
+
+
 def dlt(pts, px):
     """The free fit: P (3 x 4) from 6 or more points by the direct linear transform, Hartley-normalised. Scaled so the
     third row's first three numbers have length 1, signed so the left 3 x 3 has a positive determinant (then
@@ -116,8 +134,10 @@ def dlt(pts, px):
     a[0::2, 8:12] = -un[:, 0:1] * xh
     a[1::2, 4:8] = xh
     a[1::2, 8:12] = -un[:, 1:2] * xh
-    p = np.linalg.svd(a)[2][-1].reshape(3, 4)
-    p = np.linalg.inv(tu) @ p @ tx
+    _, s, vt = np.linalg.svd(a)
+    if s[10] < ONE_WAY * s[0] or _lone(pts, LONE) is not None:
+        raise PoseError("the points do not fix where the projector is: add points on other faces")
+    p = np.linalg.inv(tu) @ vt[-1].reshape(3, 4) @ tx
     n = np.linalg.norm(p[2, :3])
     if not np.isfinite(p).all() or n <= 0:
         raise PoseError("the points do not fix where the projector is: add points on other faces")
@@ -151,7 +171,7 @@ def _exp(w):
     k = np.array([[0.0, -w[2], w[1]], [w[2], 0.0, -w[0]], [-w[1], w[0], 0.0]])
     if a < 1.0e-9:
         return np.eye(3) + k
-    return np.eye(3) + math.sin(a) / a * k + (1.0 - math.cos(a)) / (a * a) * k @ k
+    return np.eye(3) + np.sin(a) / a * k + (1.0 - np.cos(a)) / (a * a) * k @ k      # np, not math: not finite, no exception
 
 
 def _lm(fun, x0, iters=60):
@@ -202,7 +222,7 @@ def _cost(matrix, pts, px):
 
 
 def _lens_p(x, r0):
-    f = math.exp(x[0])
+    f = np.exp(x[0])                         # np, not math: a wild trial step gives inf and is refused, not an OverflowError
     k = np.array([[f, 0.0, x[1]], [0.0, f, x[2]], [0.0, 0.0, 1.0]])
     return compose(k, _exp(x[3:6]) @ r0, x[6:9])
 
@@ -270,9 +290,23 @@ def refine_lens(p0, pts, px, size):
     return out
 
 
+def _checked(pts, px):
+    """False when all points but one share a face (LONE): that one point alone then makes the lens, right or wrong."""
+    try:
+        dlt(pts, px)
+    except (PoseError, np.linalg.LinAlgError):
+        return False
+    return True
+
+
+def _in_front(p, pts):
+    return bool(np.isfinite(p).all() and (depths(p, pts) > 0).all())
+
+
 def fit_lens(pts, px, size):
     """The lens fit from 5 or more points not on one plane: dict as `refine_lens`. Two starts, the better end wins:
-    the free fit read as a lens (6 or more points), and a plain lens in the middle of the picture with its own pose."""
+    the free fit read as a lens (6 or more points), and a plain lens in the middle of the picture with its own pose. An end
+    that puts a point behind the lens is no answer, however well it fits."""
     pts, px = np.asarray(pts, np.float64), np.asarray(px, np.float64)
     if len(pts) < 5:
         raise PoseError(f"add {5 - len(pts)} more point{'s' if 5 - len(pts) != 1 else ''}")
@@ -280,6 +314,8 @@ def fit_lens(pts, px, size):
     if len(pts) >= 6:
         try:
             best = refine_lens(dlt(pts, px), pts, px, size)
+            if not _in_front(best["p"], pts):
+                best = None
         except (PoseError, np.linalg.LinAlgError):
             best = None
     if best is None or best["rms"] > 1.0e-6:
@@ -288,7 +324,7 @@ def fit_lens(pts, px, size):
             r, t = solve_pose(np.array([[f, 0.0, cx], [0.0, f, cy], [0.0, 0.0, 1.0]]), pts, px)
             other = _refine9(f, cx, cy, r, t, pts, px)
             other["rms_start"] = other["rms"]
-            if best is None or other["rms"] < best["rms"]:
+            if _in_front(other["p"], pts) and (best is None or other["rms"] < best["rms"]):
                 best = other
         except (PoseError, np.linalg.LinAlgError):
             pass
@@ -332,14 +368,39 @@ def _start_rotations():
     return _STARTS
 
 
+def _plane_start(pts, xn):
+    """(R, t) from the homography of 4 or more points on or near one plane; `xn`: their pixels behind the lens."""
+    n = len(pts)
+    axes = _spread(pts)[1]
+    c = pts.mean(0)
+    e1, e2 = axes[0], axes[1]
+    ab = (pts - c) @ np.array([e1, e2]).T
+    an, ta = _normalise(ab)
+    un, tu = _normalise(xn)
+    a = np.zeros((2 * n, 9))
+    ah = np.hstack([an, np.ones((n, 1))])
+    a[0::2, 0:3] = ah
+    a[0::2, 6:9] = -un[:, 0:1] * ah
+    a[1::2, 3:6] = ah
+    a[1::2, 6:9] = -un[:, 1:2] * ah
+    hm = np.linalg.inv(tu) @ np.linalg.svd(a)[2][-1].reshape(3, 3) @ ta
+    lam = 2.0 / (np.linalg.norm(hm[:, 0]) + np.linalg.norm(hm[:, 1]))
+    if hm[2, 2] < 0:
+        lam = -lam
+    q1, q2, h3 = hm[:, 0] * lam, hm[:, 1] * lam, hm[:, 2] * lam
+    e = np.array([e1, e2, np.cross(e1, e2)]).T
+    r = _rotation(np.array([q1, q2, np.cross(q1, q2)]).T @ e.T)
+    return r, h3 - r @ c
+
+
 def _pose_starts(k, pts, px):
-    """Rotations and translations worth refining from: the free fit behind the known lens (6 or more points off one
-    plane), the plane's homography (points on or near one face), else a spread of rotations with the object put at
-    the distance its size in the picture asks for."""
+    """Rotations and translations worth refining from: the free fit behind the known lens (6 or more points that fix it),
+    the plane's homography (points on or near one face), the face that all points but one lie on, read both ways, else a
+    spread of rotations with the object put at the distance its size in the picture asks for."""
     n = len(pts)
     rays = np.linalg.solve(k, _h(px).T).T
     xn = rays[:, :2] / rays[:, 2:3]
-    s, axes = _spread(pts)
+    s, _ = _spread(pts)
     flat = s[2] < FLAT * s[0]
     out = []
     if n >= 6 and not flat:
@@ -349,26 +410,19 @@ def _pose_starts(k, pts, px):
             out.append((_rotation(m[:, :3]), m[:, 3] / sv.mean()))
         except (PoseError, np.linalg.LinAlgError):
             pass
+    if not out and n >= 5 and not flat:
+        i = _lone(pts, FLAT)
+        if i is not None:
+            face = np.delete(pts, i, 0)
+            sf, _ = _spread(face)
+            if sf[1] >= FLAT * sf[0]:
+                r, t = _plane_start(face, np.delete(xn, i, 0))
+                out.append((r, t))
+                other = _mirrored(r, t, face)
+                if other is not None:
+                    out.append(other)
     if n >= 4 and s[2] < 0.2 * s[0]:
-        c = pts.mean(0)
-        e1, e2 = axes[0], axes[1]
-        ab = (pts - c) @ np.array([e1, e2]).T
-        an, ta = _normalise(ab)
-        un, tu = _normalise(xn)
-        a = np.zeros((2 * n, 9))
-        ah = np.hstack([an, np.ones((n, 1))])
-        a[0::2, 0:3] = ah
-        a[0::2, 6:9] = -un[:, 0:1] * ah
-        a[1::2, 3:6] = ah
-        a[1::2, 6:9] = -un[:, 1:2] * ah
-        hm = np.linalg.inv(tu) @ np.linalg.svd(a)[2][-1].reshape(3, 3) @ ta
-        lam = 2.0 / (np.linalg.norm(hm[:, 0]) + np.linalg.norm(hm[:, 1]))
-        if hm[2, 2] < 0:
-            lam = -lam
-        q1, q2, h3 = hm[:, 0] * lam, hm[:, 1] * lam, hm[:, 2] * lam
-        e = np.array([e1, e2, np.cross(e1, e2)]).T
-        r = _rotation(np.array([q1, q2, np.cross(q1, q2)]).T @ e.T)
-        out.append((r, h3 - r @ c))
+        out.append(_plane_start(pts, xn))
     if not out:
         c, uc = pts.mean(0), xn.mean(0)
         size_px = np.linalg.norm(xn - uc, axis=1).mean()
@@ -565,7 +619,7 @@ def solve(points, size, lens=None, mode="auto"):
 
     Returns {p: 12 numbers by rows (K [R | t]), fit: "free" | "lens" | "pose", k, r, t, lens: {f, cx, cy} | None (the
     free fit has none), lens_sure: whether a lens fit's lens is worth keeping for other objects (LENS_DEPTH,
-    LENS_SIGMA), lens_sigma, rms, loo: {median, max, each}, residuals: pixels per point, warnings: [text], fits: {name:
+    LENS_SIGMA, and not all points but one on a face), lens_sigma, rms, loo: {median, max, each}, residuals: pixels per point, warnings: [text], fits: {name:
     {rms, loo: {median, max}}} of every fit that was run}. Raises PoseError with what to do when the points cannot
     give it.
 
@@ -648,7 +702,7 @@ def solve(points, size, lens=None, mode="auto"):
         spread, _ = _spread(pts)
         sigma = lens_sigma(fit, pts, px)
         deep = bool(spread[2] >= LENS_DEPTH * spread[0])
-        sure = bool(deep and sigma <= LENS_SIGMA)
+        sure = bool(deep and sigma <= LENS_SIGMA and _checked(pts, px))
         if not deep:
             warnings.append("the points are nearly flat, so the lens found here is a guess: it is not kept for other "
                             "objects. Add points at other depths (another face) for a lens worth keeping")

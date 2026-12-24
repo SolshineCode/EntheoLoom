@@ -324,6 +324,7 @@ def test_the_flash_limiter_holds_flashing_through_a_curved_surface(ctx, lcache):
 
 # ------------------------------------------------------------------ the cost
 
+@pytest.mark.real_card("a limit of milliseconds a frame")
 @pytest.mark.parametrize("size", [(1280, 720), (1920, 1080)])
 def test_cost_of_a_curved_surface(ctx, cache, capsys, size):
     scene = ctx.texture((1280, 720), 4, np.random.default_rng(0).integers(0, 255, 1280 * 720 * 4, np.uint8).tobytes())
