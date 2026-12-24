@@ -2713,6 +2713,17 @@ processor time in 2 s while working and 0.0 s in the 2 s after Stop.
 models. The examples are always about opacity and glow, so the model has seen no worked launch or 3D example. A
 larger show (more than six layers, more than four ready clips) is cut to the first ones and the model is not told.
 
+## Assistant: a manual in pages (planned 2026-12-23, not built)
+
+The manual is at its limit: 37,234 of 37,300 bytes. The limit was 37,000 until commit 42adb3f (figures) raised it, when live hands, hand play, fairies and figures came together. That bought days, not room. So three parts become pages of their own: **3d** (looks and flying of
+models, morphs, the model commands, 3.4 KB), **timeline** (1.8 KB), **motions and selections** (2.9 KB). One line for each stays: what it is for, and its name. The first page is then about 29.5 KB.
+
+- The program adds a page by itself when the state or the request calls for it. In doubt it adds it: a few KB cost less than a second round. The guess has to work for other languages and loose wording.
+- Otherwise the assistant answers `{"need": ["timeline"]}` and is asked again with that page. One extra round for a request at most.
+- No rule of consent or care, and no name of a feature, may stand only on a page that may not have been fetched. A test checks it. Commands of a page that was not fetched stay valid.
+- Measured before and after with the same requests: was the right command chosen, and how long did it take. The sets A and B and the scripts above (`tools/eval/`) are the start. The small local models do not read this manual but the compact context, so they have to stay as good as they were; whether pages help a local model that gets the manual is measured too.
+- A branch of its own, after the open branches are merged, since they all touch `stage/assistant.py`.
+
 ## Local model
 
 A small model may run on this computer (`stage/localmodel.py`). The picture and the sound come first: processor only,
