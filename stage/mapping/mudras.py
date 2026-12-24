@@ -27,9 +27,14 @@ class Mudra(NamedTuple):
     shape: tuple               # names in mudras.json, for the right hand and the left (None: that hand is not there)
     rel: object                # (right, left): 4 x 4 each, or None
     at: tuple                  # x, y in half widths of the picture from the middle; how far out of the wall, in hand lengths
-    wrist: float               # the wrist's lift in radians, which says where the arms come from
+    wrist: object              # the wrist's lift in radians, which says where the arm comes from (out of the wall, wherever a wrist can do that); two numbers: right, left
     tradition: str
     what: str                  # one line for a person
+    lean: float = 0.0          # and its bend to the side
+
+    def bend(self, n):
+        """(lift, lean) of a hand's wrist: 0 the right one, 1 the left one."""
+        return self.wrist[n] if isinstance(self.wrist, tuple) else self.wrist, self.lean
 
 
 def _frame(ahead, back, left, at):
@@ -90,17 +95,17 @@ def all_():
     both = lambda name: s.get(name, (None, None))
     yoga, buddha = "yoga (hasta mudra)", "Buddhist and Hindu images"
     return dict(
-        gyan=Mudra("Gyan (Jnana)", ("gyan", "gyan"), _pair(down, (0.0, 0.84, 0.55), 15.0, yaw=-0.75), (0.0, -0.05, 0.45), -0.35, yoga, "index fingertip and thumb touch, the others straight, palms down"),
-        chin=Mudra("Chin", ("gyan", "gyan"), _pair(down, (0.0, -0.84, -0.55), 13.0, yaw=0.15), (0.0, -0.05, 0.45), 0.35, yoga, "index fingertip and thumb touch, the others straight, palms up"),
-        prana=Mudra("Prana", ("prana", "prana"), _pair(UP, AWAY, 13.0, yaw=-0.45), (0.0, 0.0, 0.40), 0.30, yoga, "ring and little fingertips touch the thumb, index and middle finger straight"),
-        apana=Mudra("Apana", ("apana", "apana"), _pair(UP, AWAY, 13.0, yaw=-0.45), (0.0, 0.0, 0.40), 0.30, yoga, "middle and ring fingertips touch the thumb, index and little finger straight"),
-        surya=Mudra("Surya", ("surya", "surya"), _pair(UP, AWAY, 13.0, yaw=-0.40), (0.0, 0.0, 0.40), 0.30, yoga, "the ring finger lies at the ball of the thumb, the thumb on it, the others straight"),
-        karana=Mudra("Karana", ("karana", None), _one(UP, AWAY, yaw=-0.20), (0.0, 0.0, 0.40), 0.35, "Buddhist images", "index and little finger up, the thumb holds the folded middle two, palm forward"),
-        abhaya=Mudra("Abhaya", ("open", None), _one(UP, AWAY), (-0.16, 0.10, 0.40), 0.45, buddha, "the open right hand raised at the shoulder, palm forward: fear not"),
-        varada=Mudra("Varada", ("open", None), _one(DOWN, AWAY), (-0.16, -0.10, 0.40), -0.15, buddha, "the open right hand held down, palm forward: giving"),
-        dhyana=Mudra("Dhyana", ("dhyana", "dhyana_left"), both("dhyana"), (0.0, -0.12, 0.45), 0.10, buddha, "the right hand on the left, palms up, the tips of the thumbs touch"),
-        anjali=Mudra("Anjali", ("anjali", "anjali"), both("anjali"), (0.0, 0.0, 0.45), 0.85, buddha, "palm to palm before the heart, fingers up"),
-        dharmachakra=Mudra("Dharmachakra", ("gyan", "gyan"), both("dharmachakra"), (0.0, 0.0, 0.45), 0.20, buddha, "two rings of thumb and index finger touch before the chest, right palm forward, left palm inward"))
+        gyan=Mudra("Gyan (Jnana)", ("gyan", "gyan"), _pair(down, (0.0, 0.84, 0.55), 17.0, yaw=-0.60), (0.0, -0.05, 0.75), 0.0, yoga, "index fingertip and thumb touch, the others straight, palms down"),
+        chin=Mudra("Chin", ("gyan", "gyan"), _pair(down, (0.0, -0.84, -0.55), 14.0, yaw=-0.30), (0.0, -0.05, 0.75), 0.0, yoga, "index fingertip and thumb touch, the others straight, palms up"),
+        prana=Mudra("Prana", ("prana", "prana"), _pair(UP, AWAY, 13.0, yaw=-0.45), (0.0, 0.0, 0.75), 0.75, yoga, "ring and little fingertips touch the thumb, index and middle finger straight"),
+        apana=Mudra("Apana", ("apana", "apana"), _pair(UP, AWAY, 13.0, yaw=-0.45), (0.0, 0.0, 0.75), 0.75, yoga, "middle and ring fingertips touch the thumb, index and little finger straight"),
+        surya=Mudra("Surya", ("surya", "surya"), _pair(UP, AWAY, 13.0, yaw=-0.40), (0.0, 0.0, 0.75), 0.75, yoga, "the ring finger lies at the ball of the thumb, the thumb on it, the others straight"),
+        karana=Mudra("Karana", ("karana", None), _one(UP, AWAY, yaw=-0.20), (0.0, 0.0, 0.75), 0.70, "Buddhist images", "index and little finger up, the thumb holds the folded middle two, palm forward"),
+        abhaya=Mudra("Abhaya", ("open", None), _one(UP, AWAY), (-0.16, 0.10, 0.75), 0.70, buddha, "the open right hand raised at the shoulder, palm forward: fear not"),
+        varada=Mudra("Varada", ("open", None), _one(DOWN, AWAY), (-0.16, -0.10, 0.75), 0.70, buddha, "the open right hand held down, palm forward: giving"),
+        dhyana=Mudra("Dhyana", ("dhyana", "dhyana_left"), both("dhyana"), (0.0, -0.12, 0.75), 0.55, buddha, "the right hand on the left, palms up, the tips of the thumbs touch", -0.45),
+        anjali=Mudra("Anjali", ("anjali", "anjali"), both("anjali"), (0.0, 0.0, 0.75), -0.15, buddha, "palm to palm before the heart, fingers up", 0.45),
+        dharmachakra=Mudra("Dharmachakra", ("gyan", "gyan"), both("dharmachakra"), (0.0, 0.0, 0.75), (0.70, -0.60), buddha, "two rings of thumb and index finger touch before the chest, right palm forward, left palm inward"))
 
 
 class _Lazy(dict):
@@ -177,6 +182,7 @@ class Player:
 
     def __init__(self):
         self.names, self.every, self.own = (), 0, {}
+        self._last = {}                                                   # where each hand stood last
         self.k, self._bar, self.t = 0, None, 0.0
         self.now, self._from, self._go, self.hold = None, None, 1.0, 0.0
         self.said = ""
@@ -204,7 +210,7 @@ class Player:
                 continue
             q = np.array(self.own[name], float) if name in self.own else shapes()[m.shape[n]]
             goal = np.zeros(25)
-            goal[:18], goal[24], goal[16], goal[18] = q[:18], q[18], m.wrist, 1.0
+            goal[:18], goal[24], goal[16:18], goal[18] = q[:18], q[18], m.bend(n), 1.0
             out.append((goal, np.asarray(m.rel[n], float), np.array(m.at, float)))
         return out
 
@@ -233,7 +239,9 @@ class Player:
             return self.now
         out = []
         for a, b in zip(self._from, self.now):
-            if a is None or b is None:
+            if a is None and b is None:
+                out.append(None)
+            elif a is None or b is None:
                 there = b if b is not None else a
                 goal = there[0].copy()
                 goal[18] = k if b is not None else 1 - k                   # a hand that is not needed goes back into the wall, one that is comes out
@@ -251,7 +259,8 @@ class Player:
         if s is None:                                                    # a gesture of the right hand alone
             goal = np.zeros(25)
             goal[:15] = 0.2
-            return Told(goal, k, None, (0.0, 0.0, 0.0))
+            return Told(goal, k, *self._last.get(n, (None, (0.0, 0.0, 0.0))))    # it goes into the wall where it stood
         goal, rel, at = s
+        self._last[n] = rel, at
         breath = math.sin(self.t * 1.25)                                  # alive, and never enough to open a touch: the whole gesture rises and sinks, no finger moves by itself
         return Told(goal, k, rel, (at[0] + 0.004 * math.sin(self.t * 0.41), at[1] + 0.007 * breath, at[2] + 0.012 * math.sin(self.t * 0.83)))

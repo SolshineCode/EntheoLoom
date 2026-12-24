@@ -56,7 +56,7 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
-_ROOM_PANEL = frozenset(("room_dash", "room_true", "room_pattern", "room_sweep_at", "room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_life", "room_lift", "room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge",
+_ROOM_PANEL = frozenset(("room_act", "room_hand_skin", "room_dash", "room_true", "room_pattern", "room_sweep_at", "room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_life", "room_lift", "room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge",
                          "room_walls", "room_blink", "room_mix", "room_count", "room_kind", "room_tint", "room_colours", "room_ripple", "room_watch", "room_x", "room_y", "room_block", "room_depth", "room_front", "room_across", "room_hand_turn"))
 NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show (layers, effects, "
           "control values, tempo, sound levels, whether a voice is heard and, while a camera plays, the room's movement "
@@ -111,7 +111,7 @@ COMMANDS = {
     "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
     "text_hide": _e("transport", "take the text off", "", "unit"),
     "mudra": _e("transport", "the neon hands hold these gestures in turn, each `every` bars (0 1 2 4 8 16); [] lets go: gyan chin prana apana surya karana abhaya varada dhyana anjali dharmachakra. "
-                "Religious and cultural gestures: show them calmly and whole, never as flashing decoration", "names", "every", allow=False, why="the mudras are not finished"),
+                "Religious and cultural gestures: show them calmly and whole, never as flashing decoration", "names", "every"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
@@ -162,8 +162,8 @@ COMMANDS = {
                 adjust=False),
     "humanfly": _e("transport", "the operator flies the playing 3D model by hand; RULE: only when asked. axes {x y z lx ly} -1..1 "
                    "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
-    "livehands": _e("transport", "a camera sees a person's hands, the drawn ones follow; RULE: only when asked. mode free follow mudra; trigger {gesture, do: column next look cast none, "
-                    "column}; ask true asks for the camera, only a person starts it", "", "ask mode mudra trigger record play on", adjust=False),
+    "livehands": _e("transport", "the drawn hands follow a person's, seen by a camera; RULE: only when asked. mode free follow mudra; trigger {gesture, do: column next cast none, column}; "
+                    "ask true: only a person starts the camera", "", "ask mode mudra trigger record play on", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
     "copilot_next": _e("transport", "another co-pilot idea now", adjust=False),
     "half": _e("clock", "halve the tempo"),
@@ -1229,8 +1229,8 @@ def build_manual():
     for c in (c for c in _room.CONTROLS[1:] if c[0] not in _ROOM_PANEL):         # the rest is set by eye, in the panel
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
     ranges.pop("0..1", None)
-    add("Room look (light on the real room): comp/room_on, room_kind 0 lines 1 eyes 2 blocks 6 neon, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
-        + ". Faces and hands look at the audience (room_seen: the viewer's place). Unless asked, leave room_across and room_hand_turn at 0, room_turn under 0.5.")
+    add("Room look (light on the real room): comp/room_on, room_kind 0 lines 1 eyes 2 blocks 6 neon, 0..1 room_hue range film music things seen sweep act (neon builds up over 8 bars, 0 all lit); " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
+        + ". Faces and hands look at the audience (room_seen: the viewer's place). Unless asked, leave room_across and room_hand_turn at 0, room_turn under 0.5. room_hands turns room_shape off; no 3D shape with hands unless asked, then after them.")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")
@@ -1307,11 +1307,12 @@ def build_manual():
             spec = dict(_dr.default_spec(k))
         common = {"kind", "mode", "amount", "depth", "lo", "hi", "curve", "invert", "enabled"}
         own = [f for f in spec if f not in common]
-        extra = {"audio": " sources: " + ", ".join(_dr.AUDIO_SOURCES) + " (voice = singing or speech heard; room.* = movement seen by a camera source, 0 without one)", "trigger": " sources: " + ", ".join(_dr.TRIGGER_SOURCES),
+        extra = {"audio": " sources: " + ", ".join(s for s in _dr.AUDIO_SOURCES if s not in _dr.HAND_SOURCES) + ", hand.seen, hand.<left|right>_<x|y|open|pinch|speed|near> (voice = singing or speech heard; room.* = movement seen by a camera source, 0 without one)", "trigger": " sources: " + ", ".join(_dr.TRIGGER_SOURCES),
                  "lfo": " shapes: " + ", ".join(_dr.LFO_SHAPES), "macro": f" (dials 0..{_dr.MACROS - 1})",
                  "transition": " source layer|comp (column launch); shape ramp|peak; 0 when idle",
                  "breath": " a weighted follower for slow music: sources as audio; never twitches; drift keeps it moving in silence"}.get(k, "")
-        add(f"- {k}: " + "; ".join(f"{f} {_DRIVER_DOC.get(f, '')}".strip() for f in own) + "." + extra)
+        same = [f for f in own if f in ("gain", "floor", "attack_ms", "release_ms")] if k in ("eq_band", "sidechain", "breath") else []      # said once, at audio
+        add(f"- {k}: " + "; ".join(f"{f} {_DRIVER_DOC.get(f, '')}".strip() for f in own if f not in same) + (f"; {', '.join(same)} as audio" if same else "") + "." + extra)
     add("example: {\"cmd\":\"driver_add\",\"path\":\"layer/1/fx/0/amount\",\"spec\":{\"kind\":\"trigger\",\"source\":\"kick\",\"mode\":\"add\",\"amount\":0.6,\"decay_beats\":0.5}}")
     add("")
     add("## THE PANEL (ids you can put in highlight, or any control path above)")

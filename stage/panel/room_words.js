@@ -43,7 +43,8 @@ export const ROOM = {
   room_vy: ['Place above', 'The projector\'s lens; below 0 under it.'],
   room_vz: ['Place in front', 'Of the projector\'s lens, towards the wall; below 0 behind it.'],
   room_dash: ['Dashes', '0 whole lines, 1 lines broken into short dashes that run along the shapes.'],
-  room_pattern: ['Pattern', '0 each shape its own, 1 nested lines, 2 rosettes, 3 rings across, 4 strands along.'],
+  room_pattern: ['Pattern', '0 each shape its own, 1 nested lines, 2 rosettes, 3 rings across, 4 strands along, 5 one large ornament.'],
+  room_act: ['Build-up', 'How much the picture is played like a piece of music: it opens from the middle over four bars, stands, and draws a breath before the next eight; 0 everything is lit all the time.'],
   room_sweep: ['Sweeps', 'How often a soft front runs out and switches shapes to their next colour; 0 never.'],
   room_sweep_at: ['Sweep from', '0 each shape\'s own middle, 0.5 the point the eyes watch, 1 where the 3D shape is.'],
   room_lift: ['Lift on dark things', 'On cloth, leaves and objects the lines are thicker, whiter and less broken, and the bright walls step back a little: dark things throw back far less light.'],
@@ -57,6 +58,7 @@ export const ROOM = {
   room_hand_y: ['Hands low or high', 'Where they come out.'],
   room_hand_turn: ['Hands turned', '0 they reach at the viewer, 1 along the wall.'],
   room_hand_life: ['Liveliness', 'How much they move by themselves, and how strongly they cast.'],
+  room_hand_skin: ['Hand skin', 'What is drawn on the hands: 0 arcs over the back and the knuckles, lit from above, black below; 1 rings round each finger, with an outline; 2 level slices through the whole hand.'],
   room_mix: ['Over the show', '0 the show shines through, 1 the look alone where it is shown.'],
 };
 export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing lines', eyes: 'Eyes', blocks: 'Blocks that push out', neon: 'Neon contours', both: 'Film with lines round it',

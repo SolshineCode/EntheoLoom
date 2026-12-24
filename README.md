@@ -207,7 +207,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   bending which part of the picture is shown, warps kept by name, A/B compare and a stretch map.
   [How it is built, and what is still to come](docs/MESH_WARPING_DESIGN.md).
 - **Room look**: light that follows the real things, off until you use it. Bands of colour flow round their outlines, or eyes open wherever one fits
-  whole and all watch one moving point, or the walls themselves become blocks of stone that push out to the music. Every leaf and object can get a look of its own (veins, scales, stripes, running light and more).
+  whole and all watch one moving point, or the walls themselves become blocks of stone that push out to the music, or only the outlines glow like neon, with large hands that come out of the wall and can hold [mudras](docs/MUDRAS.md). Every leaf and object can get a look of its own (veins, scales, stripes, running light and more).
   [How to](docs/WALKTHROUGH.md#light-that-follows-the-real-things).
 - **What a surface is**: wall, ceiling, cloth or object, so that looks respect it; a border of light or a dark margin round a thing; extra light for a
   dark cloth.

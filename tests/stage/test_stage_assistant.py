@@ -121,7 +121,9 @@ def test_manual_covers_vocabularies(manual):
         assert u in manual
     for k in dr.KINDS:
         assert k in manual
-    for s in dr.AUDIO_SOURCES + dr.TRIGGER_SOURCES + dr.LFO_SHAPES + dr.MODES + dr.CURVES:
+    said = {f"hand.{h}_{k}" for h in ("left", "right") for k in "x|y|open|pinch|speed|near".split("|")} | {"hand.seen"}
+    assert said == set(dr.HAND_SOURCES) and "hand.seen, hand.<left|right>_<x|y|open|pinch|speed|near>" in manual      # said in one word, all of them
+    for s in tuple(s for s in dr.AUDIO_SOURCES if s not in said) + dr.TRIGGER_SOURCES + dr.LFO_SHAPES + dr.MODES + dr.CURVES:
         assert s in manual, s
     for g in md.SYNCS + md.DIRECTIONS + md.SIDES + md.ACTION_ON + md.ACTION_DO:
         assert g in manual, g
@@ -849,7 +851,9 @@ def test_stop_cancels_the_running_request_and_kills_the_backend(rig):
     b = sb.FakeBackend([answer()], delay=10)
     a, _ = make(rig, b)
     i = a.ask("long one")
-    time.sleep(0.05)
+    end = time.time() + 20
+    while b.calls == 0 and time.time() < end:                         # until it really runs: a busy computer needs a moment to write the request
+        time.sleep(0.005)
     t = time.perf_counter()
     assert a.stop() is True
     e = wait_for(a, i, secs=2)

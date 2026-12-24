@@ -2683,3 +2683,13 @@ def test_the_room_look_goes_out_with_every_blackout_and_comes_back(env, level):
     assert room.level == 0.0 and env.mapping.dark is True
     send(env, dict(cmd="blackout", op="off"))
     assert room.level == level and env.mapping.dark is False and errors(env) == []
+
+
+def test_hands_that_are_switched_on_stand_alone_unless_a_shape_is_asked_for_afterwards(env):
+    base = env.comp.bank.base
+    send(env, dict(cmd="set", path="comp/room_shape", value=2.0), dict(cmd="set", path="comp/room_hands", value=2.0))
+    assert base("room_hands") == 2.0 and base("room_shape") == 0.0
+    send(env, dict(cmd="set", path="comp/room_shape", value=2.0), dict(cmd="set", path="comp/room_hands", value=1.0))
+    assert base("room_shape") == 2.0, "asked for with the hands there: both stay"
+    send(env, dict(cmd="set", path="comp/room_hands", value=0.0), dict(cmd="mudra", names=["gyan"]))
+    assert base("room_hands") == 2.0 and base("room_shape") == 0.0 and errors(env) == []

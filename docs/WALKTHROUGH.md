@@ -903,11 +903,36 @@ border of the picture. Used on one real projector so far, for short tests.
   push, and what pushes them: ripples, an eye that looks round and blinks, a **3D model** from your library that turns, or the show's own picture. The bass lifts them, a snare sends a ring outwards, and the level brings light and
   depth; everything swells and nothing jumps. **Follow the music** sets how much. It needs a [measured room](RIG.md#the-room-in-3d), given to Stage with `entheoloom rig room ... --use`; without one, everything is one flat
   wall. The things in front of the walls keep their own picture, with a dark margin.
+- **Neon** instead of **Lines** lights only the real outlines, with a pattern of its own on each shape: [see below](#neon).
 - **SEEN FROM** says for whose eyes the blocks are drawn. At **0** that is the projector's place, at **1** the place you set. **From a phone photo** finds it: press **Hold the picture**, photograph the whole projection from where
   people sit, and bring the photo here. It is compared with what is on the wall and then forgotten. It says how sure it is, and says no rather than guess: pictures that repeat (rows of blocks, many eyes) are hard to tell apart.
   *Relief near the wall holds from everywhere in the room. What is drawn deep behind the wall is right from that one place only.*
 - BLACKOUT, FREEZE and Master act on it. It is drawn on the projector only: the preview and recordings show the film without it.
 - With the flash limiter on, it moves and brightens more slowly.
+
+### Neon
+
+In the **Room look** card, choose **Neon**. Every mapped shape gets thin bright lines and a pattern of its own (nested lines, rosettes, rings, strands), and everything between them stays black. The more shapes you have
+mapped, the better it looks: it draws what is really there.
+
+![Two large hands drawn in thin lines reach out of a leaf-shaped ornament in the middle of a mirrored stage set](img/neon_hands.jpg)
+
+- **Build-up** (under **NEON**) plays the picture like a piece of music. Eight bars are a phrase: it begins nearly dark, opens beat by beat from the middle, or shape by shape, over four bars, stands, and draws a breath before the next one.
+  One group of shapes answers each beat. The hands follow over sixteen bars: they cast, let waves run through the fingers, one works alone, they come close together, reach slowly at the viewer, and hold still. At **0** everything is lit
+  all the time. It follows the bars of Stage's own tempo, so set the tempo or let it listen.
+- Large flat walls get one composed ornament in their largest free place, with lines round it.
+- **Spacing** sets the scale of all patterns. Under **NEON**: **Dashes** breaks the lines up, **Pattern** gives all shapes the same one, and **Sweeps** says how often a soft front runs over the picture and gives the shapes their next colour. With
+  **Follow the music** up, fronts leave on strong beats. **Lift on dark things** helps cloth, leaves and objects, which throw back little light.
+- **Hands** (under **HANDS**) brings one hand or a mirrored pair out of the wall. The arm comes out of an ornament that the wall's pattern is drawn into. The hands hang, move in waves, gather, and cast on strong beats:
+  the palms open towards the viewer and a ring of light leaves them. **Hand size** and **Reach** say how large they are and how far they come out, **Liveliness** how much they do.
+- They look for a place where the whole hands fit into the picture and between your walls. So they may stand a little to the side of where you put them, and very large ones are made a little smaller, never below 80 percent.
+- They reach at the viewer's place: set **SEEN FROM** as for the blocks. It needs a [measured room](RIG.md#the-room-in-3d) to be right on more than one wall.
+- **Hand skin** is what is drawn on them: arcs over the back and the knuckles, rings round each finger, or level slices.
+
+  ![The same hands with the three skins: arcs, rings, slices](img/neon_hand_skins.jpg)
+
+- **A 3D shape and hands**: switching the hands on switches a 3D shape off, because it would hide them. If you want both, switch the shape on afterwards; it is then kept small and between the hands.
+- They can hold **mudras**, one or several in turn, and poses of your own: [what they are, where they come from and how to use them](MUDRAS.md).
 
 ### Send the picture to another program (Spout)
 

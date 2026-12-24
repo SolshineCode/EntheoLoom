@@ -16,7 +16,7 @@ from test_stage_room_look import ON, SIZE, Show, box, ctx, store  # noqa: E402,F
 W, H = SIZE
 WALL = dict(corners=box(0, 0, *SIZE))
 THING = dict(corners=box(120, 60, 200, 140), role="object")
-NEON = dict(ON, room_kind=6.0, room_size=40.0)
+NEON = dict(ON, room_kind=6.0, room_size=40.0, room_act=0.0)      # everything lit: how it is played has tests of its own
 
 
 def ring(cx, cy, r, n=80):
@@ -279,7 +279,7 @@ def test_a_hand_holds_together_in_every_pose():
 
 def moving(secs, start=None, beat=30, **v):
     """The hands' numbers frame by frame."""
-    s, v, out = start or N.Sweeps(), {**R.DEFAULTS, 'room_hands': 2.0, 'room_sweep': 0.7, **v}, []
+    s, v, out = start or N.Sweeps(), {**R.DEFAULTS, "room_act": 0.0, 'room_hands': 2.0, 'room_sweep': 0.7, **v}, []
     for k in range(int(secs * 60)):
         s.frame(v, dict(level=0.6, kick=float(k % beat < 4)), 1 / 60)
         out.append(np.stack([o.x.copy() for o in s.hands.each]))
@@ -293,7 +293,7 @@ def test_hands_come_in_cast_on_strong_beats_and_withdraw_without_a_jump():
     assert np.abs(np.diff(a, axis=0)).max() < 0.25 and np.abs(np.diff(a, 2, axis=0)).max() < 0.08, "they move and never snap"
     assert a[..., 19].max() > 0.4 and a[..., 16].max() > 0.6 and a[..., 16].min() < -0.4, "a cast lifts the palms; else they hang"
     late = a[200:]
-    assert np.abs(late[:, 0] - late[:, 1]).max(1).min() > 0.02, "never quite alike"
+    assert np.abs(late[:, 0] - late[:, 1]).max() < 1e-6, "a pair is mirrored"
     assert np.abs(np.diff(late, axis=0)).max((1, 2)).min() > 1e-4, "never still"
     n = len(s.fronts)
     s._since = 9.0
@@ -312,7 +312,10 @@ def test_hands_come_out_of_the_wall_at_the_viewer(eye):
     s, _ = moving(6, room_hand_life=0.0, room_sweep=0.0)
     for b, m in s.hands.bodies(space):
         ahead = m[:3, 1] / np.linalg.norm(m[:3, 1])
-        assert F.readable(ahead, m[:3, 3], space.eye) < 45, "they reach at the viewer, spread a little outwards"
+        assert 25 < F.readable(ahead, m[:3, 3], space.eye) < 62, "they reach at the viewer, far enough outwards for the forearm to be seen"
+        assert Hd.openings([(b, m)], space), "and there is a place where they come out"
+        c = Hd.openings([(b, m)], space)[0][0][:3]
+        assert np.linalg.norm(m[:3, 3] - c) > 0.45 * Hd.LONG * np.linalg.norm(m[:3, 1]), "at least a palm's length of forearm stands out of the wall"
         near = space.nearness(0)
         wrist, tip = (near @ m @ b[k] @ np.array([*at, 1.0]) for k, at in ((0, (0, 0, 0)), (10, Hd.DIGITS[1]["root"] + Hd.DIGITS[1]["ahead"] * 11)))
         assert 0.15 < tip < wrist < 1.0, "the fingertips are nearest to the viewer, and never in their face"
@@ -366,7 +369,7 @@ def test_no_finger_leaves_the_picture_in_a_minute_of_movement_and_casts(room, wi
             if was is not None:
                 jumps = max(jumps, np.abs(np.array(at) - was).max())
             was = np.array(at)
-        assert jumps < 0.07, "and it is kept in without a jerk"
+        assert jumps < max(0.07, 0.115 * v["room_hand_big"]), "and it is kept in without a jerk, for a hand of its size"
 
 
 def test_the_one_way_in_holds_a_hand_and_lets_go():
@@ -483,3 +486,135 @@ def test_whoever_steers_the_show_reads_which_way_things_face_and_can_set_it():
     for path in ("room_front", "room_across", "room_hand_turn", "room_seen", "room_vx"):
         A.check_command(dict(cmd="set", path=f"comp/{path}", value=0.1))
     assert "Faces and hands look at the audience" in A.build_manual()
+
+
+@pytest.mark.parametrize("room", ["flat", "corner"])
+def test_the_arms_keep_their_place_in_the_wall_and_the_hands_do_not_tremble(room):
+    s, space = N.Sweeps(), F.Space(rooms()[room], (0.05, 0.1, -0.1))
+    v, was, seen, step = {**R.DEFAULTS, "room_hands": 2.0, "room_sweep": 0.8, "room_hand_big": 0.62}, None, [], []
+    for k in range(60 * 20):
+        s.frame(v, dict(level=0.6, low=0.7 * float(k % 30 < 8), kick=float(k % 30 < 4)), 1 / 60)
+        bodies = s.hands.bodies(space)
+        if k < 150:
+            continue
+        now = [o[0][:3] for o in Hd.openings(bodies, space)], [m[:3, 3].copy() for _, m in bodies]
+        assert len(now[0]) == 2, "both come out of a wall"
+        if was is not None:
+            seen.append(max(np.linalg.norm(a - b) for a, b in zip(now[0], was[0])))
+            step.append(np.concatenate([a - b for a, b in zip(now[1], was[1])]))
+        was = now
+    assert max(seen) < 0.012, "the sleeve stays where it is while the hand moves"
+    turned = [a @ b < 0 and min(np.linalg.norm(a), np.linalg.norm(b)) > 0.01 for a, b in zip(step, step[1:])]
+    assert sum(turned) == 0, "no hand jumps to and fro from frame to frame"
+    assert s.hands._fit[3] >= 0.8, "and they are not shrunk away"
+
+
+def test_the_skins_are_whole_and_exchangeable():
+    on, cuts = Hd.arcs()
+    p = Hd.skin()[0]
+    assert len(on) == len(p) and np.isfinite(on).all() and 0 <= on[:, 1].min() and on[:, 1].max() <= 1
+    region = np.floor(on[:, 0] / 32)
+    assert set(region.astype(int)) == set(range(7)) and (np.diff(cuts, axis=1) > 0).all()
+    inside = on[:, 0] - 32 * region
+    assert inside.min() > 1 and inside.max() < 31, "no value runs into the next region"
+    assert Hd.CUTS * len(cuts) == 70, "as the shader has it"
+
+
+def test_a_shape_between_two_hands_leaves_them_their_room():
+    s, v = N.Sweeps(), {**R.DEFAULTS, "room_hands": 2.0, "room_shape": 2.0, "room_big": 0.6}
+    st = R.State()
+    for _ in range(240):
+        s.frame(v, {}, 1 / 60)
+    space = st.space((1920, 1080))
+    got = N.settings(v, s, 0.0, space, model="x", hands=s.hands)
+    at, _, radius = got["place"][:3]
+    assert radius <= 0.201 * space.half(space.wall_at(v["room_px"], v["room_py"])[0])
+    for o in Hd.openings(got["bodies"], space):
+        assert np.linalg.norm(o[0][:3] - space.wall_at(v["room_px"], v["room_py"])[0]) > radius, "they come out beside it"
+
+
+def test_the_helpers_hands_follow_what_is_worked_out_in_every_frame_and_never_stand_still():
+    space, v = R.State().space((1920, 1080)), {**R.DEFAULTS, "room_hands": 2.0, "room_sweep": 0.8}
+    helped, plain, lazy = N.Sweeps(), N.Sweeps(), N.Sweeps()
+    off, seen, held = [], [], []
+    for k in range(60 * 8):
+        sig = dict(level=0.6, kick=float(k % 30 < 4))
+        for s in (helped, plain, lazy):
+            s.frame(v, sig, 1 / 60)
+        got, want, slow = helped.hands.ahead(space, (0.0, 0.0)), plain.hands.bodies(space), lazy.hands.ahead(space, (0.0, 0.0))
+        helped.hands.prepare()
+        if k > 120:
+            assert len(got[0]) == len(want) == len(got[1]) == len(got[2]) == 2
+            off.append(max(np.linalg.norm(a[1][:3, 3] - b[1][:3, 3]) for a, b in zip(got[0], want)))
+            seen.append(got[0][1][1][:3, 3].copy())
+            held.append(slow[0][1][1][:3, 3].copy())
+    assert np.median(off) < 0.01 and max(off) < 0.12, "two or three frames behind, no more"
+    for at in (seen, held):
+        step = np.linalg.norm(np.diff(at, axis=0), axis=1)
+        assert (step > 0).mean() > 0.98 and step.max() < 0.05, "they move in every frame, whoever asks"
+
+
+def played(bars, act=1.0, hands=2.0, live=None, show=None):
+    s, v, out = N.Sweeps(), {**R.DEFAULTS, "room_hands": hands, "room_sweep": 0.5, "room_act": act}, []
+    s.hands.live, s.hands.show = live, show
+    for k in range(int(bars * 120)):
+        bar = k / 120
+        s.frame(v, dict(level=0.6, kick=float(k % 30 < 4)), 1 / 60, bar=bar)
+        out.append((bar, s.act, [o.x.copy() for o in s.hands.each], s.hands.since))
+    return s, out
+
+
+def test_eight_bars_are_a_phrase_that_opens_and_draws_a_breath():
+    _, out = played(16)
+    reach = np.array([o[1][1] for o in out])
+    bar = np.array([o[0] for o in out])
+    assert reach[(bar > 0.1) & (bar < 1)].max() < 0.3 and reach[(bar > 4.3) & (bar < 7.4)].min() > 1.5 and reach[(bar > 7.8) & (bar < 8)].min() < 0.3
+    grows = reach[(bar > 0.1) & (bar < 4.2)]
+    assert (np.diff(grows) > -1e-9).all(), "it only opens, in small steps"
+    assert np.abs(np.diff(reach[(bar > 0.1) & (bar < 3.9)])).max() < 0.02, "without a jump"
+    assert {o[1][2] for o in out} == {0.0, 1.0}, "one phrase from the middle, one shape by shape"
+    assert played(1, act=0.0)[0].act[0] == 0.0
+
+
+def test_the_hands_do_different_things_over_sixteen_bars():
+    _, out = played(16)
+    bar, x = np.array([o[0] for o in out]), np.array([o[2] for o in out])
+    at = lambda a, b: (bar > a) & (bar < b)
+    assert x[at(5.0, 5.8), 0, 18].max() < 0.35 and x[at(5.0, 5.8), 1, 18].min() > 0.9, "one hand alone"
+    assert np.ptp(x[at(12.8, 13.9)], axis=0)[:, 16].max() < 0.35 * np.ptp(x[at(0.8, 1.9)], axis=0)[:, 16].max(), "stillness"
+    assert x[at(11.0, 11.9), :, 19].min() > 0.8, "a slow reach"
+    assert np.abs(np.diff(x[120:], axis=0)).max() < 0.25, "and nothing jumps in between"
+    _, out = played(6, hands=1.0)
+    assert min(o[2][1][18] for o in out if o[0] > 2) > 0.9, "the only hand stays"
+    goal = np.zeros(24)
+    goal[18] = 1.0
+    _, out = played(6, live=lambda n: (goal, 1.0, (0.0,) * 4))
+    assert min(o[2][0][18] for o in out if o[0] > 2) > 0.9, "somebody's own hands stay, too"
+
+
+def test_large_walls_get_ornaments_of_different_kinds_and_a_shell_grows_from_a_corner():
+    pytest.importorskip("cv2")
+    box = lambda x0, y0, x1, y1: [[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]]
+    f = N.build((1200, 600), [(1, "wall", box(0, 0, 640, 600)), (2, "wall", box(640, 0, 1200, 330)), (3, "wall", box(640, 330, 1200, 600)), (4, "thing", box(100, 100, 130, 130))])
+    kinds = [round(float(p[2]), 1) for p in f.parts[:3]]
+    assert sorted(kinds) == [5.0, 5.1, 5.2] and kinds[0] == 5.0, "each another one, the largest wall has the flower"
+    shell = f.parts[kinds.index(5.1)]
+    x0, y0, x1, y1 = ((640, 0, 1200, 330), (640, 330, 1200, 600))[kinds.index(5.1) - 1]
+    assert min(abs(shell[0] - x0), abs(shell[0] - x1)) < 3 and min(abs(shell[1] - y0), abs(shell[1] - y1)) < 3
+    assert f.parts[3][2] < 5, "a small thing keeps its lines"
+
+
+def test_an_ornament_is_mirrored_and_has_no_filled_places(ctx):  # noqa: F811
+    pytest.importorskip("cv2")
+    n, st = N.Neon(ctx), store(dict(corners=[[0, 0], [SIZE[0], 0], [SIZE[0], SIZE[1]], [0, SIZE[1]]]))
+    n.fields = N.Fields(threaded=False)
+    v = dict(R.DEFAULTS, room_size=30.0, room_act=0.0, room_dash=0.0)
+    a = np.frombuffer(n.draw(st.output().set, SIZE, N.settings(v, N.Sweeps(), 0.0, R.State().space(SIZE))).read(), np.uint8).reshape(SIZE[1], SIZE[0], 4)[..., :3].max(-1).astype(float)
+    n.release()
+    assert np.abs(a - a[:, ::-1]).mean() < 12, "both halves alike"
+    assert a.max() > 170 and np.median(a) < 110
+
+
+def test_while_everything_is_lit_a_group_of_shapes_rests():
+    act = [N.Sweeps().played(1.0, b / 8, False) for b in range(0, 64)]
+    assert all(a[1] > 1.3 for a in act[35:58]) and act[40][3] // 8 != act[56][3] // 8, "another group every two bars"
