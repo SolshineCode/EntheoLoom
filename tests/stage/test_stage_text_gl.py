@@ -153,7 +153,8 @@ def test_edges_are_about_one_pixel_wide_at_every_size(ctx, env, size):
 
 def test_accents_and_missing_letters_draw_something(env):
     a, b = shot(env, tdraw("E", size=0.5)), shot(env, tdraw("\u00c9", size=0.5))
-    assert ink(b)[2] < ink(a)[2] - 3 and ink(b)[3] == ink(a)[3]
+    a, b = ink(a, 0.25), ink(b, 0.25)                    # (their foot lights row 121 by exactly 0.5: "over 0.5" would be a toss-up)
+    assert b[2] < a[2] - 3 and b[3] == a[3] == 121
     assert shot(env, tdraw("\U000f1234", size=0.5)).max() > 0.5 and env["comp"].stats()["text"]["missing_letters"] == 1
     assert shot(env, tdraw("A", font="No Such Font", size=0.5)).max() > 0.9 and env["comp"].stats()["text"]["missing_fonts"] == 1
 
