@@ -26,13 +26,13 @@ TURN = math.radians(27.0)      # the corner's back wall against the picture
 
 
 def _deeper_mouth(got):
-    """The jaguar's mouth further in: seen from the side its dark blocks stood as far out as the cheek beside them, and looked like a tongue."""
+    """The jaguar's mouth a little further in: at its corner it stood as far out as the cheek beside it."""
     if got is None or got[1] is None:
         return got
     name, v = got[0], got[1].copy()
     r, g, b = v[:, 3], v[:, 4], v[:, 5]
     inside = (r > 0.08) & (r < 0.20) & (g < 0.05) & (b < 0.05)          # the dark red of the mouth; the nose is a lighter one
-    v[inside, 2] -= 0.30
+    v[inside, 2] -= 0.08
     return name, v
 
 
