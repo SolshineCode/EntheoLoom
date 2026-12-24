@@ -207,7 +207,7 @@ _TB = np.array([4] + [7 + 3 * k for k in range(4)] + [3] + [6 + 3 * k for k in r
 _TP = np.array([[*THUMB["tip"], 1.0]] + [[*(d["root"] + d["ahead"] * sum(d["bones"])), 1.0] for d in DIGITS] + [[*THUMB["joint"], 1.0]]
                + [[*(d["root"] + d["ahead"] * sum(d["bones"][:2])), 1.0] for d in DIGITS])
 CALM = 0.10                                          # half widths of the picture: how far hands may have to give way in what they do before they are shrunk
-EDGE = 0.028                                         # share of the picture that stays free at its rim
+EDGE = 0.036                                         # share of the picture that stays free at its rim
 
 
 def _straight(m):
@@ -295,9 +295,10 @@ class _One:
             c = base[i] * (1.0 - 0.75 * open_wide) + wave + pulse * quiet
             c = c + (OPEN[i] - c) * open_
             g[3 * i:3 * i + 3] = 0.62 * c, c + 0.10 * (1 - open_), 0.95 * c + 0.06
-        g[15] = 0.80 + 0.22 * math.sin(0.53 * t) * life * quiet + 0.35 * fan - 0.45 * gather
+        g[15] = 0.98 + 0.22 * math.sin(0.53 * t) * life * quiet + 0.35 * fan - 0.45 * gather
         g[16] = -0.52 - 0.26 * gather + (0.08 + 0.26 * life) * quiet * math.sin(0.78 * t + 0.5) - 0.16 * bass * quiet + 0.62 * open_wide * reach
         g[16] += (1.35 - g[16]) * fan
+        g[16] = BEND * math.tanh(g[16] / BEND)
         g[17] = 0.10 * math.sin(0.61 * t + 1.0) * (0.4 + life) * quiet
         push = math.exp(-max(s, 0.0) / 0.40) * (0.4 + 0.6 * life)
         life = life * quiet
@@ -428,8 +429,11 @@ class Hands:
         long_ /= 1.0 + 1.1 * long_ / far                                  # it comes nearer to the viewer, which makes it look larger: the size that was asked for is the one that is seen
         out = min(long_ * (0.80 + 0.9 * v["room_hand_reach"]), max((0.74 * far - 0.85 * long_) / 0.70, 0.35 * long_))      # so much of the forearm is seen; never into the viewer's face
         right, high, front = space.looks(root, "viewer", wall)
-        yaw = math.radians(47 + 34 * v["room_hand_turn"] + TURN * turn - 40 * min(max(push, 0.0), 1.0)) + turn_
-        pitch = math.radians(8 + 6 * up) + lift_                                 # the arm rises out of the wall, the hand falls from the wrist
+        push_, two = min(max(push, 0.0), 1.0), self.pair if self.shown == 2 else 0.0
+        yaw = math.radians(47 + 34 * v["room_hand_turn"] + TURN * turn - 40 * push_) + turn_
+        # Two hands: each arm comes from its own side of the picture and reaches inwards and at the viewer. Out of the middle, spread outwards, both would come from one place and read as one long arm.
+        yaw += two * (math.radians(INWARDS + 22 * v["room_hand_turn"] + 0.5 * TURN * turn + 30 * push_) + turn_ - yaw)
+        pitch = math.radians(8 + 6 * up + 18 * two * push_) + lift_                                 # the arm rises out of the wall, the hand falls from the wrist
         along = lambda yaw: math.cos(pitch) * (math.cos(yaw) * front + side * math.sin(yaw) * right) + math.sin(pitch) * high
         N, off = space.normals, space.off
         free, more, own = N @ root - off, np.array([out, out + long_]), np.arange(len(off)) == wall
@@ -440,11 +444,13 @@ class Hands:
             return float(at.min()) - 0.15 * long_
         a = room(along(yaw))
         b = room(along(-0.35)) if a < 0 else a
-        moved = 0.0
+        gave = 0.0
         if a < 0 < b - a:                                                 # near a corner it would reach into the next wall: it turns inwards, as far as it must and as far as that helps
             yaw += (-0.35 - yaw) * min(-a / (b - a), 1.0) * _soft((b - a) / (0.25 * long_))
-            moved = min(-a / (b - a), 1.0)
+            gave = min(-a / (b - a), 1.0)
         ahead = along(yaw)
+        moved = two * out * (along(math.radians(47)) - ahead)            # the hands stay where they are looked for; it is the arms that come from elsewhere, along the wall
+        root = root + moved - (N[wall] @ moved) * N[wall]
         back = high - (high @ ahead) * ahead
         back /= _long(back)
         out_ = cross(ahead, back)                                      # to the right of somebody who looks along the arm
@@ -456,8 +462,9 @@ class Hands:
         k = long_ / LONG
         m = np.eye(4)
         m[:3, :3] = np.stack([x, ahead, back], 1) * k
-        m[:3, 3] = root + ahead * (out - (1 - come) * (out + 1.2 * long_)) + (front * 0.10 * long_ * push)
-        self._moved = moved                                              # how far it had to leave the way it would go: `_searching` counts that as room that is missing
+        away = _unit(ahead + two * front)                                 # it withdraws more straight than it points, or a hand from the side would leave the picture on its way
+        m[:3, 3] = root + ahead * out - away * ((1 - come) * (out + 1.2 * long_)) + (front * 0.10 * long_ * push)
+        self._moved = gave                                              # how far it had to leave the way it would go: `_searching` counts that as room that is missing
         if x_whole := (o.whole if x_free else None):                      # the hand itself is told where it is and which way it looks: the arm follows
             y_, p_, r_, wx, wy, off = x_whole
             root, _ = space.wall_at(gesture[0] + wx, gesture[1] + wy)
@@ -474,9 +481,9 @@ class Hands:
             root, wall = space.wall_at(gesture[0] + at[0], gesture[1] + v["room_hand_y"] + at[1])
             long_ = scale * v["room_hand_big"] * space.half(root)
             F, k1 = space.looks(root, "viewer", wall).T, long_ / LONG
+            k1 /= 1.0 + 0.9 * long_ * at[2] / _long(space.eye - root)       # as large as asked for where it stands: the hands and the way between them alike, or what touches would not
             to = F @ rel[:3, :3] @ bones(np.append(np.zeros(16), o.x[16:18]))[0, 0, :3, :3].T
             m[:3, :3] = _straight(m[:3, :3] / k * (1 - firm) + to * firm) * (k + (k1 - k) * firm)
-            k1 /= 1.0 + 0.9 * long_ * at[2] / _long(space.eye - root)       # as large as asked for where it stands
             there = root + F[:, 2] * long_ * at[2] + F @ rel[:3, 3] * k1
             m[:3, 3] += (there + (1 - come) * (root - F[:, 2] * 1.3 * long_ - there) - m[:3, 3]) * firm
         return m
@@ -629,37 +636,36 @@ class Hands:
         """The arm keeps its place in the wall while the hand moves: it turns about the wrist until it comes from there. The hand itself stays as it is."""
         k = _long(m[:3, 1])
         old, wrist = m[:3, 1] / k, m[:3, 3]
-        apart = self.pair * (1.0 - (o.told[2] if o.told is not None else 0.0)) * (0.0 if o.played else 1.0) if self.shown == 2 else 0.0
-        aim = _unit(old + apart * (BELOW * space.over - (OUTSIDE if o.n else -OUTSIDE) * space.right)) if apart > 0.0 else old      # two hands: each arm comes from further outside and below, or both came
-        far, wall, _ = _back(space, wrist, aim)                          # out of one place and read as one long arm with a hand at each end
-        if wall < 0:
+        far, wall, _ = _back(space, wrist, old)
+        if wall < 0 or far <= 1e-6:                                      # no wall behind it, or the wrist itself is still inside: there is no arm to turn
             self._pin.pop(o.n, None)
             return b, m
-        at = wrist - aim * far
+        at = wrist - old * far
         was = self._pin.get(o.n)
-        if o.x[18] < 0.6 or was is None or was[0] is not space.g or was[2] != wall:
-            pin = at                                                     # still coming out: it goes where it will
+        if was is None or was[0] is not space.g or was[2] != wall:
+            pin = at
         else:
-            pin = was[1] + self._rate(0.012) * (at - was[1])
+            pin = was[1] + self._rate(0.012 + 0.988 * _soft((0.6 - o.x[18]) / 0.4)) * (at - was[1])      # while it comes out or goes in it goes where it will, and there is no jump between the two
         new = _unit(wrist - pin)
         c = float(old @ new)
         if c < 0.82:                                                     # not further than a wrist can follow
-            side = _unit(new - c * old)
-            new = 0.82 * old + math.sqrt(1 - 0.82 ** 2) * side
+            new = 0.82 * old + math.sqrt(1 - 0.82 ** 2) * _unit(new - c * old)
+            c = 0.82
             down = float(space.normals[wall] @ new)
             if down > 0.05:
                 pin = wrist - new * float(space.normals[wall] @ wrist - space.off[wall]) / down
-            c = 0.82
         self._pin[o.n] = space.g, pin, wall
-        if c > 0.999999:
+        hand = (m[:3, :3] @ b[0][:3, 1]) / k                             # which way the hand itself points
+        free = 0.0 if o.played else 1.0 - (o.told[2] if o.told is not None else 0.0)      # a held gesture, and a finger that lies on a thing, stay exactly as they are
+        yields = _turn(hand, new, free * max(math.acos(min(max(float(hand @ new), -1.0), 1.0)) - BEND, 0.0))      # a wrist bends so far and no further: then the hand goes with the arm, which keeps its place
+        if c > 0.999999 and yields is None:
             return b, m
-        x = cross(old, new)
-        K = np.array([[0, -x[2], x[1]], [x[2], 0, -x[0]], [-x[1], x[0], 0]])
-        turn, m = np.eye(3) + K + K @ K / (1 + c), m.copy()
+        turn, m = _turn(old, new, math.acos(min(c, 1.0))), m.copy()
+        turn = np.eye(3) if turn is None else turn
         own = m[:3, :3] / k
         m[:3, :3] = turn @ m[:3, :3]
         back = np.eye(4)
-        back[:3, :3] = own.T @ turn.T @ own                              # what the arm turns, the hand turns back
+        back[:3, :3] = own.T @ turn.T @ (own if yields is None else yields @ own)      # what the arm turns, the hand turns back
         arm, b = b[1], back @ b
         b[1] = arm
         return b, m
@@ -691,7 +697,7 @@ class Hands:
     @staticmethod
     def _out(o):
         """0..1: how far a hand has come out of the wall, for the rule that keeps it in the picture. It has to come in gently, or the hand jumps."""
-        k = min(max((o.x[18] - 0.35) / 0.6, 0.0), 1.0)
+        k = min(max((o.x[18] - 0.05) / 0.3, 0.0), 1.0)                     # whole as long as fingers are still seen
         return k * k * (3 - 2 * k)
 
     @staticmethod
@@ -768,8 +774,20 @@ class Hands:
         yield best[1]
 
 
-OUTSIDE, BELOW = 0.48, 0.38    # how far a forearm of a pair turns about its wrist, so that its root lies further outside and lower than the hand's own direction would put it
+INWARDS = -32                  # degrees: how far each arm of a pair points at the middle
+BEND = 0.86                    # radians: as far as a wrist bends, up or down
 ARM = 3.9                      # cm: how thick the forearm is, half of it
+
+
+def _turn(a, b, angle):
+    """3 x 3: turns by `angle` from the direction a towards b; None when there is nothing to turn."""
+    x = cross(a, b)
+    s = _long(x)
+    if angle < 1e-6 or s < 1e-9:
+        return None
+    x = x / s
+    K = np.array([[0, -x[2], x[1]], [x[2], 0, -x[0]], [-x[1], x[0], 0]])
+    return np.eye(3) + math.sin(angle) * K + (1 - math.cos(angle)) * (K @ K)
 
 
 def _middle(a, b):

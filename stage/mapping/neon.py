@@ -534,7 +534,7 @@ uniform sampler2D shade; uniform vec4 palms; uniform vec2 cast; uniform vec2 lif
 uniform float murk, clears;                                           // how much of the room is dark; how far what lies below steps back round hands that are drawn alone
      // the hands' shadow; where the palms are (px, twice the same for one hand); light in them, 1 when fronts leave from them
 uniform vec4 from_;                                                  // the chosen point (px), 0 each shape's own middle .. 1 that point, softness of a front
-uniform vec4 holeC[2]; uniform vec3 holeU[2], holeV[2]; uniform int holeW[2]; uniform vec2 holeX[2];      // where the arms come out: the middle, how open; the way the arm goes and across it; the wall (-1 none); how long its sleeve is, how much of its strands runs on over the arm
+uniform vec4 holeC[2]; uniform vec3 holeU[2], holeV[2]; uniform int holeW[2]; uniform vec3 holeX[2];      // where the arms come out: the middle, how open; the way the arm goes and across it; the wall (-1 none); how long its sleeve is, how much of its strands runs on over the arm; how far it is from there to the wrist
 uniform vec4 wn[4]; uniform int walls; uniform vec3 lens, eye_; uniform float unit;            // the walls as planes; the projector's lens, in the output's px; the viewer, and 1 / the distance to the middle of the walls
 vec3 on_wall = vec3(0.0);                                            // the spot of the wall that is lit here
 uniform vec4 act; uniform vec2 heart;                                // how it is played (Sweeps.played); where it opens from, px
@@ -637,13 +637,13 @@ vec2 sleeve(int k, float w, bool on_arm, float high){                // its ligh
   vec2 was = sum, got; sum = vec2(0.0);
   float s = -q_.x / len, l = length(q_), wide = leaf(q_, len), b = q_.y / max(wide, 0.05), num = 5.0, t = b * num, n = floor(t + 0.5);
   float gt = max(length(vec2(dFdx(t), dFdy(t))) / view_.x, 1e-5), gb = max(length(vec2(dFdx(b), dFdy(b))) / view_.x, 1e-5), gx = max(length(vec2(dFdx(q_.x), dFdy(q_.x))) / view_.x, 1e-5);
-  float in_ = q_.x < 0.0 ? 0.80 * smoothstep(1.0, 0.35, abs(b)) * smoothstep(1.0, 0.30, s) : 0.0, a = 0.55 * smoothstep(0.95, 0.25, s);      // no rim: it is a shade that comes out of the wall, or one would look at it and not at the hand
+  float in_ = q_.x < 0.0 ? 0.62 * smoothstep(1.0, 0.35, abs(b)) * smoothstep(1.0, 0.30, s) : 0.0, a = 0.55 * smoothstep(0.95, 0.25, s);      // no rim: it is a shade that comes out of the wall, or one would look at it and not at the hand
   if (on_arm) { float far = 0.45 + 1.3 * hash(vec2(n + 9.0, 4.0)); a *= holeX[k].y * (1.0 - smoothstep(0.35 * far, far, high)); }
   if (s < 1.0 && abs(b) < 1.4 && (on_arm || q_.x < 0.0)) {
     if (!on_arm) a *= smoothstep(1.0, 0.45, abs(b));
     if (abs(n) < num - 0.5) { float e = abs(t - n) / gt; put(mod(abs(n), 2.0) < 0.5 || on_arm ? e : dash(-q_.x / gx, e, abs(n), 0.37), w * 0.9, a * 0.85 * smoothstep(1.6 * w, 3.2 * w, 1.0 / gt)); }
   }
-  float deep = q_.x < 0.0 ? 0.0 : smoothstep(1.15, 0.75, l);          // black where the wall is open
+  float deep = 0.62 * smoothstep(1.5, 0.2, l);                          // darkest where the arm comes from, and nowhere an edge
   got = sum * open_; hid_ = 1.0 - max(in_, deep) * open_; sum = was * hid_ * (1.0 - 0.30 * open_ * exp(-2.2 * max(l - 1.0, 0.0)));
   return got;
 }
@@ -662,11 +662,13 @@ void main(){
     if (clears > 0.0 && solids > 0) {                                  // what lies below steps back round the hands, as the pattern does on the neon wall, and a dark margin sets them apart
       vec2 u = gl_FragCoord.xy / vec2(textureSize(solid, 0)), e = 2.0 / vec2(textureSize(shade, 0)); float rim2 = 0.0, by = smoothstep(0.02, 0.55, 0.5 * (textureLod(shade, u, 3.0).g + textureLod(shade, u, 4.5).g));
       if (by > 0.0) for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398 + 0.3; rim2 = max(rim2, textureLod(shade, u + vec2(cos(a), sin(a)) * e, 0.0).g); }
+      float far_ = 1.0; for (int k = 0; k < 2; k++) if (holeC[k].w > 0.0) far_ = min(far_, mix(1.0, smoothstep(0.4, 3.6, length(seen_[k])), holeC[k].w));      // where an arm has dissolved it casts neither shade nor margin
+      by *= far_; rim2 *= far_; hides *= far_;
       hides = 1.0 - (1.0 - hides) * (1.0 - clears * by) * (1.0 - 0.9 * clears * smoothstep(0.15, 0.75, rim2)); }
     for (int k = 0; k < 2; k++) if (holeC[k].w > 0.0) { vec2 more = sleeve(k, line.y, false, 0.0); hides = max(hides, 1.0 - hid_); light = light * hid_ + (mix(its, vec3(1.0), 0.45) * more.x * 1.1 + its * more.y * 0.30); }      // the sleeve the arm comes out of
     vec3 c = 1.0 - exp(-1.7 * tone.z * light);
     o = vec4(c, max(hides, min(max(c.r, max(c.g, c.b)), 1.0))); return; }
-  float own, w = line.y, on_form = 0.0, relief = 0.0; vec2 mid, out_ = vec2(0.0); float kind = 0.0, big = 1.0, rim_ = 0.0; bool sliced = false; float risen = 1.0; int whose = -1;
+  float own, w = line.y, on_form = 0.0, relief = 0.0; vec2 mid, out_ = vec2(0.0); float kind = 0.0, big = 1.0, rim_ = 0.0; bool sliced = false; float risen = 1.0, there_ = 1.0, below_ = 1.0; vec2 under_ = vec2(0.0); int whose = -1;      // there_: how much of the arm is there: it dissolves over a hand's length before the wall; below_, under_: the sleeve behind it
   vec4 fm = vec4(0.0);
   if (!body && formK.z > 0.5) { fm = texture(form, px * formK.xy); on_form = smoothstep(0.45, 0.55, fm.b); if (formK.w < 1.5) { relief = formK.w > 0.5 ? on_form * texture(round_, px * formK.xy).r : 0.0; on_form = 0.0; } }
   if (body) {
@@ -676,7 +678,7 @@ void main(){
     sn = texelFetch(facing_, ivec2(gl_FragCoord.xy), 0);
     // rings across the form, of even width whichever way it is turned; where they would run together they fade
     if (sliced) {                                                      // one family of planes cuts the whole hand; a lamp stands above it; what it does not reach is black
-      float t = g.x, n = floor(t), after = t - n, room = 1.0 / max(g.y, 1e-5), top = smoothstep(0.02, 0.80, dot(sn.xyz, vec3(0.0, 0.62, 0.78))) * (g.z - 1000.0);
+      float t = g.x, n = floor(t), after = t - n, room = 1.0 / max(g.y, 1e-5), top = max(smoothstep(0.02, 0.80, dot(sn.xyz, vec3(0.0, 0.62, 0.78))), 0.62 * smoothstep(0.30, 0.85, dot(sn.xyz, vec3(0.0, -0.42, 0.91)))) * (g.z - 1000.0);      // and a softer one from in front and below: a raised palm looks there, and it is what one wants to see
       top = max(top, 0.62 * held * (g.z - 1000.0));
       float a = smoothstep(1.7 * w, 4.0 * w, room) * smoothstep(0.0, 0.25, g.z - 1000.0), many = smoothstep(6.0 * w, 11.0 * w, room), wd = w * (0.40 + 0.45 * top);
       put(min(after, 1.0 - after) * room, wd * 1.15, a * (0.10 + 1.05 * top));
@@ -684,6 +686,8 @@ void main(){
       sum.y = max(sum.y * (0.35 + 0.65 * top), 0.34 * exp(-after * room / (5.0 * w)) * top * top + 0.05 * top * top * top);
       { vec3 X = eye_ + normalize(on_wall - eye_) * g.w / unit; float near0 = holeC[0].w > 0.0 ? length(X - holeC[0].xyz) : 1e9, near1 = holeC[1].w > 0.0 ? length(X - holeC[1].xyz) : 1e9; int k = whose >= 0 ? whose : near0 < near1 ? 0 : 1;
         if (holeC[k].w > 0.0) {                // near the wall the arm is black, and the sleeve's strands run on over it
+        if (whose >= 0) {                      // no end of an arm is ever seen
+          there_ = mix(1.0, smoothstep(0.08, 1.0, length(X - holeC[k].xyz) / min(4.1 * length(holeV[k]), 0.92 * holeX[k].z)), holeC[k].w * (1.0 - lying)); vec2 was = sum; under_ = sleeve(k, w, false, 0.0); below_ = hid_; sum = was; }
         float high = (dot(wn[holeW[k]].xyz, X) - wn[holeW[k]].w) / length(holeV[k]);
         if (length(X - holeC[k].xyz) < 5.0 * length(holeU[k])) { vec2 was = sum; vec2 more = sleeve(k, w, true, high); out_ = max(out_, more); risen = mix(smoothstep(0.30, 1.5, high), 1.0, max(lying, 0.75 * (1.0 - holeX[k].y))); sum = was * risen; } } }
     } else {
@@ -700,7 +704,7 @@ void main(){
     float edge = 0.0, fold = 0.0;
     for (int i = 0; i < 12; i++) {
       float a = float(i) * 0.5235988 + (i % 2 == 0 ? 0.0 : 0.26), r = i % 2 == 0 ? w * 1.35 + 0.5 : w * 0.7 + 0.4;
-      ivec2 k = ivec2(floor(gl_FragCoord.xy + vec2(cos(a), sin(a)) * r));
+      ivec2 k = clamp(ivec2(floor(gl_FragCoord.xy + vec2(cos(a), sin(a)) * r)), ivec2(0), textureSize(solid, 0) - 1);      // the picture's edge is no outline: an arm goes on beyond it
       vec4 q = texelFetch(solid, k, 0);
       vec4 p = texelFetch(solid, 2 * ivec2(floor(gl_FragCoord.xy)) - k, 0);                  // a step in depth, not a slope: what lies opposite tells the slope, and no steep side turns white
       float steep = 0.0011 * sqrt(max(1.0 - sn.z * sn.z, 0.0)) / max(sn.z, 0.02), far = 0.0045 + max(min(steep, 0.004), p.z > 0.5 ? clamp(g.w - p.w, 0.0, 3.0 * steep) * 1.3 : 0.0);
@@ -811,7 +815,8 @@ void main(){
   if (touches > 0 || ball.w > 0.0) { vec3 l = answer(px, id, body ? 1e4 : texelFetch(field, at, 0).x, line.x, body);
     c = c * max(1.0 + l.x, 0.0) + (body ? 0.0 : max(l.x, 0.0)) * (0.35 * col + 0.65) * (0.55 * sum.x + 0.10 * sum.y) + (0.45 * col + 0.55) * l.y * (1.0 + 0.8 * dark) + col * l.z * (1.0 + 1.2 * dark); }      // lines that are bright already can only turn whiter
   c = 1.0 - exp(-c * 1.7 * tone.z);
-  o = vec4(c, body ? 1.0 : clamp(max(c.r, max(c.g, c.b)) * 1.4, 0.0, 1.0));
+  if (body) { vec3 s_ = 1.0 - exp(-1.7 * tone.z * (mix(col_, vec3(1.0), 0.45) * under_.x * 1.1 + col_ * under_.y * 0.30)); c = c * there_ + s_ * (1.0 - there_); }
+  o = vec4(c, body ? (alone > 0.5 ? 1.0 - (1.0 - there_) * below_ : 1.0) : clamp(max(c.r, max(c.g, c.b)) * 1.4, 0.0, 1.0));
 }
 """
 from .touches import SWAY_GLSL as _SWAY                                 # noqa: E402
@@ -1139,9 +1144,9 @@ class Neon:
 
 
 def sleeves_of(holes, bodies, space):
-    """float32 (2, 2), for each opening: how long its sleeve is, 4 where there is room for it and less where another arm comes out of the wall in its way; and how much of its strands runs on
-    over the arm: all where one sees the arm go the way its sleeve does, none where it stands out of the wall and they would cross its own lines."""
-    out = np.array([[4.0, 1.0]] * 2, "f4")
+    """float32 (2, 3), for each opening: how long its sleeve is, 4 where there is room for it and less where another arm comes out of the wall in its way; and how much of its strands runs on
+    over the arm: all where one sees the arm go the way its sleeve does, none where it stands out of the wall and they would cross its own lines; and how far the wrist is from the opening: the hand itself never dissolves."""
+    out = np.array([[4.0, 1.0, 1e3]] * 2, "f4")
     ease = lambda x: x * x * (3 - 2 * x)
     for k, (c, u, v, _) in enumerate(holes[:2]):
         for other in (o for j, o in enumerate(holes[:2]) if j != k):
@@ -1154,6 +1159,7 @@ def sleeves_of(holes, bodies, space):
                 out[k, 0] = min(4.0, room) * near + 4.0 * (1 - near)
         for (_, m), own in zip(bodies, Neon._whose(bodies, holes)):
             if own == k + 1:
+                out[k, 2] = max(float((m[:3, 3] - c[:3]) @ m[:3, 1]) / math.sqrt(float(m[:3, 1] @ m[:3, 1])), 1e-4)      # none while the wrist is still in the wall: a hand that comes out is whole
                 a, b, c_ = pixels(space, np.array([c[:3], c[:3] + u, c[:3] + 0.35 * (m[:3, 3] - c[:3])]))
                 a, b = (b - a) * space.g.size, (c_ - a) * space.g.size
                 cos = float(a @ b) / max(float(np.linalg.norm(a) * np.linalg.norm(b)), 1e-9)

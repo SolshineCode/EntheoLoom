@@ -363,8 +363,9 @@ def test_no_finger_leaves_the_picture_in_a_minute_of_movement_and_casts(room, wi
             both = s.hands.bodies(space)
             at = []
             for b, m in both:
-                p = F.pixels(space, (np.einsum("kij,kj->ki", b[Hd._KB], Hd._KP) @ m.T)[:, :3])
-                assert p.min() > 0 and p.max() < 1, (k, p.min(0), p.max(0))
+                X = (np.einsum("kij,kj->ki", b[Hd._KB], Hd._KP) @ m.T)[:, :3]
+                p, seen = F.pixels(space, X), (X @ space.normals.T - space.off > 0).all(1)      # what is inside a wall already is not seen: a hand may withdraw sideways
+                assert not seen.any() or p[seen].min() > 0 and p[seen].max() < 1, (k, p[seen].min(0), p[seen].max(0))
                 at.append(p[3])                                              # at the wrist: fingers may be quick
             if was is not None:
                 jumps = max(jumps, np.abs(np.array(at) - was).max())
@@ -478,19 +479,57 @@ def test_a_sleeve_goes_on_beyond_the_corner_of_the_room(ctx):  # noqa: F811
     n.release()
 
 
-def test_two_arms_never_come_out_of_one_place():
-    """Or they read as one long arm with a hand at each end."""
-    st = R.State()
-    st.frame(dict(room_seen=1.0), 0.0)
-    space, s, least = st.space((1920, 1080)), N.Sweeps(), []
-    v = dict(R.DEFAULTS, room_hands=2.0, room_hand_big=0.62, room_hand_apart=0.22)
-    for k in range(60 * 16):
-        s.frame(v, dict(level=0.6, kick=float(k % 30 < 3)), 1 / 60, bar=k / 120)
-        _, _, holes = s.hands.ahead(space, (0.0, 0.0))
-        if k > 240 and len(holes) == 2:
-            a, b = holes
-            least.append(np.linalg.norm(a[0][:3] - b[0][:3]) / (np.linalg.norm(a[2]) + np.linalg.norm(b[2])))
-    assert len(least) > 400 and min(least) > 1.0, min(least)
+def sixteen_bars(room="flat", every=6, **v):
+    """(the hands' numbers, the room) through all they do with music in sixteen bars, casts and all."""
+    space, s = F.Space(rooms()[room], (0.0, 0.0, 0.0)), N.Sweeps()
+    v = dict(R.DEFAULTS, **{**dict(room_hands=2.0, room_hand_big=0.62, room_hand_apart=0.22), **v})
+    for k in range(60 * 34):
+        s.frame(v, dict(level=0.6, low=math.exp(-5 * (k % 30) / 30), kick=float(k % 30 < 3)), 1 / 60, bar=k / 120)
+        got = s.hands.ahead(space, (0.0, 0.0))
+        if k > 150 and k % every == 0:
+            yield v, s, space, got
+
+
+@pytest.mark.parametrize("room", ["flat", "corner"])
+def test_an_arm_does_only_what_an_arm_can_do_and_two_never_come_out_of_one_place(room):
+    """Through sixteen bars: no wrist is folded, and two arms never read as one long arm with a hand at each end."""
+    bent, apart = [], []
+    for _, _, _, (bodies, _, holes) in sixteen_bars(room):
+        for b, m in bodies:
+            arm, hand = m[:3, 1], m[:3, :3] @ b[0][:3, 1]
+            bent.append(math.degrees(math.acos(min(float(arm @ hand) / float(np.linalg.norm(arm) * np.linalg.norm(hand)), 1.0))))
+        if len(holes) == 2 and min(h[0][3] for h in holes) > 0.5:
+            (a, _, u, _), (b, _, w, _) = holes
+            apart.append(np.linalg.norm(a[:3] - b[:3]) / (np.linalg.norm(u) + np.linalg.norm(w)))
+    assert len(bent) > 500 and max(bent) < 51, max(bent)
+    assert len(apart) > 200 and min(apart) > 1.3, min(apart)
+
+
+def test_no_end_of_an_arm_is_seen(ctx):  # noqa: F811
+    """Where the arm meets the wall it has dissolved: along its outline there the picture hardly changes from inside to outside."""
+    cv2 = pytest.importorskip("cv2")
+    n, st = N.Neon(ctx), store(WALL)
+    n.fields, checked = N.Fields(threaded=False), 0
+    from stage.mapping.facing import pixels
+    for v, s, space, got in sixteen_bars(every=120):
+        n.draw(st.output().set, SIZE, dict(N.settings(v, s, 0.0, space, hands=s.hands), alone=True))
+        a = np.frombuffer(n.target[0].read(), np.uint8).reshape(H, W, 4)[::-1, :, 3].astype(float) / 255
+        solid = np.frombuffer(n.space[0].read(), np.float32).reshape(H, W, 4)[::-1]
+        body, far = (solid[..., 2] > 0.5).astype("u1"), solid[..., 3] * np.linalg.norm(space.g.middle - space.eye)
+        rim_in, rim_out = body - cv2.erode(body, np.ones((3, 3), "u1")), cv2.dilate(body, np.ones((3, 3), "u1")) - body
+        for (b, m), hole in zip(got[0], got[2]):
+            size = np.linalg.norm(m[:3, 1])
+            if (m[:3, 3] - hole[0][:3]) @ m[:3, 1] / size < 12 * size:      # hardly any arm: the hand itself is just coming out
+                continue
+            at, side = pixels(space, np.array([hole[0][:3], hole[0][:3] + space.over * size * 4.0])) * SIZE
+            y, x = np.mgrid[0:H, 0:W]
+            near = np.hypot(x - at[0], y - at[1]) < np.linalg.norm(side - at)
+            there = near & (rim_in > 0) & (np.abs(far - np.linalg.norm(hole[0][:3] - space.eye)) < 8 * size)      # the arm at its root, not a hand that is seen before it
+            if there.sum() > 5 and (near & (rim_out > 0)).sum() > 5:
+                checked += 1
+                assert abs(a[there].mean() - a[near & (rim_out > 0)].mean()) < 0.30
+    assert checked > 4
+    n.release()
 
 
 def test_the_lines_of_a_hand_run_on_over_the_corner_of_the_room(ctx):  # noqa: F811
