@@ -520,7 +520,7 @@ class OutputView:
         from . import neon as N
         if self._neon is None:
             self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))
-        s = N.settings(r.values, r.sweeps, r.t, r.space(tuple(sset.output)), r.watch, r.model, r.sweeps.hands)
+        s = N.settings(r.values, r.sweeps, r.t, r.space(tuple(sset.output)), r.watch, r.model, r.sweeps.hands if self.owner is self else None)
         if self.owner is self and (r.touches.count or r.touches.ball or r.play.much > 0):          # a hand, or something else, is at the real things
             s.update(touches=r.touches.uniforms(tuple(sset.output), s["line"][0]))
             r.play.dress(s)

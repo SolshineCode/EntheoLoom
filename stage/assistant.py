@@ -56,7 +56,11 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
-_ROOM_PANEL = frozenset(("room_rise_s", "room_rise_hold", "room_rise_again", "room_dash", "room_pattern", "room_sweep_at", "room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_life", "room_lift", "room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge", "room_walls", "room_blink", "room_mix", "room_count", "room_kind", "room_tint", "room_colours", "room_ripple", "room_watch", "room_x", "room_y", "room_block", "room_depth", "room_front", "room_across", "room_hand_turn", "room_px", "room_py", "room_big", "room_turn", "room_size", "room_true",
+_ROOM_PANEL = frozenset(("room_across", "room_act", "room_big", "room_blink", "room_block", "room_colours", "room_count", "room_dash", "room_depth", "room_edge", "room_fine", "room_from",
+                         "room_front", "room_gap", "room_hand_apart", "room_hand_big", "room_hand_life", "room_hand_reach", "room_hand_skin", "room_hand_turn", "room_hand_y", "room_kind",
+                         "room_lift", "room_light2", "room_light_x", "room_light_y", "room_metal", "room_mix", "room_pattern", "room_px", "room_py", "room_ripple", "room_rise_again",
+                         "room_rise_hold", "room_rise_s", "room_size", "room_stand", "room_sweep_at", "room_tint", "room_true", "room_turn", "room_vx", "room_vy", "room_vz", "room_walls",
+                         "room_watch", "room_wave", "room_width", "room_x", "room_y",
                          *(c[0] for c in _room._play.CONTROLS)))      # hand play: the command hands_play says it all
 NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show (layers, effects, "
           "control values, tempo, sound levels, whether a voice is heard and, while a camera plays, the room's movement "

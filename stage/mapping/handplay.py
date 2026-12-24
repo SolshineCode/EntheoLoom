@@ -705,9 +705,9 @@ class Player:
             r = ACTS[p.name](s + 1.5 * self._dt, p.beat, p.target)
         sure = _sure(s, p.end) * self.much
         X, wall = spot(space, r.x, r.y)
-        if p.plane is None or p.plane[0] != (id(space), wall):
+        if p.plane is None or p.plane[0] != (space.number, wall):
             front, u, v = self._plane(space, X, wall, r.x, r.y)
-            p.plane = (id(space), wall), front, _unit(p.ahead[0] * u + p.ahead[1] * v)
+            p.plane = (space.number, wall), front, _unit(p.ahead[0] * u + p.ahead[1] * v)
         _, front, ahead = p.plane
         k = self._scale(space, X, hands) * p.size
         at = X + (_unit(space.eye - X) - (0.0 if p.name == "throw" else 0.22) * ahead) * r.out * k * LONG      # it comes from a little behind, not straight down

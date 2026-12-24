@@ -19,7 +19,7 @@ const WALL_LOOK = { room_kind: 2, room_shape: 2, room_stand: 0.85, room_block: 0
   room_turn: 0.2, room_ripple: 0.1, room_light_x: 0.3, room_light_y: 0.45, room_light2: 0.35, room_music: 0.3 };
 const READY = [['One stone', 0, 'The model in the same stone as the wall: only light and shadow show it.'], ['Pixel art', 1, 'Every block takes the model\'s own colour, and glowing parts glow. For a model that has colours.']];
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
-const NEON = ['room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_lift', 'room_true'];
+const NEON = ['room_act', 'room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_lift', 'room_true'];
 const HANDS = ['room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_apart', 'room_hand_y', 'room_hand_turn', 'room_hand_life', 'room_hand_skin'];
 const PLAY = ['room_play_life', 'room_play_knock', 'room_play_stroke', 'room_play_drum', 'room_play_press', 'room_play_pinch', 'room_play_draw', 'room_play_hold', 'room_play_throw'];
 const ACTS = [['knock', 'Knock'], ['stroke', 'Stroke a leaf'], ['drum', 'Drum'], ['press', 'Press the palm'], ['pinch', 'Pluck a line'], ['draw', 'Draw'], ['hold', 'Hold'], ['throw', 'Throw']];

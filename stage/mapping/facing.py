@@ -9,6 +9,7 @@ straight off the wall. It may swing round that direction, but not further than i
                Without one: glTF's own rule (front +z, up +y); a model that is flat like a relief is taken to face along its thinnest side.
     Space      the walls, the projector's lens and the viewer's place: where on the wall a thing is, how large the picture is there, and the matrices that draw it. What a thing
                hides, and what hides it, is told by one number: how far it stands out from the wall on the way to the viewer (0 the wall, 1 the viewer)."""
+import itertools
 import json
 import math
 
@@ -16,6 +17,7 @@ import numpy as np
 
 SWING = 25.0                   # degrees to either side in which a face stays a face
 POSES = ("viewer", "wall", "along")
+_NUMBER = itertools.count(1)
 DEFAULT = dict(front=(0.0, 0.0, 1.0), up=(0.0, 1.0, 0.0), pose="viewer", swing=SWING)
 
 
@@ -30,6 +32,14 @@ def cross(a, b):
     return np.array([y * w - z * v, z * u - x * w, x * v - y * u])
 
 
+def _number(x):
+    """Is it a number that can be reckoned with? (json may hold whole numbers that are too large for that)"""
+    try:
+        return not isinstance(x, bool) and isinstance(x, (int, float)) and math.isfinite(x)
+    except OverflowError:
+        return False
+
+
 def clean(raw):
     """A whole record from what a file or a command says. ValueError says what is wrong."""
     if not isinstance(raw, dict):
@@ -38,7 +48,7 @@ def clean(raw):
     for k in ("front", "up"):
         if k in raw:
             v = raw[k]
-            if not isinstance(v, (list, tuple)) or len(v) != 3 or any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in v) or sum(x * x for x in v) < 1e-9:
+            if not isinstance(v, (list, tuple)) or len(v) != 3 or not all(_number(x) and abs(x) < 1e9 for x in v) or sum(x * x for x in v) < 1e-9:
                 raise ValueError(f"{k} is a direction: three numbers, not all 0")
             out[k] = tuple(float(x) for x in _unit(v))
     if abs(float(np.dot(out["front"], out["up"]))) > 0.95:
@@ -49,7 +59,7 @@ def clean(raw):
         out["pose"] = raw["pose"]
     if "swing" in raw:
         s = raw["swing"]
-        if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 <= s <= 180:
+        if not _number(s) or not 0 <= s <= 180:
             raise ValueError("swing is 0..180 degrees")
         out["swing"] = float(s)
     return out
@@ -64,9 +74,18 @@ def written(model_path):
         return None
 
 
+def marked(model_path):
+    """Does the model carry points of a real object (stage.meshes.glb_landmarks)? They are measured in the file's own axes, so such a model is never turned when it is read."""
+    from ..meshes import ModelError, glb_landmarks
+    try:
+        return bool(glb_landmarks(model_path))
+    except (ModelError, OSError):
+        return True
+
+
 def upright(model_path, positions, normals):
     """(positions, normals) as the record says they stand: front +z, up +y. stage.meshes.load_glb asks this for every model, so a record counts wherever a model is drawn: in
-    the room, in the block wall, as a clip. Without a record nothing is touched."""
+    the room, in the block wall, as a clip. Without a record nothing is touched. (Morph anchors are places on the model as it is drawn: write the record first, then place them.)"""
     r = written(model_path)
     if r is None:
         return positions, normals
@@ -78,7 +97,7 @@ def record(model_path, positions=None):
     """How a model that `load_glb` has read stands and moves: its pose and swing. Without a record: a guess from its form."""
     r = written(model_path)
     if r is not None:
-        return dict(r, front=DEFAULT["front"], up=DEFAULT["up"])         # it has been set upright already
+        return r if marked(model_path) else dict(r, front=DEFAULT["front"], up=DEFAULT["up"])      # it has been set upright already, unless it must stay as it is
     r = dict(DEFAULT)
     if positions is not None and len(positions):
         size = np.ptp(np.asarray(positions, float).reshape(-1, 3), axis=0)
@@ -108,7 +127,7 @@ class Space:
     """g: blocks.Geometry (the measured room, or one flat wall). eye: where the viewer is, in its world."""
 
     def __init__(self, g, eye=(0.0, 0.0, 0.0)):
-        self.g, self.eye = g, np.asarray(eye, float)
+        self.g, self.eye, self.number = g, np.asarray(eye, float), next(_NUMBER)      # the number tells one from another, also when an old one is gone
         self.up = np.asarray(g.axes[1], float)
         self.ahead = _unit(g.middle - self.eye)
         self.far = float(np.linalg.norm(g.middle)) / max(float(np.linalg.norm(g.middle - self.eye)), 1e-6)      # to the walls: from the projector, in the viewer's distances
@@ -209,7 +228,7 @@ def words(room):
     v = room.values
     if not room.on:
         return ""
-    model, hands = int(round(v["room_shape"])) == 2 and bool(room.model), int(round(v["room_hands"])) if int(round(v["room_kind"])) == 6 else 0
+    model, hands = int(round(v["room_shape"])) == 2 and bool(room.model) and int(round(v["room_kind"])) in (2, 6), int(round(v["room_hands"])) if int(round(v["room_kind"])) == 6 else 0
     play = room.play.words()
     if not model and not hands:
         return play
