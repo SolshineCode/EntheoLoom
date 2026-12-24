@@ -50,7 +50,7 @@ SCENES = {
     "bricks-plain": _bricks("Brick Transition, Fast"),
     "bricks-jaguar-pixel": _bricks("Brick Transition, Jaguar, Pixel Art, Fast", JAGUAR, 1.0, ("jaguar", "pixel-art")),
     "bricks-jaguar-stone": _bricks("Brick Transition, Jaguar, Stone, Fast", JAGUAR, 0.0, ("jaguar", "stone")),
-    "hands-glow": dict(title="Neon Hands on the Beat, Glowing", beats=16, scene=dict(scene="hands", glow=True), tags=("hands", "neon", "glow", "depth", "3d"), parts=()),
+    "hands-gentle": dict(title="Gentle Neon Hands, Glowing", beats=16, scene=dict(scene="hands", glow=True, edition=2), tags=("hands", "neon", "glow", "depth", "3d"), parts=()),
     "hands": dict(title="Neon Hands on the Beat", beats=16, scene=dict(scene="hands"), tags=("hands", "neon", "depth", "3d"), parts=("base", "accent", "hands")),
 }
 NOTE = "A gesture of living traditions, not decoration: show it whole and calmly, long enough to be read, and lay nothing over it. Sources: docs/MUDRAS.md"

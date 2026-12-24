@@ -33,9 +33,11 @@ SOUND_SOURCES = ("level", "low", "mid", "high", "flux") + tuple(f"band{i}" for i
 VOICE_SOURCES = ("voice",)
 ROOM_SOURCES = ("room.motion", "room.crowd", "room.x", "room.y", "room.sway", "room.hands")
 # rx.*: stage.reactivity (multi-band, section-aware reactions; all 0 with reactivity 0)
+# hand.*: stage.livehands, a person's hands seen by the camera; all 0..1 and 0 while it is off or no hand is seen
+HAND_SOURCES = tuple(f"hand.{s}_{k}" for s in ("left", "right") for k in ("x", "y", "open", "pinch", "speed", "near")) + ("hand.seen",)
 RX_SOURCES = ("rx.kick", "rx.snare", "rx.hat", "rx.bass", "rx.mid", "rx.centroid", "rx.energy", "rx.density", "rx.beat",
               "rx.roll", "rx.accent", "rx.phrase", "rx.flash", "rx.drop", "rx.build", "rx.gain")
-AUDIO_SOURCES = SOUND_SOURCES + VOICE_SOURCES + ROOM_SOURCES + RX_SOURCES
+AUDIO_SOURCES = SOUND_SOURCES + VOICE_SOURCES + ROOM_SOURCES + HAND_SOURCES + RX_SOURCES
 TRIGGER_SOURCES = ("kick", "snare", "hat", "onset", "beat", "bar", "voice_start")
 LFO_SHAPES = ("sine", "triangle", "saw", "ramp", "square", "random", "noise")
 LFO_DIRECTIONS = ("one_way", "both")

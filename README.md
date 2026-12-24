@@ -131,6 +131,10 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   5 ms), so with other layers playing the show drops below 60 fps on a card of that class.
 - **First steps**: a new installation opens three short steps in the panel: choose the screen (it shows which is which, and
   a choice goes back by itself unless you keep it), get the starter loops, play a show. The **?** button opens them again.
+- **One page to play on, tabs for the rest**: Stage is laid out like a clip launcher, with the grid on top and monitors, controls and
+  browser below. Tempo, master, FREEZE, BLACKOUT and who is playing stay in sight on every tab. ([Where everything is](docs/PANEL_MAP.md))
+- **You and the AI on one stage**: a lane under the grid says what the AI is doing, what comes next and who made the last change; its ideas have
+  Take and Skip buttons; with **TAKE OVER** nothing new starts by itself until you hand back.
 - **Text**: names, titles, credits and tickers over the picture. Press **Text** under GO, type, press **Put it on**. Or
   put the generator **Text** into any cell, where it launches on the beat, fades, blends, takes effects and maps like
   any clip. Ten styles (outline, glow, hollow, ticker, typewriter, words on the beat and more), your installed fonts
@@ -166,6 +170,12 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   18 and 9 of 16. These tests say it follows requests, not that it has a DJ's taste.
   [The numbers and their limits](docs/WALKTHROUGH.md#how-well-the-local-model-does); the scripts and the raw results
   are in `tools/eval/` and [docs/research/local_model_eval](docs/research/local_model_eval/README.md).
+- **Live hands**: a webcam sees your own two hands and the neon hands on the wall do what yours do, down to a mudra's
+  touching fingertips. A gesture can start a column, a look or a cast, and any control can follow a hand. The camera is on
+  only while you say so, and its pictures never leave this computer. [How to](docs/LIVE_HANDS.md).
+- **Figures that play with your room**: a fairy hides behind a real leaf, a hand knocks on the wall and rings run over it, a 3D model breaks
+  through onto the next scene. Tap a figure, a thing, what it does and when, or just say it: *a fairy hides behind the big plant whenever the
+  bass drops*. No AI needed; with one, it writes the same sentences for you to accept. [How to](docs/FIGURES.md).
 - **Senses**: Stage can hear a voice in the music, and read movement from a camera that is playing, as sources any
   control can follow. Lyrics to text and raised hands are experimental and off by default.
 - **3D morphs**: one 3D model re-forms into another. It is not a fade: the first form bends, opens and closes into
@@ -197,6 +207,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   take their colours from the picture and their movement from the music, smoothly. With an on-screen preview that needs
   no lights, and a lighting desk can drive Stage's faders. See
   [Stage lights](docs/WALKTHROUGH.md#29-stage-lights-art-net-and-sacn).
+- **Focus chart**: letters, rings and pixel-fine lines over the output to turn the projector's lens by, from the panel or the phone.
 - **Projection mapping**: corner-pinned quads and polygon masks, feathering, calibration aids, edge blending, and
   up to three output windows from one render. Surfaces can be **curved** for columns, domes and bent walls: a grid of up
   to 16 x 16 cells you drag by mouse or finger, with column, dome, arch and wave as starting shapes. No camera needed.
@@ -688,8 +699,8 @@ Read these before trusting it with a room full of people.
   closed, no blackout is sent and most fixtures keep their last colour.
 - **The newest panel screens have only been tested against a practice server** in a headless browser, not yet
   against the real program on a touchscreen: clip playback options, layer options and autopilot, the blend and
-  effect pickers, generators, output effects, the breath driver, and the Setup sheet for outputs, OSC and the flash
-  limiter. The depth-selection warning cannot show yet, because the program does not report missing depth maps to
+  effect pickers, generators, output effects, the breath driver, the Setup tab for outputs, OSC and the flash
+  limiter, and the tabs with the AI lane. The depth-selection warning cannot show yet, because the program does not report missing depth maps to
   the panel.
 - **Text is laid out letter by letter.** Accents, Greek, Cyrillic, Chinese, Japanese and Korean work, but scripts that join or
   reorder their letters (Arabic, Hebrew, Hindi, Thai marks) come out wrong, and pairs such as "AV" are not kerned. Emoji

@@ -519,6 +519,7 @@ class Compositor:
             self._models = _Models(ctx, self.created, models_dir, sample_glsl=_sample_glsl(cache))
         lean_on = getattr(self._lean_profile, "active", False)
         self._text = _TextLayers(ctx, max_px=128 if lean_on else 256)      # text cells (no font is read before one has text)
+        self._figures = None                                               # scenes of figures (stage.play.draw), made when the first is shown
 
     # ------------------------------------------------------------------ public
     def render(self, plan, target, dt=None):
@@ -632,8 +633,28 @@ class Compositor:
     def models_dir(self, path):
         self._models.models_dir = path
 
+    def figures(self):
+        if self._figures is None:
+            from ..play.draw import Drawer
+            self._figures = Drawer(self.ctx, self._models.models_dir, plain=bool(getattr(self._lean_profile, "active", False)))
+        return self._figures
+
+    def figures_monitor(self, show):
+        """The picture of the Figures tab: the working scene alone, on black (the panel draws the room behind it). Only while somebody looks."""
+        if self.monitor is None or show is None:
+            return
+        W, H = show.things.output
+
+        def draw(fbo):
+            tex = self.figures().draw(show, fbo.size)
+            fbo.use()
+            fbo.clear(0.0, 0.0, 0.0, 1.0)
+            if tex is not None:
+                self._figures.lay(tex, fbo, fbo.size, 1.0)
+        self.monitor.step("figures", W, H, draw)
+
     def monitor_jpeg(self, name):
-        if self.monitor is None or name not in ("output", "preview"):
+        if self.monitor is None or name not in ("output", "preview", "figures"):
             return None
         return self.monitor.jpeg(name)
 
@@ -665,6 +686,9 @@ class Compositor:
             self._wallover = None
         self._models.release()
         self._text.release()
+        if self._figures is not None:
+            self._figures.release()
+            self._figures = None
         for s in self._state.values():
             if s.get("isf") is not None:
                 s["isf"].release()
@@ -1432,6 +1456,17 @@ class Compositor:
                 return 0                              # nothing typed, or its letters are still being made
             s(prog, "masks", 0)
             textures = ((0, masks),)
+        if gname in ("room_neon", "room_blocks", "room_hands"):      # looks on the real room: the output pass draws them on the wall; preview and recordings do not have them
+            return 0
+        if gname == "room_scene":                     # figures in the room: drawn at the projector's own places, so nothing moves them but the room
+            spec = d.get("figures")
+            if not isinstance(spec, dict) or spec["mapped"] and fs["name"] != "preview":
+                return 0                              # with real surfaces the output pass draws them on the wall (stage.mapping.output_pass)
+            tex = self.figures().draw(spec["show"], tg.size)
+            if tex is None:
+                return 0
+            prog, textures, vals = "gen_isf", ((0, tex),), {}
+            zc, zf, bright, tv = (0.0, 0.0), 1.0, bright * vals.get("light", raw.get("light", 1.0) if isinstance(raw, dict) else 1.0), dict(tv, x=0.0, y=0.0, scale=1.0, rotate=0.0)
         if _fx.is_isf(gname):                         # an ISF shader draws its own picture; it is then placed like any other
             tex = self.isf.run(gname, st, vals, tg.size, fs["dt"], self._frame_no[fs["name"]], bands=fs["audio"])
             if tex is None:
@@ -1483,7 +1518,7 @@ class Compositor:
         s(prog, "zc", zc)
         s(prog, "zf", zf)
         s(prog, "bright", bright)
-        luma_key = lay["blend"] == "alpha" and not self._keys_itself(d) and gname not in (_fx.MODEL_BANK, _tx.GEN)   # these have alpha
+        luma_key = lay["blend"] == "alpha" and not self._keys_itself(d) and gname not in (_fx.MODEL_BANK, _tx.GEN, "room_scene")   # these have alpha
         late_key = luma_key and self._has_effects(d)                    # keyed after its effects (see LUMAKEY)
         s(prog, "luma_alpha", 1.0 if luma_key and not late_key else 0.0)
         self._pass(prog, tg.fbo["C0"], textures, tg.size)

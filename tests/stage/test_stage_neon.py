@@ -295,8 +295,14 @@ def test_hands_come_in_cast_on_strong_beats_and_withdraw_without_a_jump():
     late = a[200:]
     assert np.abs(late[:, 0] - late[:, 1]).max() < 1e-6, "a pair is mirrored"
     assert np.abs(np.diff(late, axis=0)).max((1, 2)).min() > 1e-4, "never still"
+    begun = np.flatnonzero(np.diff(a[:, 0, 16]) > 0.02)                    # the wrist lifts
+    assert len(begun) and np.diff(begun)[np.diff(begun) > 60].size < 4, "they finish a cast, and breathe, before the next one, however many beats there are"
     n = len(s.fronts)
-    s._since = 9.0
+    s._since, s.hands.since = 9.0, 1.0
+    s.cast()
+    assert s.hands.since == 1.0, "one is not broken off for another"
+    s.fronts.pop()
+    s._since, s.hands.since = 9.0, 9.0
     s.cast()
     assert s.hands.since == 0.0 and s.fronts[n:] == [-0.09], "the front leaves when they are out in front"
     for _ in range(600):
@@ -318,7 +324,8 @@ def test_hands_come_out_of_the_wall_at_the_viewer(eye):
         assert np.linalg.norm(m[:3, 3] - c) > 0.45 * Hd.LONG * np.linalg.norm(m[:3, 1]), "at least a palm's length of forearm stands out of the wall"
         near = space.nearness(0)
         wrist, tip = (near @ m @ b[k] @ np.array([*at, 1.0]) for k, at in ((0, (0, 0, 0)), (10, Hd.DIGITS[1]["root"] + Hd.DIGITS[1]["ahead"] * 11)))
-        assert 0.15 < tip < wrist < 1.0, "the fingertips are nearest to the viewer, and never in their face"
+        knuckle = near @ m @ b[0] @ np.array([*Hd.DIGITS[1]["root"], 1.0])
+        assert 0.15 < min(tip, knuckle) < wrist < 1.0 and tip < wrist + 0.01, "the hand reaches at the viewer, curved fingers and all, and never into their face"
         assert near @ m @ np.array([0, -30.0, 0, 1]) > 1.0, "the arm comes out of the wall"
     a, b = Hd.palms(s.hands.bodies(space), space)
     assert a[0] < b[0]
@@ -363,8 +370,9 @@ def test_no_finger_leaves_the_picture_in_a_minute_of_movement_and_casts(room, wi
             both = s.hands.bodies(space)
             at = []
             for b, m in both:
-                p = F.pixels(space, (np.einsum("kij,kj->ki", b[Hd._KB], Hd._KP) @ m.T)[:, :3])
-                assert p.min() > 0 and p.max() < 1, (k, p.min(0), p.max(0))
+                X = (np.einsum("kij,kj->ki", b[Hd._KB], Hd._KP) @ m.T)[:, :3]
+                p, seen = F.pixels(space, X), (X @ space.normals.T - space.off > 0).all(1)      # what is inside a wall already is not seen: a hand may withdraw sideways
+                assert not seen.any() or p[seen].min() > 0 and p[seen].max() < 1, (k, p[seen].min(0), p[seen].max(0))
                 at.append(p[3])                                              # at the wrist: fingers may be quick
             if was is not None:
                 jumps = max(jumps, np.abs(np.array(at) - was).max())
@@ -407,7 +415,7 @@ def test_a_cast_shows_the_palm_to_the_viewer():
     space, best = R.State().space((1920, 1080)), 180.0
     s.hands.cast()
     v = dict(R.DEFAULTS, room_hands=2.0, room_sweep=0.0)
-    for _ in range(40):
+    for _ in range(100):                                                    # a gentle one takes a good second to open
         s.frame(v, {}, 1 / 60)
         b, m = s.hands.bodies(space)[0]
         best = min(best, F.readable(-(m @ b[0])[:3, 2], m[:3, 3], space.eye))
@@ -431,6 +439,294 @@ def test_hands_hide_what_is_behind_them_and_only_the_wanted_one_is_there(ctx):  
     one, _ = alpha(s.hands)
     assert not one[:, :W // 4].any() and one.mean() > 0.02
     n.release()
+
+
+def test_a_hand_is_one_form_whatever_it_lies_on(ctx):  # noqa: F811
+    """Its lines and its light must not change where the wall below it ends and a dark cloth begins."""
+    pytest.importorskip("cv2")
+    n = N.Neon(ctx)
+    n.fields = N.Fields(threaded=False)
+    s, _ = moving(5, room_hand_life=0.0)
+    v, got = dict(R.DEFAULTS, room_hands=2.0, room_size=40.0, room_lift=1.0), []
+    for st in (store(WALL), store(WALL, dict(corners=box(W * 0.2, 0, W * 0.8, H), role="object"))):
+        sset = st.output().set
+        assert n.known(sset)
+        n.murk = 0.4
+        n.draw(sset, SIZE, N.settings(v, s, 0.0, R.State().space(SIZE), hands=s.hands))
+        solid = np.frombuffer(n.space[0].read(), np.float32).reshape(H, W, 4)[..., 2] > 0.5
+        got.append(np.frombuffer(n.target[0].read(), np.uint8).reshape(H, W, 4)[..., :3].astype(int))
+    assert solid[:, int(W * 0.2):int(W * 0.8)].sum() > 300 and (solid[:, :int(W * 0.2)].sum() > 40 or solid[:, int(W * 0.8):].sum() > 40)
+    assert np.abs(got[0] - got[1])[solid].max() <= 1
+    n.release()
+
+
+def test_a_sleeve_goes_on_beyond_the_corner_of_the_room(ctx):  # noqa: F811
+    from stage.mapping import blocks as B
+    n, st = N.Neon(ctx), store(WALL)
+    n.fields = N.Fields(threaded=False)
+    flat = B.flat(SIZE)
+    a, z = 0.7, float(flat.walls[0][1][2])
+    left = (np.array([np.cos(a), 0.0, -np.sin(a)]), np.array([-0.1 * z, 0.0, z]), np.array([np.sin(a), 0.0, np.cos(a)]), np.array([0, -1.0, 0]))      # comes forward left of the middle
+    g = flat._replace(walls=(*flat.walls, left))
+    y, x = np.mgrid[0:H, 0:W] + 0.5
+    who = B.on_walls(g, np.stack([x.ravel(), y.ravel()], 1))[1].reshape(H, W)
+    assert 0.2 < (who == 1).mean() < 0.7
+    edge = int((who[H // 2] == 1).sum())
+    pics = []
+    for eye in ((0.0, 0.0, 0.0), (0.1, 0.05, 0.0)):
+        s = N.settings(dict(R.DEFAULTS, room_size=40.0), N.Sweeps(), 0.0, F.Space(g, eye))
+        size = 0.12 * z
+        s.update(alone=True, holes=[(np.array([0.06 * z, 0.0, z, 1.0]), np.array([size, 0, 0]), np.array([0, size, 0]), 0)])
+        n.draw(st.output().set, SIZE, s)
+        pics.append(np.frombuffer(n.target[0].read(), np.uint8).reshape(H, W, 4)[::-1].astype(int))
+    for p in pics:
+        on = p[..., 3] > 100
+        assert on[:, edge - 25:edge - 2].sum() > 200 and on[:, edge + 2:edge + 25].sum() > 200, "it lies on both walls"
+        assert abs(on[:, edge - 2].sum() - on[:, edge + 1].sum()) <= 4, "and has no step at the corner"
+    n.release()
+
+
+def sixteen_bars(room="flat", every=6, **v):
+    """(the hands' numbers, the room) through all they do with music in sixteen bars, casts and all."""
+    space, s = F.Space(rooms()[room] if isinstance(room, str) else room, (0.0, 0.0, 0.0)), N.Sweeps()
+    v = dict(R.DEFAULTS, **{**dict(room_hands=2.0, room_hand_big=0.62, room_hand_apart=0.22), **v})
+    for k in range(60 * 34):
+        s.frame(v, dict(level=0.6, low=math.exp(-5 * (k % 30) / 30), kick=float(k % 30 < 3)), 1 / 60, bar=k / 120)
+        got = s.hands.ahead(space, (0.0, 0.0))
+        if k > 150 and k % every == 0:
+            yield v, s, space, got
+
+
+@pytest.mark.parametrize("room", ["flat", "corner"])
+def test_an_arm_does_only_what_an_arm_can_do_and_two_never_come_out_of_one_place(room):
+    """Through sixteen bars: no wrist is folded, and two arms never read as one long arm with a hand at each end."""
+    bent, apart = [], []
+    for _, _, _, (bodies, _, holes) in sixteen_bars(room):
+        for b, m in bodies:
+            arm, hand = m[:3, 1], m[:3, :3] @ b[0][:3, 1]
+            bent.append(math.degrees(math.acos(min(float(arm @ hand) / float(np.linalg.norm(arm) * np.linalg.norm(hand)), 1.0))))
+        if len(holes) == 2 and min(h[0][3] for h in holes) > 0.5:
+            (a, _, u, _), (b, _, w, _) = holes
+            apart.append(np.linalg.norm(a[:3] - b[:3]) / (np.linalg.norm(u) + np.linalg.norm(w)))
+    assert len(bent) > 500 and max(bent) < 51, max(bent)
+    assert len(apart) > 200 and min(apart) > 1.3, min(apart)
+
+
+def bends(o):
+    """(4 fingers from the index, 3 joints) radians, as drawn."""
+    return Hd._NIL + Hd._PER * np.asarray(o.x[:15]).reshape(5, 3)[1:]
+
+
+def test_no_finger_is_ever_a_hook():
+    """Straight knuckles and bent tips are a claw. In every frame of sixteen bars, casts and all: the middle joint hardly more bent than the knuckle, the last at most two thirds of the middle one, and no
+    knuckle bent back."""
+    rest, spread = [], []
+    for v, s, _, _ in sixteen_bars(every=1):
+        for o in s.hands.each:
+            a = bends(o)
+            assert (a[:, 1] <= np.maximum(a[:, 0], 0) + Hd.HOOK + 1e-6).all() and (a[:, 2] <= 0.66 * np.maximum(a[:, 1], 0) + 1e-6).all() and a[:, 0].min() > -0.12, a.round(2)
+            spread.append(o.x[15])
+            if s.hands.since > 4.0 and o.x[18] > 0.95:
+                rest.append(a[:, 0])
+    m = np.median(rest, 0)
+    assert (np.diff(m) > 0).all(), "more bent from the index to the little finger"
+    assert np.median(spread) < 0.36 and 0.45 < max(spread) < 1.0, "nearly together, and wide only for a moment"
+
+
+@pytest.mark.parametrize("bend", [np.zeros(5), np.full(5, 0.5), np.full(5, 1.3), np.array([0.1, 0.0, 0.2, 0.9, 1.4]), Hd.REST, Hd.GATHER, Hd.OPEN])
+def test_the_joints_are_coupled_whatever_is_asked_for(bend):
+    x = Hd.soft(bend, np.asarray(bend) + 0.6, np.asarray(bend) + 0.9)       # joints that trail far behind
+    a = Hd._NIL + Hd._PER * x.reshape(5, 3)[1:]
+    assert np.allclose(a[:, 0], bend[1:]) and (a[:, 1] <= a[:, 0] + Hd.HOOK + 1e-9).all() and (a[:, 2] <= 0.66 * a[:, 1] + 1e-9).all()
+    assert np.allclose(Hd.unhooked(x), x), "what is right already stays"
+    claw = np.tile([0.0, 1.0, 1.0], 5)
+    a = Hd._NIL + Hd._PER * Hd.unhooked(claw).reshape(5, 3)[1:]
+    assert (a[:, 1] <= Hd.HOOK + 1e-9).all() and (Hd.unhooked(claw, 0.0) == claw).all(), "and what is told stays as it is told"
+
+
+def test_a_movement_runs_from_the_arm_outwards_and_the_tips_come_last():
+    """The arm, the wrist, the knuckles from the little finger to the index, then joint by joint."""
+    o = Hd._One(1)
+    o.x[18] = 1.0
+    a, b = np.zeros(25), np.zeros(25)
+    b[:15], b[15:18], b[18:25] = 0.5, 0.5, 0.5
+    a[18] = b[18] = 1.0
+    o.x[:], half = a, np.full(25, np.nan)
+    keep, Hd.unhooked = Hd.unhooked, lambda x, much=1.0: x                  # the springs alone
+    try:
+        for k in range(240):
+            o.frame(b, 1 / 60, False)
+            half = np.where(np.isnan(half) & (o.x >= 0.25) & (b > a), k / 60, half)
+    finally:
+        Hd.unhooked = keep
+    arm, wrist = half[20], half[16]
+    knuckles, middle, tips = (half[[3 * i + j for i in (4, 3, 2, 1)]] for j in range(3))      # from the little finger
+    assert arm < wrist < knuckles[0], (arm, wrist, knuckles)
+    assert all((np.diff(x) > 0.01).all() for x in (knuckles, middle, tips)) and (knuckles < middle).all() and (middle < tips).all()
+    assert 0.03 < (wrist - arm) < 0.14 and 0.03 < (tips - middle).mean() < 0.14
+
+
+def test_a_gesture_keeps_its_exact_form():
+    from stage.mapping import mudras as MU
+    s, p = N.Sweeps(), MU.Player()
+    s.hands.show = p.tell
+    p.play(["gyan"])
+    v = dict(R.DEFAULTS, room_hands=2.0)
+    for k in range(420):
+        p.frame(1 / 60)
+        s.frame(v, dict(level=0.5), 1 / 60, bar=k / 120)
+    o = s.hands.each[1]
+    want = p.tell(1).goal
+    assert np.abs(o.x[:15] - want[:15]).max() < 0.01 and o.pose[19] == 0.0, "nothing of the loose hand is mixed in"
+
+
+def test_two_hands_look_the_same_size_whichever_wall_each_lies_on():
+    size = [[], []]
+    for v, s, space, (bodies, _, _) in sixteen_bars("corner", every=30):
+        if len(bodies) == 2 and min(o.x[18] for o in s.hands.each) > 0.98:
+            for k, (b, m) in enumerate(bodies):
+                p = F.pixels(space, (np.einsum("kij,kj->ki", b[Hd._KB], Hd._KP) @ m.T)[:, :3]) * (16, 9)
+                size[k].append(np.linalg.norm(np.ptp(p, axis=0)))
+    a, b = np.median(size, 1)
+    assert len(size[0]) > 20 and 0.82 < a / b < 1.22, (a, b)
+
+
+@pytest.mark.parametrize("room", ["flat", "corner"])
+def test_the_fingers_of_two_hands_do_not_tangle(room):
+    free = []
+    for v, s, space, (bodies, _, _) in sixteen_bars(room, every=12):
+        if len(bodies) == 2 and min(o.x[18] for o in s.hands.each) > 0.95:
+            a, b = (F.pixels(space, (np.einsum("kij,kj->ki", b[Hd._KB], Hd._KP) @ m.T)[:, :3])[:, 0] for b, m in bodies)
+            free.append(b.min() - a.max())
+    assert len(free) > 60 and (np.array(free) < 0).mean() < 0.03 and min(free) > -0.02, (min(free), np.median(free))
+
+
+@pytest.mark.parametrize("room", ["flat", "corner", "tall"])
+def test_hands_find_their_place_before_they_are_seen(room):
+    """Or they come out in one place and slide to another. And nobody waits long for them."""
+    s, space, was, step, out = N.Sweeps(), F.Space(rooms()[room], (0.05, 0.1, -0.1)), None, [], None
+    v = dict(R.DEFAULTS, room_hands=2.0, room_hand_big=0.9, room_hand_apart=0.7, room_hand_y=0.3)
+    for k in range(180):
+        s.frame(v, dict(level=0.6), 1 / 60, bar=k / 120)
+        s.hands.bodies(space)
+        fit = np.array(s.hands._fit) if s.hands._fit is not None else None
+        if max(o.x[18] for o in s.hands.each) > 0.05:
+            out = k if out is None else out
+            assert s.hands.ready
+            if was is not None:
+                step.append(np.abs(fit - was).max())
+            was = fit
+    assert out < 45 and max(step) < 1e-6, (out, max(step))
+
+
+def test_a_hand_in_the_wall_darkens_nothing_there():
+    """While one hand is alone, the place where the other one waits is as bright as the rest: both palms are where the seen hand is, and they part without a jump."""
+    was, step, alone = None, [], 0
+    for v, s, space, _ in sixteen_bars(every=1):
+        p, out = np.array(N.settings(v, s, 0.0, space, hands=s.hands)["palms"]).reshape(-1, 2), [o.x[18] for o in s.hands.each]
+        if min(out) < 0.35 and max(out) > 0.99 and len(p) == 2:
+            alone += 1
+            assert np.abs(p[0] - p[1]).max() < 0.02
+        if was is not None:
+            step.append(np.abs(p - was).max())
+        was = p
+    assert alone > 30 and max(step) < 0.08, (alone, max(step))
+
+
+def test_open_palms_look_at_the_viewer_for_a_good_part_of_sixteen_bars():
+    seen = []
+    for v, s, space, (bodies, _, _) in sixteen_bars(every=15):
+        seen += [F.readable(-(m @ b[0])[:3, 2], m[:3, 3], space.eye) < 60 for b, m in bodies]
+    assert 0.28 < np.mean(seen) < 0.75, "and they hang in between, or a raised hand would say nothing"
+
+
+def test_no_end_of_an_arm_is_seen(ctx):  # noqa: F811
+    """Where the arm meets the wall it has dissolved: along its outline there the picture hardly changes from inside to outside."""
+    cv2 = pytest.importorskip("cv2")
+    n, st = N.Neon(ctx), store(WALL)
+    n.fields, checked = N.Fields(threaded=False), 0
+    from stage.mapping import blocks as B
+    from stage.mapping.facing import pixels
+    for v, s, space, got in sixteen_bars(B.flat(SIZE), every=120):      # (the room in the picture's own px, as in the show)
+        n.draw(st.output().set, SIZE, dict(N.settings(v, s, 0.0, space, hands=s.hands), alone=True))
+        a = np.frombuffer(n.target[0].read(), np.uint8).reshape(H, W, 4)[::-1, :, 3].astype(float) / 255
+        solid = np.frombuffer(n.space[0].read(), np.float32).reshape(H, W, 4)[::-1]
+        body, far = (solid[..., 2] > 0.5).astype("u1"), solid[..., 3] * np.linalg.norm(space.g.middle - space.eye)
+        rim_in, rim_out = body - cv2.erode(body, np.ones((3, 3), "u1")), cv2.dilate(body, np.ones((3, 3), "u1")) - body
+        for (b, m), hole in zip(got[0], got[2]):
+            size = np.linalg.norm(m[:3, 1])
+            if (m[:3, 3] - hole[0][:3]) @ m[:3, 1] / size < 12 * size:      # hardly any arm: the hand itself is just coming out
+                continue
+            at, side = pixels(space, np.array([hole[0][:3], hole[0][:3] + space.over * size * 4.0])) * SIZE
+            y, x = np.mgrid[0:H, 0:W]
+            near = np.hypot(x - at[0], y - at[1]) < np.linalg.norm(side - at)
+            there = near & (rim_in > 0) & (np.abs(far - np.linalg.norm(hole[0][:3] - space.eye)) < 8 * size)      # the arm at its root, not a hand that is seen before it
+            if there.sum() > 5 and (near & (rim_out > 0)).sum() > 5:
+                checked += 1
+                assert abs(a[there].mean() - a[near & (rim_out > 0)].mean()) < 0.30
+    assert checked > 4
+    n.release()
+
+
+def test_the_lines_of_a_hand_run_on_over_the_corner_of_the_room(ctx):  # noqa: F811
+    """How close they lie is measured between neighbouring pixels: also there, where the next wall begins."""
+    from stage.mapping import blocks as B
+    pytest.importorskip("cv2")
+    n, st = N.Neon(ctx), store(WALL)
+    n.fields = N.Fields(threaded=False)
+    s, _ = moving(5, room_hand_life=0.0, room_sweep=0.0)
+    flat, seen, off = B.flat(SIZE), 0, 0
+    z, y, x = float(flat.walls[0][1][2]), *(np.mgrid[0:H, 0:W] + 0.5)
+    for at in (-0.35, -0.25, -0.15):
+        left = (np.array([np.cos(0.7), 0.0, -np.sin(0.7)]), np.array([at * z, 0.0, z]), np.array([np.sin(0.7), 0.0, np.cos(0.7)]), np.array([0, -1.0, 0]))
+        g = flat._replace(walls=(*flat.walls, left))
+        edge = int((B.on_walls(g, np.stack([x.ravel(), y.ravel()], 1))[1].reshape(H, W)[H // 2] == 1).sum())
+        n.draw(st.output().set, SIZE, N.settings(dict(R.DEFAULTS, room_hands=2.0, room_size=40.0), s, 0.0, F.Space(g, (0.0, 0.0, 0.0)), hands=s.hands))
+        a = np.frombuffer(n.space[0].read(), np.float32).reshape(H, W, 4)
+        for row in a[:, edge - 6:edge + 6]:
+            if (row[:, 2] > 0.5).all() and np.ptp(row[:, 3]) < 0.05:
+                seen += 1
+                off += row[4:8, 1].max() >= 4 * max(row[:3, 1].max(), row[9:, 1].max())      # (a seam of the skin itself may lie there in a row or two)
+    assert seen > 15 and off < 0.15 * seen, (seen, off, "hands do lie across the corner here")
+    n.release()
+
+
+def test_a_sleeve_ends_before_the_next_arm_and_its_strands_do_not_cross_an_arm_that_stands_out():
+    space = R.State().space((1920, 1080))
+    z = float(space.g.walls[0][1][2])
+    r = 0.05 * z
+    hole = lambda x, y=0.0, open_=1.0: (np.array([x * z, y * z, z, open_]), np.array([r, 0, 0]), np.array([0, r, 0]), 0)
+    long_ = lambda *h: N.sleeves_of(h, [], space)[:, 0].tolist()
+    assert long_(hole(0.0)) == [4.0, 4.0] and long_(hole(0.0), hole(0.6)) == [4.0, 4.0]
+    a = long_(hole(0.15), hole(0.0))
+    assert 1.0 <= a[0] < 2.0 and a[1] == 4.0, "only the one that lies in the way of the other is shorter"
+    assert long_(hole(0.15), hole(0.0, 0.3)) == [4.0, 4.0] and long_(hole(0.15), hole(0.0, open_=0.0)) == [4.0, 4.0]
+    steps = [long_(hole(0.15), hole(0.0, y))[0] for y in np.linspace(0, 0.3, 300)]
+    assert np.abs(np.diff(steps)).max() < 0.08, "and never at once"
+
+    def body(way):
+        m = np.eye(4)
+        m[:3, 1] = np.array(way) / np.linalg.norm(way) * 0.01 * z
+        m[:3, 3] = np.array([0.0, 0.0, z]) + m[:3, 1] * 20
+        return None, m
+    assert N.sleeves_of([hole(0.0)], [body((1.0, 0.0, -0.3))], space)[0, 1] > 0.95 and N.sleeves_of([hole(0.0)], [body((0.1, 0.9, -1.0))], space)[0, 1] < 0.05
+
+
+def test_a_program_is_told_only_what_is_new_and_never_keeps_an_old_value():
+    class U:
+        def __init__(self):
+            self.got = []
+        value = property(None, lambda self, v: self.got.append(v))
+
+        def write(self, raw):
+            self.got.append(raw)
+
+    class Prog(dict):
+        extra = None
+    p = Prog(a=U(), b=U())
+    for a, b in ((1.0, 1), (1.0, 2), (2.0, 2), (1.0, 2)):
+        N.Neon._put(p, a=a, b=np.array([b, 0.0]), nobody=3)
+    assert p["a"].got == [1.0, 2.0, 1.0] and len(p["b"].got) == 2
 
 
 # ------------------------------------------------------------------ which way things face
@@ -485,7 +781,7 @@ def test_whoever_steers_the_show_reads_which_way_things_face_and_can_set_it():
     assert "along the wall, goes round, so its face is lost" in st.packet()["facing"]
     for path in ("room_front", "room_across", "room_hand_turn", "room_seen", "room_vx"):
         A.check_command(dict(cmd="set", path=f"comp/{path}", value=0.1))
-    assert "Faces and hands look at the audience" in A.build_manual()
+    assert "hands look at the audience (room_seen" in A.build_manual()
 
 
 @pytest.mark.parametrize("room", ["flat", "corner"])
@@ -590,3 +886,134 @@ def test_the_hands_do_different_things_over_sixteen_bars():
     goal[18] = 1.0
     _, out = played(6, live=lambda n: (goal, 1.0, (0.0,) * 4))
     assert min(o[2][0][18] for o in out if o[0] > 2) > 0.9, "somebody's own hands stay, too"
+
+
+def test_large_walls_get_ornaments_of_different_kinds_and_a_shell_grows_from_a_corner():
+    pytest.importorskip("cv2")
+    box = lambda x0, y0, x1, y1: [[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]]
+    f = N.build((1200, 600), [(1, "wall", box(0, 0, 640, 600)), (2, "wall", box(640, 0, 1200, 330)), (3, "wall", box(640, 330, 1200, 600)), (4, "thing", box(100, 100, 130, 130))])
+    kinds = [round(float(p[2]), 1) for p in f.parts[:3]]
+    assert sorted(kinds) == [5.0, 5.1, 5.2] and kinds[0] == 5.0, "each another one, the largest wall has the flower"
+    shell = f.parts[kinds.index(5.1)]
+    x0, y0, x1, y1 = ((640, 0, 1200, 330), (640, 330, 1200, 600))[kinds.index(5.1) - 1]
+    assert min(abs(shell[0] - x0), abs(shell[0] - x1)) < 3 and min(abs(shell[1] - y0), abs(shell[1] - y1)) < 3
+    assert f.parts[3][2] < 5, "a small thing keeps its lines"
+
+
+def test_an_ornament_is_mirrored_and_has_no_filled_places(ctx):  # noqa: F811
+    pytest.importorskip("cv2")
+    n, st = N.Neon(ctx), store(dict(corners=[[0, 0], [SIZE[0], 0], [SIZE[0], SIZE[1]], [0, SIZE[1]]]))
+    n.fields = N.Fields(threaded=False)
+    v = dict(R.DEFAULTS, room_size=30.0, room_act=0.0, room_dash=0.0)
+    a = np.frombuffer(n.draw(st.output().set, SIZE, N.settings(v, N.Sweeps(), 0.0, R.State().space(SIZE))).read(), np.uint8).reshape(SIZE[1], SIZE[0], 4)[..., :3].max(-1).astype(float)
+    n.release()
+    assert np.abs(a - a[:, ::-1]).mean() < 12, "both halves alike"
+    assert a.max() > 170 and np.median(a) < 110
+
+
+def test_while_everything_is_lit_a_group_of_shapes_rests():
+    act = [N.Sweeps().played(1.0, b / 8, False) for b in range(0, 64)]
+    assert all(a[1] > 1.3 for a in act[35:58]) and act[40][3] // 8 != act[56][3] // 8, "another group every two bars"
+
+# ------------------------------------------------------------------ what an independent review found
+
+def busy(change, frames=300, sizes=((1920, 1080),)):
+    """The show's order of things, with the real helper: a frame, what is asked for the picture, the picture done."""
+    st = R.State()
+    v = {**R.DEFAULTS, "room_on": 1.0, "room_kind": 6.0, "room_hands": 2.0, "room_seen": 1.0}
+    out = []
+    for k in range(frames):
+        v.update(change(k))
+        st.frame(v, 1 / 60, loud=0.5, sig=dict(level=0.5, kick=float(k % 30 < 4)))
+        for size in sizes:
+            out.append(N.settings(st.values, st.sweeps, st.t, st.space(size), hands=st.sweeps.hands))
+        st.after()
+    return st, out
+
+
+def test_the_viewers_place_may_be_dragged_while_the_helper_works():
+    st, out = busy(lambda k: dict(room_vx=0.4 * math.sin(k / 20), room_vy=0.1 * math.cos(k / 13)))
+    assert all(len(s["bodies"]) == 2 for s in out[60:])
+    at = np.array([s["bodies"][1][1][:3, 3] for s in out[150:]])
+    assert np.abs(np.diff(at, axis=0)).max() < 0.06, "and the hands follow without a jump"
+
+
+def test_two_outputs_of_different_size_build_their_room_once(monkeypatch):
+    from stage.mapping import blocks as B
+    made = []
+    flat = B.flat
+    monkeypatch.setattr(B, "flat", lambda size: (made.append(size), flat(size))[1])
+    busy(lambda k: {}, frames=60, sizes=((1920, 1080), (1280, 800)))
+    assert len(made) == 2
+
+
+def test_without_a_helper_thread_the_hands_are_there_all_the_same(monkeypatch):
+    import concurrent.futures as CF
+
+    def none(*a, **k):
+        raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(CF.ThreadPoolExecutor, "submit", none)
+    st, out = busy(lambda k: {}, frames=120)
+    assert len(out[-1]["bodies"]) == 2 and st.sweeps.hands._helper is False
+
+
+def test_a_job_that_fails_costs_nothing():
+    st, _ = busy(lambda k: {}, frames=90)
+    h, whole = st.sweeps.hands, Hd.Hands._all
+    h._all = lambda space, middle, drawn: whole(h, space, middle, drawn) if drawn is None else 1 / 0
+    for k in range(30):
+        st.frame(dict(st.values), 1 / 60)
+        assert len(N.settings(st.values, st.sweeps, st.t, st.space((1920, 1080)), hands=h)["bodies"]) == 2
+        st.after()
+
+
+def test_a_frozen_picture_stands_still_and_after_a_gap_they_start_where_they_are():
+    st, out = busy(lambda k: {}, frames=200)
+    h, space = st.sweeps.hands, st.space((1920, 1080))
+    a = h.ahead(space, (0.0, 0.0))
+    st.after()
+    assert h.ahead(space, (0.0, 0.0)) is a, "the same frame gives the same hands"
+    for _ in range(300):                                                # a blackout: the show goes on, nothing is drawn
+        st.frame(dict(st.values), 1 / 60)
+    first = h.ahead(space, (0.0, 0.0))[0][1][1][:3, 3].copy()
+    st.after()
+    step = []
+    for _ in range(12):
+        st.frame(dict(st.values), 1 / 60)
+        now = h.ahead(space, (0.0, 0.0))[0][1][1][:3, 3].copy()
+        st.after()
+        step.append(np.linalg.norm(now - first))
+        first = now
+    assert max(step) < 0.04
+
+
+@pytest.mark.parametrize("hands", [1.0, 2.0])
+def test_one_hand_or_two_nobody_pops_in_or_out(hands):
+    from stage.mapping import mudras as MU
+    s, p, v = N.Sweeps(), MU.Player(), {**R.DEFAULTS, "room_hands": hands, "room_sweep": 0.0, "room_act": 0.0}
+    s.hands.show = p.tell
+    was = None
+    for k in range(60 * 14):
+        if k == 60 * 4:
+            p.play(["gyan"])
+        if k == 60 * 8:
+            p.play([])
+        if k == 60 * 11:
+            v["room_hands"] = 3.0 - hands
+        p.frame(1 / 60)
+        s.frame(v, {}, 1 / 60)
+        now = {o.n: float(o.x[18]) for o in s.hands._drawn()}
+        if was is not None:
+            for n in set(now) ^ set(was):
+                assert max(now.get(n, 0.0), was.get(n, 0.0)) < 0.05, (k, "a hand is shown or taken away only while it is in the wall")
+        was = now
+    assert s.hands.shown == int(3 - hands)
+
+
+def test_a_sliver_among_the_shapes_does_not_cost_the_others():
+    pytest.importorskip("cv2")
+    box = lambda x0, y0, x1, y1: [[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]]
+    for k in range(12):
+        x = 200 + 0.21 * k
+        f = N.build((640, 360), [(1, "wall", box(0, 0, 640, 360)), (2, "thing", box(x, 60, x + 1.1, 300)), (3, "thing", box(400, 100, 500, 200))])
+        assert np.isfinite(f.data).all() and np.isfinite(f.parts).all() and (f.ids == 3).sum() > 9000

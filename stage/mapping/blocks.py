@@ -230,7 +230,8 @@ class Flights:
         u = (phase - leave) / LEAVE
         k = (u >= 0) & (u < 1 - 1e-4)
         out.append(np.stack([self.xs[k], self.ys[k], u[k], np.ones(k.sum())], 1))
-        return np.concatenate(out).astype("f4")
+        out = np.concatenate(out)
+        return out[np.argsort(-out[:, 2], kind="stable")].astype("f4")              # the nearest first: what lies behind them need not be worked out
 
 
 def _view(g, eye):
@@ -284,6 +285,7 @@ uniform vec4 lens;             // focal, centre, 1 / width of the projector's pi
 uniform float tall;            // height / width of it
 uniform float seam;            // near another wall blocks stay flat, so that they do not run into it
 
+//TOUCHES
 float detail(vec2 uv){                                                       // the model's own depth, in full; what differs from its surroundings counts a little more
   float h = textureLod(model, uv, 0.6).r;
   if (h <= 0.0) return 0.0;
@@ -331,13 +333,16 @@ void main(){
   lift += 0.05 * hash(ij + float(w) * 31.0);                                     // no two blocks quite alike
   float free = 1.0;
   for (int i = 0; i < walls; i++) if (i != w) free = min(free, smoothstep(0.0, seam, dot(c - wa[i], wn[i])));
-  lift = clamp(lift, 0.0, 1.35) * free;
+  vec2 dent = touches > 0 ? dented(c) : vec2(0.0);                              // a hand is at it
+  lift = clamp((lift + dent.y) * (1.0 - dent.x), 0.0, 1.35 + 0.6 * step(0.001, dent.y)) * free - 0.07 * dent.x;
   float was = texelFetch(before, at, 0).r;
-  o = was + (lift - was) * (lift > was ? ease.x : ease.y);
+  o = was + (lift - was) * (lift > was || dent.x > 0.05 ? ease.x : ease.y);
   vec4 had = texelFetch(painted, at, 0);
   here = had + (vec4(now_ > 0.01 ? stone : had.rgb, now_) - had) * ease.x;
 }
 """ % dict(P=PUSHES, G=GRID)
+from .touches import BLOCKS_GLSL as _DENTS                               # noqa: E402
+HEIGHT_FS = HEIGHT_FS.replace("//TOUCHES", _DENTS, 1)
 
 TOPS_FS = """#version 330
 out float o; uniform sampler2D heights;                                         // the highest block of each wall: rays start no higher than that
@@ -355,6 +360,8 @@ uniform vec4 lens;             // focal, centre, projector px per pixel of this 
 uniform float rows;            // of this picture
 uniform vec3 eye_;
 uniform float depth, gap, metal, amb;
+uniform float joints;          // 1: one sees through the joints between the blocks, onto what the picture shows below; they end at the wall then, and not deep in it
+uniform float missing;         // the share of blocks that are not there, with joints
 uniform vec3 lamp[2], light[2]; uniform vec3 tone; uniform vec4 aim;      // the middle of the light and how far it reaches
 uniform float around;          // 1 when there is a shape that the rest must make room for
 const float NONE = -1.0;
@@ -375,6 +382,7 @@ float raw(int w, ivec2 c){
 float top(int w, ivec2 c){ return raw(w, c) * deep; }
 // Follows p + d t through the blocks of one wall. p, d: (along, up, out) in blocks, heights too. Gives t, and which side was hit: 0 the top, 1 along, 2 up; 3 the ground
 // between them; 4 the wall itself, where the block is missing; -1 out of reach.
+bool gone(int w, ivec2 c){ return joints > 0.5 && missing > 0.0 && hash(vec2(c) + vec2(71.0 * float(w) + 3.0, 17.0)) < missing; }      // here and there a block has fallen out, and one sees what lies below
 float walk(int w, vec3 p, vec3 d, float high, int most, out ivec2 cell_, out int side){
   cell_ = ivec2(floor(p.xy)); side = -1;
   ivec2 to = ivec2(d.x < 0.0 ? -1 : 1, d.y < 0.0 ? -1 : 1);
@@ -392,12 +400,12 @@ float walk(int w, vec3 p, vec3 d, float high, int most, out ivec2 cell_, out int
     {
     vec2 a = (vec2(cell_) + gap - p.xy) * inv, b = (vec2(cell_) + 1.0 - gap - p.xy) * inv, lo = min(a, b), hi = max(a, b);
     float in0 = max(max(lo.x, lo.y), t), in1 = min(hi.x, hi.y);
-    if (in1 > in0) {
+    if (in1 > in0 && !gone(w, cell_)) {
       float z0 = p.z + d.z * in0;
       if (z0 < h) { if (in0 > t || i > 0) { side = lo.x > lo.y ? 1 : 2; return in0; } }
       else if (d.z < 0.0) { float tt = (h - p.z) / d.z; if (tt <= in1) { side = 0; return tt; } }
     }
-    if (d.z < 0.0) { float g = (-0.35 - p.z) / d.z; if (g < out_) { side = 3; return g; } }
+    if (d.z < 0.0) { float g = ((joints > 0.5 ? 0.0 : -0.35) - p.z) / d.z; if (g < out_) { side = 3; return g; } }
     }
     t = out_;
     if (d.z > 0.0 && p.z + d.z * t > high) return NONE;
@@ -521,6 +529,7 @@ vec4 shade(vec2 px, out float ends){
   }
   deep = reach(w);
   vec3 h = p + v * t;
+  if (joints > 0.5 && side == 3) return vec4(0.0, 0.0, 0.0, 0.12);             // a little of the blocks' shade lies in them
 #ifdef TRANS
   if (side == 4) {                                                             // the scene, in the shadow of the blocks that are still there and of those in flight
     float dark = 0.0, all = dot(light[0] + light[1], vec3(1.0)) + 1e-6;
@@ -593,7 +602,7 @@ void main(){
   gl_Position = castM * vec4(X_, 1.0);
 #else
   float he = dot(eye_ - wa[dest], wn[dest]), hx = dot(X_ - wa[dest], wn[dest]); vec3 Y = eye_ * (he - hx) + (X_ - eye_) * he;      // through X from the viewer's place, onto the wall
-  gl_Position = vec4(2.0 * (lens.x * Y.x + lens.y * Y.z) / frame_.x - Y.z, Y.z - 2.0 * (lens.x * Y.y + lens.z * Y.z) / frame_.y, 0.0, he - hx > 0.0 ? Y.z : -1.0);
+  gl_Position = vec4(2.0 * (lens.x * Y.x + lens.y * Y.z) / frame_.x - Y.z, Y.z - 2.0 * (lens.x * Y.y + lens.z * Y.z) / frame_.y, Y.z - 0.02, he - hx > 0.0 ? Y.z : -1.0);      // nearer to the viewer on one ray: a smaller Y.z, so a smaller depth
 #endif
 }""") % dict(H=GRID // 2, G=GRID)
 FLY_FS = "#version 330\n%s" + _HASH + _WALLS + (_SHADE + """
@@ -603,7 +612,7 @@ out float o; void main(){ o = length(X_ - lamp[0]); gl_FragDepth = o / 8.0; }
 #else
 layout(location = 0) out vec4 o; uniform int dest; uniform float single, easy; uniform sampler2D far_;      // easy, 1: in flight the light of their sides comes near the wall's own
 void main(){
-  vec3 spot; float s = length(X_ - eye_); gl_FragDepth = s / 8.0;
+  vec3 spot; float s = length(X_ - eye_);
   int here_ = lit(vec2(gl_FragCoord.x, rows - gl_FragCoord.y), spot); if ((here_ != dest && single < 0.5) || here_ < 0 || s > texelFetch(far_, ivec2(gl_FragCoord.xy), 0).r + 0.1 * cell) discard;
   int w = who.z; deep = reach(w); vec3 r = normalize(X_ - eye_), v = vec3(dot(r, wu[w]), dot(r, wv[w]), dot(r, wn[w])), h = inside(w, X_), g = face; vec2 in_ = rest_.xy - vec2(who.xy);
   if (dot(g, v) > 0.0) discard;
@@ -660,17 +669,21 @@ def _bound(ctx):
     return f if f is not None and hasattr(f.mglo, "use") else ctx.screen
 
 
-class Blocks:
-    """The drawing part, one for a window's context. `draw` gives the texture with the blocks as light."""
+def programs(ctx):
+    """What walls are drawn with. Several walls may share them; whoever made them releases them after the last wall."""
+    return (ctx.program(vertex_shader=_FULL, fragment_shader=HEIGHT_FS), ctx.program(vertex_shader=_FULL, fragment_shader=PICTURE_FS.replace("%s", "")),
+            ctx.program(vertex_shader=MODEL_VS, fragment_shader=MODEL_FS), ctx.program(vertex_shader=_FULL, fragment_shader=TOPS_FS))
 
-    def __init__(self, ctx, models_dir=None):
+
+class Blocks:
+    """The drawing part, one for a window's context. `draw` gives the texture with the blocks as light. shared: `programs`, when several walls use them."""
+
+    def __init__(self, ctx, models_dir=None, shared=None):
         import moderngl
         self.ctx, self.mgl = ctx, moderngl
         back = _bound(ctx)
-        self.high = ctx.program(vertex_shader=_FULL, fragment_shader=HEIGHT_FS)
-        self.show = ctx.program(vertex_shader=_FULL, fragment_shader=PICTURE_FS.replace("%s", ""))
-        self.solid = ctx.program(vertex_shader=MODEL_VS, fragment_shader=MODEL_FS)
-        self.top = ctx.program(vertex_shader=_FULL, fragment_shader=TOPS_FS)
+        self.high, self.show, self.solid, self.top = made = shared or programs(ctx)
+        self.own = () if shared else made
         self.top_vao = ctx.vertex_array(self.top, [])
         self.high_vao, self.show_vao = ctx.vertex_array(self.high, []), ctx.vertex_array(self.show, [])
         make = lambda size, dtype: ctx.texture(size, 1, dtype=dtype)
@@ -702,7 +715,7 @@ class Blocks:
         if self.trans is not None:
             self.trans.release()
             self.trans = None
-        for o in (self.top_vao, self.top, self.tops_fbo, self.tops, self.grits, self.high_vao, self.show_vao, self.high, self.show, self.solid, *self.field_fbos, *self.fields, *self.paints, self.relief_fbo, self.relief, self.stones, *(self.mesh or ()), *(self.target or ())[1:], *(self.first or ())[1:]):
+        for o in (self.top_vao, self.tops_fbo, self.tops, self.grits, self.high_vao, self.show_vao, *self.own, *self.field_fbos, *self.fields, *self.paints, self.relief_fbo, self.relief, self.stones, *(self.mesh or ()), *(self.target or ())[1:], *(self.first or ())[1:]):
             o.release()
         self.mesh = self.target = self.first = None
 
@@ -734,9 +747,11 @@ class Blocks:
 
     @staticmethod
     def _set(prog, **values):
+        if prog.extra is None:
+            prog.extra = {k: prog[k] for k in prog}                      # (`k in prog` goes through all its names each time)
         for k, v in values.items():
-            if k in prog:
-                u = prog[k]
+            u = prog.extra.get(k)
+            if u is not None:
                 if isinstance(v, np.ndarray):
                     u.write(v.astype("f4").tobytes())
                 else:
@@ -764,7 +779,7 @@ class Blocks:
         push = s["push"]
         self._set(self.high, before=0, model=1, picture=2, painted=3, stones=4, tone=s["tone"], colours=s["colours"], shape=s["shape"] if s["shape"] != 3 or picture is not None else 0, eye_=tuple(eye), mid=tuple(s.get("mid", g.middle)), right=tuple(right), up=tuple(up),
                   ahead=tuple(ahead), place=(*s["place"][:3], push), look=s["look"], wave=s["wave"], wave_too=s["wave_too"], rings=np.array(s["rings"]), ease=s["ease"], lens=(g.focal, *g.centre, 1.0 / g.size[0]),
-                  tall=g.size[1] / g.size[0], seam=1.5 * s["cell"], **walls)
+                  tall=g.size[1] / g.size[0], seam=1.5 * s["cell"], **(s.get("touches") or dict(touches=0)), **walls)
         self._quad(self.high_vao, self.field_fbos[b], (GRID * WALLS, GRID))
         self.now = b
         heights = self.fields[b]
@@ -786,7 +801,7 @@ class Blocks:
         self.tops.use(4)
         self.grits.use(10)
         same = dict(heights=0, painted=1, tops=4, first=5, grits=10, stand=s["stand"], around=push if s["shape"] in (1, 2) else 0.0, lens=(g.focal, *g.centre, g.size[0] / size[0]), rows=float(size[1]), eye_=tuple(eye), depth=s["depth"], gap=s["gap"], metal=s["metal"],
-                    amb=s["amb"], lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], aim=s["aim"], rays=s["rays"], easy=s.get("easy", 0.0), hollow=s.get("hollow", 0.0), **walls)
+                    amb=s["amb"], lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], aim=s["aim"], rays=s["rays"], easy=s.get("easy", 0.0), hollow=s.get("hollow", 0.0), joints=s.get("joints", 0.0), missing=s.get("missing", 0.0), **walls)
         if run is None:
             self.twice(self.show, self.show_vao, self.target[1], size, same)
         else:

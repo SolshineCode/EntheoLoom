@@ -114,16 +114,17 @@ def test_the_calm_beat_swells_and_never_strikes():
     assert max(G.signals(b / 100, calm=True)["snare"] for b in range(400)) == 0.0
 
 
-def test_hands_that_cast_are_the_same_eight_beats_later_and_never_jump():
+@pytest.mark.parametrize("kind, most", [("Hands", 0.08), ("Gentle", 0.03)])
+def test_hands_that_cast_are_the_same_eight_beats_later_and_never_jump(kind, most):
     import numpy as np
     from stage.bake import casting as C
-    h, was = C.Hands(), None
+    h, was = getattr(C, kind)(), None
     for i in range(0, 801):
         h.beat = i / 100
         now = [h.tell(n) for n in (0, 1)]
         assert all(t.hold == 1.0 and np.isfinite(t.goal).all() and np.isfinite(t.rel).all() for t in now)
         if was is not None:
-            assert max(np.abs(a.goal - b.goal).max() for a, b in zip(now, was)) < 0.08 and max(np.abs(a.rel - b.rel).max() for a, b in zip(now, was)) < 0.4
+            assert max(np.abs(a.goal - b.goal).max() for a, b in zip(now, was)) < most and max(np.abs(a.rel - b.rel).max() for a, b in zip(now, was)) < 0.4
         was = now
         if i == 0:
             first = now

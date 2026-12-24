@@ -43,7 +43,7 @@ function editor() {
       h('input', { type: 'range', min: lo, max: hi, step: 0.01, value: own.v[i], 'aria-label': 'Pose: ' + label.toLowerCase(), oninput: (e) => { own.v[i] = Number(e.target.value); tryPose(); } }))),
     h('div', { class: 'row-inline' }, name, btn('Save', () => {
       const n = name.value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '');
-      if (n) { cmd({ cmd: 'mudra', save: n, pose: poseOf(own.v) }); cmd({ cmd: 'mudra', names: [n], every: 0 }); name.value = ''; }
+      if (n) { cmd({ cmd: 'mudra', save: n, pose: poseOf(own.v) }); cmd({ cmd: 'mudra', names: [n], every: 0 }); if (state().own.draft) cmd({ cmd: 'mudra', forget: 'draft' }); name.value = ''; }
     }, '', { title: 'Keeps this pose under its name, with this mapping.' }))]);
 }
 

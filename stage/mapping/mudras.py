@@ -12,14 +12,25 @@ from every viewer's place."""
 import functools
 import json
 import math
+import re
 from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
 
+from .facing import _number
+
 EVERY = (0, 1, 2, 4, 8, 16)    # bars
 SECONDS = 1.6                  # from one gesture to the next
 MOST = 24                      # poses of one's own
+
+
+DRAFT = "draft"                # the pose somebody is trying out in the panel: shown, but not one of theirs yet
+
+
+def good_name(n):
+    """May a pose of one's own be called that?"""
+    return isinstance(n, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", n) is not None and n not in MUDRAS
 
 
 class Mudra(NamedTuple):
@@ -143,7 +154,7 @@ MUDRAS = _Lazy()
 
 def clean_pose(p):
     """A pose of one's own: 19 numbers (hands.bones). ValueError says what is wrong."""
-    if not isinstance(p, (list, tuple)) or len(p) != 19 or any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in p):
+    if not isinstance(p, (list, tuple)) or len(p) != 19 or not all(_number(x) and abs(x) < 1e9 for x in p):
         raise ValueError("a hand's pose is 19 numbers: 15 joints, spread, the wrist's lift and lean, the thumb's opposition")
     p = np.array(p, float)
     p[:15], p[15], p[16:18], p[18] = np.clip(p[:15], 0, 1.25), min(max(p[15], 0), 1.3), np.clip(p[16:18], -1.3, 1.3), min(max(p[18], 0), 1)
@@ -199,7 +210,7 @@ class Player:
     def mudra(self, name):
         if name in self.own:
             p = MUDRAS["prana"]
-            return p._replace(label=name, shape=(name, name), wrist=self.own[name][16])
+            return p._replace(label=name, shape=(name, name), wrist=self.own[name][16], lean=self.own[name][17])
         return MUDRAS[name]
 
     def _target(self, name):

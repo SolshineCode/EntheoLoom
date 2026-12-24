@@ -32,6 +32,36 @@ def swell(beat):
     return math.exp(-((beat % LONG) / 2.4)) * _soft((beat % LONG) / 0.4) + 0.35 * math.exp(-(((beat + 4) % LONG) / 2.0)) * _soft(((beat + 4) % LONG) / 0.4)
 
 
+
+class Gentle:
+    """The same for the soft hands of stage.mapping.hands: joints bend together as in a loose hand, every finger a little after the one before it, and nothing is quick. They hold light
+    as one holds water, open over a breath, stay open, and sink back."""
+
+    def __init__(self):
+        self.beat = 0.0
+
+    def tell(self, n):
+        from ..mapping.hands import soft
+        b, side = self.beat, -1.0 if n else 1.0
+        turn = lambda every, more=0.0: math.sin(math.tau * b / every + more)      # noqa: E731
+        bend, fan = np.zeros(5), 0.0
+        for i in range(5):
+            late = 0.10 * (4 - i if i else 2)                              # from the little finger to the index; the thumb goes with the middle one
+            p = (b - late) % LONG
+            near = min(p, LONG - p)
+            open_ = math.exp(-(near / 0.75) ** 2) if p > LONG / 2 else math.exp(-(max(p - 0.8, 0.0) / 1.9) ** 2)
+            hold = _soft((p - 3.2) / 2.6) * (1.0 - open_)
+            c = REST[i] + 0.55 * (GATHER[i] - REST[i]) * hold + 0.045 * turn(8, -0.5 * i)
+            bend[i], fan = c + (OPEN[i] - c) * open_, max(fan, open_)
+        goal = np.zeros(25)
+        goal[:15], goal[24] = soft(bend), 0.34 - 0.20 * fan
+        goal[15] = 0.22 + 0.34 * fan * fan + 0.03 * turn(8, 0.4)
+        goal[16], goal[17], goal[18] = 0.60 + 0.06 * turn(8, 0.4) + 0.12 * fan, 0.08 * turn(8, 0.9), 1.0
+        rel = _pair((0.16, 1.0, 0.16 - 0.06 * fan), AWAY, 13.9 + 1.1 * fan, yaw=-0.30, roll=-0.10 - 0.05 * turn(8))[n].copy()
+        rel[1, 3] += 0.7 * turn(8, 0.7 * side) + 1.2 * fan
+        return Told(goal, 1.0, rel, (0.0, -0.02, 0.72 + 0.10 * fan))
+
+
 class Hands:
     """gentle: they gather without making claws of the fingers."""
 

@@ -56,6 +56,8 @@ from stage import senses as _senses  # noqa: E402
 from stage.themedesk import ThemeDesk  # noqa: E402     the real theme desk (pure Python): storyboards from the mock's clips and models
 from stage.showpilot import ShowPilot  # noqa: E402     the real Full show (pure Python): it runs here as in the engine
 from stage.humanfly import HumanFly  # noqa: E402    hands-on flying: the real switchboard (pure Python)
+from stage.changes import Changes  # noqa: E402     who changed what, as in the engine
+from stage.focuschart import FocusChart  # noqa: E402     the chart to focus a lens by
 from stage.copilot import CoPilot  # noqa: E402     the real co-pilot (pure Python): proposals in PREVIEW, as in the engine
 try:
     from .dev_looks_midi import LooksMidiMixin  # noqa: E402
@@ -77,9 +79,9 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "mudra", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme",
-               "room_go", "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
-               "objcal", "automap", "loopset", "bake"} | OUTPUT_CMDS
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "focus_chart", "figures",
+               "room_go", "drop", "livehands", "mudra", "hands_play", "fairy", "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
+               "objcal", "automap"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -206,8 +208,6 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.vision_jobs, self.vision_steps = [], (0.4, 1.6)   # fake key-moment analyses (stage.visionjobs): what was asked; seconds queued, running
         # the starter pack ("Get starter loops"): GET /api/library/starter, POST /api/library/starter/start; fake downloads
         self.starter_n, self.starter_step = 50, 0.25       # how many fake clips, seconds per clip
-        self.loopsets, self.bake = [], dict(active=False, scene="", words="", made=[], failed=False)      # sets of loops (GET /api/loopsets) and a harvest
-        self.starter_groups, self.starter_groups_got, self.starter_asked = [], set(), None      # further groups: [{id, title, words, lean, clips, mb}]; what the last start asked for
         self.starter_offline = False                       # True: the pack cannot be reached (the manifest check is 502, a run fails)
         self.starter_free_mb = 90000.0                     # the free disk space the manifest check reports
         self.starter_stop = False                          # POST .../cancel
@@ -283,10 +283,20 @@ class Mock(TimelineMixin, LooksMidiMixin):
         # log, and do not count as the operator (select and showpilot do not either, as in the engine)
         self.showpilot, self.pilot_ops = ShowPilot(seed=0), 0
         self.who, self._cur_who = {}, None
+        self.focus = FocusChart()
+        from stage.play.desk import Desk                         # figures that play with the room: the real desk, without its picture
+        self.lean_active, self._fps, self.target_fps, self._post_job = False, 60.0, None, lambda fn: fn()
+        self._cmd_launch_cell = lambda cid, c, ts: self.dispatch(dict(c, unit=c.get("unit", "now")))
+        self._cmd_stop_layer = lambda cid, c, ts: self.dispatch(dict(c, unit="now"))
+        self.figures = Desk(self, Path(self._map_dir.name) / "figures.json")
+        self.changes, self.pilot_ids = Changes(), set()      # who changed what (stage.changes), as the engine keeps it
         self.theme_desk = ThemeDesk(lambda: ([dict(id=r["id"], name=r["slug"], tags=r["tags"]) for r in self.clips],
                                              [dict(name=m["name"]) for m in self.models]), post=lambda fn: fn(), spawn=lambda fn: fn())
         self.copilot = CoPilot(seed=0)                   # the co-pilot: its cues are applied at once, never logged, never the operator
         self.humanfly = HumanFly()                       # hands-on flying: the real switchboard, nothing to fly
+        self._hands_dir = tempfile.TemporaryDirectory(prefix="stage-dev-hands-")
+        from stage.livehands import pretend as _pretend  # Live hands: the real desk, with made-up hands and no camera (needs numpy)
+        self._pretend, self.livehands, self._hands_t = _pretend, _pretend.make(self._hands_dir.name), time.monotonic()
         self.anchor_files, self.anchor_recent = {}, []   # morph anchors: model name -> {points, provenance}
         self.anchor_agent, self.anchor_used, self.anchor_limit = None, 0, 15      # (a test sets an agent's name to try the allowance)
         self._tl_init()
@@ -294,6 +304,12 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._tl_publish()
         self.publish_structure()
         self.publish_live()
+
+    def _hands_packet(self):
+        t = time.monotonic()
+        self._pretend.step(self.livehands, t - self._hands_t)
+        self._hands_t = t
+        return self.livehands.packet()
 
     def _err(self, cid, cmd, error):
         """The name the engine's timeline code uses for reporting a problem."""
@@ -372,13 +388,14 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.log.append(c)
             if who is not None:                              # as the engine: who sent it ("agent" for an MCP server)
                 self.who[self.ids] = who
-            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place")):
+            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "focus_chart", "figures", "livehands")):
                 self.pilot_ops += 1
             return self.ids
 
     def pilot_submit(self, c):
         with self.lock:
             self.ids += 1
+            self.pilot_ids.add(self.ids)
             self.queue.append((self.ids, c))
 
     def _flash_limit_state(self):
@@ -451,6 +468,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
                     self.dispatch(c)
                 except Exception as ex:
                     self.err(0, "copilot", ex)
+                self.changes.note("copilot", None, c, True, time.monotonic())
         if self.copilot.proposal is not None:
             for c in self.copilot.placed(self.transport.state()) or ():   # an empty cue is taken back, as in the engine
                 if isinstance(c, dict) and c.get("cmd") == "uncue":
@@ -470,7 +488,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
 
     def err(self, cid, name, msg):
         with self.lock:
-            self.errors.append(dict(id=cid, cmd=str(name)[:32], error=str(msg)[:200]))
+            self.errors.append(dict(id=cid, cmd=str(name)[:32], error=str(msg)[:400]))
 
     # ---- frame
     def frame(self):
@@ -482,12 +500,17 @@ class Mock(TimelineMixin, LooksMidiMixin):
         for cid, c in batch:
             name = c.get("cmd") if isinstance(c, dict) else None
             self._cur_who = self.who.pop(cid, None)
+            source = "showpilot" if cid in self.pilot_ids else self._cur_who or "panel"
+            self.pilot_ids.discard(cid)
+            ok = True
             try:
                 self.dispatch(c)
             except Exception as ex:
+                ok = False
                 self.err(cid, name if isinstance(name, str) else "?", ex)
             finally:
                 self._cur_who = None
+            self.changes.note(source, None, c, ok, now)
         if not self.paused:                              # tempo_pause holds the beat (stage.clock.Clock.pause)
             self.beat += dt * self.bpm / 60.0 * (1.0 + self.nudge)
         b = self.beat
@@ -514,7 +537,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._clock_state = st
         self._tl_frame(st)
         self.lm_frame()                                  # MIDI: scan, drain, run what the controller did
+        self.figures.frame(types.SimpleNamespace(beat=b, beats_per_bar=4.0, phrase_beats=16.0), dt, sig)
         self.transport.tick(dt, dict(beat=b, bpm=self.bpm, epoch=self.epoch), sig)
+        self.figures.publish()
         if self.theme_desk.run is not None:              # as the engine: the chapter clock tells the Full show its chapter
             d = self.theme_desk.frame(int(b // 4), False, self.showpilot.on and not self.showpilot.paused)
             if d is not None or (self.showpilot.theme is None and self.showpilot.on):
@@ -634,11 +659,21 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
+        elif name == "fairy":                           # as stage/engine.py: checked, nobody is drawn here
+            from stage.mapping.fairies import State
+            State().ask(c.get("act"), c.get("at"), c.get("to"), c.get("when", "now"))
+        elif name == "drop":                            # as stage/engine.py; the mock's bar stands still
+            self.mapping.room.drop.press()
         elif name == "room_go":                         # as stage/engine.py, at once: the mock draws no wall
             from stage.mapping.room import clean_look
             for k, v in clean_look(c.get("look")).items():
                 if k != "model":
                     self.comp.apply(dict(cmd="set", path="comp/" + k, value=v))
+        elif name == "hands_play":                      # as stage/engine.py; the mock draws no hands
+            if isinstance(c.get("on"), bool):
+                self.comp.apply(dict(cmd="set", path="comp/room_play", value=float(c["on"])))
+            if isinstance(c.get("things"), list):
+                self.mapping.play_with(c["things"])
         elif name == "slot_skin":                       # as stage/engine.py: a slot_opts with the library clip as skin
             cid = c.get("clip_id")
             if cid in (None, ""):
@@ -753,13 +788,6 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.mapping.mudra_command(c)
         elif name == "surf":
             self.mapping.command(c)
-        elif name == "loopset":
-            if c.get("id") not in {d["id"] for d in self.loopsets}:
-                raise ValueError("no such set")
-        elif name == "bake":                            # the checks are the engine's; nothing is drawn
-            from stage.bake.cli import validate_cmd
-            got = validate_cmd(c)
-            self.bake = dict(active=got["op"] == "harvest", scene=got.get("scene", ""), words="Harvesting" if got["op"] == "harvest" else "", made=[], failed=False)
         elif name == "automap":                         # as stage/engine.py: the job itself, in a simulated room
             self.automap.command(c)
         elif name == "objcal":                          # as stage/engine.py: the store's own object calibration
@@ -822,6 +850,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.outputs.command(c)
         elif name == "lights":
             self.lights.command(c)
+        elif name == "figures":
+            self.figures.command(c, (self._cur_who or "panel", None))
+        elif name == "focus_chart":
+            self.focus.command(c, len(self.outputs.config()))
         elif name == "spout_out":
             self.spout_out.command(c)
         elif name == "osc_settings":
@@ -847,6 +879,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         elif name == "humanfly":                        # hands-on flying (stage.humanfly): the mock keeps the mode, it flies nothing
             self.humanfly.configure(c, time.monotonic())
             self.humanfly.axes = dict.fromkeys(self.humanfly.axes, 0.0)
+        elif name == "livehands":                        # the server passes no word for the panel: whoever is not an agent is the person
+            self.livehands.command(c, "agent" if self._cur_who == "agent" else "panel")
         elif name == "copilot_skip":
             self.copilot_apply(self.copilot.skip(tr.state()))
         elif name == "copilot_next":
@@ -1064,18 +1098,17 @@ class Mock(TimelineMixin, LooksMidiMixin):
             audio=audio, transport=self.transport.state(), meters=self.meters(), values=values,
             adjust=dict(pending=self.comp.pending_count()), values_next=values_next,
             selected=dict(layer=self.sel_layer, cell=self.sel_cell), errors=errors, timeline=self._tl_live(),
-            bake=dict(self.bake),
             show=dict(name=self.show, dirty=self.rev != self.clean_rev or self.val_dirty), fps=round(self.fps, 1),
             rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit, flash_limit_auto=self.flash_limit_auto, senses=dict(sn)),
             flash_limit=self._flash_limit_state(),
             room=room, lyrics=lyrics,
             obs=dict(on=bool(self.obs["on"]), dropped=0),
-            humanfly=self.humanfly.packet(time.monotonic()),
+            humanfly=self.humanfly.packet(time.monotonic()), livehands=self._hands_packet(),
             theme=self.theme_desk.status(),
             anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
-            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
-            outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(),
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), autopilot=dict(on=bool(self.transport.autopilot_on)), changes=self.changes.packet(time.monotonic()), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
+            outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(), focus_chart=self.focus.packet(), figures=self.figures.packet(),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state),
             lights=self.lights.packet())
         self.live.update(self.lm_live())
@@ -1167,19 +1200,18 @@ class Mock(TimelineMixin, LooksMidiMixin):
         n = sum(f"starter-loop-{i + 1:02d}-8b" not in have for i in range(self.starter_n))
         return dict(clips=self.starter_n, mb=round(self.starter_n * 20.6, 3), licence="CC BY-SA 4.0",
                     licence_url="https://creativecommons.org/licenses/by-sa/4.0/", missing=n, missing_mb=round(n * 20.6, 3),
-                    need_mb=round(n * 23.7 + 240, 1) if n else 0, free_mb=self.starter_free_mb, groups=[dict(g, missing=0 if g["id"] in self.starter_groups_got else g["clips"], missing_mb=0 if g["id"] in self.starter_groups_got else g["mb"]) for g in self.starter_groups])
+                    need_mb=round(n * 23.7 + 240, 1) if n else 0, free_mb=self.starter_free_mb)
 
     def starter_json(self):
         with self.lock:
             return {k: (list(v) if isinstance(v, list) else v) for k, v in self.starter.items()}
 
-    def starter_start(self, asked=None):
+    def starter_start(self):
         with self.lock:
             if self.starter["state"] == "running":
                 raise Reply(409, "the starter loops are already downloading")
             self.starter = self.starter_blank("running")
-            self.starter_stop, self.starter_asked = False, asked
-            self.starter_groups_got |= set((asked or {}).get("groups", []))
+            self.starter_stop = False
 
         def work():
             if self.starter_offline:
@@ -1352,7 +1384,7 @@ class MockAssistant:
             if c["status"] != "pending":
                 continue
             send = dict(c["cmd"], adjust=rec["target"])
-            self.mock.submit(send)
+            self.mock.submit(send, "assistant")
             c["status"] = "applied"
             out.append(i)
         return out
@@ -1506,8 +1538,8 @@ class Handler(BaseHTTPRequestHandler):
                 rel = unquote(path[8:])
                 f = (HERE / rel).resolve()
                 kinds = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-                         ".html": "text/html; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
-                if ".." in rel or f.parent != HERE or f.suffix not in kinds or not f.is_file():
+                         ".html": "text/html; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp"}
+                if ".." in rel or f.parent not in (HERE, HERE / "figures") or f.suffix not in kinds or not f.is_file():
                     raise Reply(404, "not found")
                 return self.send(200, kinds[f.suffix], f.read_bytes())
             if path.startswith("/thumb/"):
@@ -1515,6 +1547,10 @@ class Handler(BaseHTTPRequestHandler):
                 if rec is None or rec["id"] in m.no_thumbs:
                     raise Reply(404, "not found")
                 return self.send(200, "image/png", png(rec["hue"]), {"Cache-Control": "private, max-age=3600"})
+            if path == "/monitor/figures.jpg":                        # drawn by tools/figures_tab.py, when somebody wants real pictures
+                m.figures.watch()
+                if getattr(m, "figures_jpg", None):
+                    return self.send(200, "image/jpeg", m.figures_jpg)
             if path.startswith("/monitor/"):
                 if not m.monitors or path[9:] not in ("output.jpg", "preview.jpg"):
                     raise Reply(404, "not found")
@@ -1550,6 +1586,10 @@ class Handler(BaseHTTPRequestHandler):
                 m.lights_look()
                 m.lights.watch()
                 return self.js(m.lights.preview())
+            if method == "GET" and path == "/api/figures":
+                m.figures.watch()
+                rev, text = m.figures.text
+                return self.js({"unchanged": True}) if rev and q.get("rev", [""])[0] == rev else self.send(200, "application/json; charset=utf-8", text.encode())
             if method == "GET" and path == "/api/mapping":
                 rev, text = m.mapping.api()
                 raw = q.get("rev", [""])[0]
@@ -1558,9 +1598,14 @@ class Handler(BaseHTTPRequestHandler):
                 if raw != "" and int(raw) == rev:
                     return self.js({"unchanged": True})
                 return self.send(200, "application/json; charset=utf-8", text.encode())
-            if method == "GET" and path == "/api/loopsets":
-                from stage.bake.harvest import SCENES
-                return self.js(dict(sets=m.loopsets, scenes=[dict(id=k, title=x["title"], beats=x["beats"], tags=list(x["tags"])) for k, x in SCENES.items()]))
+            if method == "GET" and path.startswith("/api/livehands/"):   # as stage/server.py
+                if self.headers.get("X-Agent"):
+                    raise Reply(403, "the hands' camera belongs to the person")
+                if path == "/api/livehands/cameras":
+                    return self.js(dict(cameras=[dict(number=0, name="Integrated Camera"), dict(number=1, name="A phone (Windows Virtual Camera)")]))
+                if path == "/api/livehands/view":
+                    return self.js(m.livehands.view())
+                raise Reply(404, "no picture")
             if method == "GET" and path == "/api/automap":
                 rev, text = m.automap.api()
                 return self.js({"unchanged": True}) if q.get("rev", [""])[0] == str(rev) else self.send(200, "application/json; charset=utf-8", text.encode())
@@ -1782,7 +1827,7 @@ class Handler(BaseHTTPRequestHandler):
                                               confirm_external=d.get("confirm_external"), t0=time.monotonic()))
                     return self.js(dict(ok=True, job=len(m.vision_jobs)))
                 if path == "/api/library/starter/start":
-                    m.starter_start(json.loads(body.decode("utf-8")) if body else {})
+                    m.starter_start()
                     return self.js(dict(ok=True))
                 if path == "/api/library/starter/cancel":
                     m.starter_stop = True

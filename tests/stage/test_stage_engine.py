@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from loopkit import library as lk_lib  # noqa: E402
 from loopkit import sidecar as lk_sc  # noqa: E402
 from stage.mapping.room import NAMES as ROOM  # noqa: E402
+from stage.mapping.fairies import NAMES as FAIRIES  # noqa: E402
 from stage import engine as se  # noqa: E402
 from stage import library as sl  # noqa: E402
 from stage.clock import Clock  # noqa: E402
@@ -686,7 +687,7 @@ def test_live_values_cover_comp_layers_and_the_selected_layer_and_clip(env):
         return out
     settle(env)
     c = json.loads(env.structure()[1])["comp"]
-    want = ({"comp/master", "comp/crossfade"} | {f"comp/macro{i}" for i in range(8)} | {f"comp/{n}" for n in ROOM} | {f"layer/{i}/opacity" for i in range(4)}
+    want = ({"comp/master", "comp/crossfade"} | {f"comp/macro{i}" for i in range(8)} | {f"comp/{n}" for n in (*ROOM, *FAIRIES)} | {f"layer/{i}/opacity" for i in range(4)}
             | paths("layer/1", c["layers"][1]) | paths("clip/0/1/3", c["decks"][0]["slots"]["1:3"]))
     assert set(env.live()["values"]) == want
     v = env.live()["values"]
@@ -2710,3 +2711,9 @@ def test_hands_that_are_switched_on_stand_alone_unless_a_shape_is_asked_for_afte
     assert base("room_shape") == 2.0, "asked for with the hands there: both stay"
     send(env, dict(cmd="set", path="comp/room_hands", value=0.0), dict(cmd="mudra", names=["gyan"]))
     assert base("room_hands") == 2.0 and base("room_shape") == 0.0 and errors(env) == []
+    send(env, dict(cmd="mudra", names=[]), dict(cmd="mudra", save="wave", pose=[0.1] * 19), dict(cmd="mudra", names=["wave", "gyan"]), dict(cmd="set", path="comp/room_hands", value=0.0), dict(cmd="mudra", forget="wave"))
+    assert base("room_hands") == 0.0, "to forget a pose brings no hands"
+    send(env, dict(cmd="set", path="comp/room_shape", value=2.0), dict(cmd="set", path="comp/room_hands", value=2.0), dict(cmd="undo"))
+    assert base("room_hands") == 0.0 and base("room_shape") == 0.0
+    send(env, dict(cmd="undo"))
+    assert base("room_shape") == 2.0 and errors(env) == []

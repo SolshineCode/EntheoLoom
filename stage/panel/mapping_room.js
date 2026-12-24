@@ -4,7 +4,7 @@ import { h, btn } from './ui.js';
 import { cmd, sender, newGesture, getJson } from './api.js';
 import { M } from './mapping_state.js';
 import { seenPhoto } from './seen_photo.js';
-import { S, baseOf, paramInfo } from './state.js';
+import { baseOf, paramInfo } from './state.js';
 import { ROOM, roomLabel } from './room_words.js';
 import { makeControl } from './control.js';
 import { nfold } from './clip_opts.js';
@@ -21,6 +21,8 @@ const READY = [['One stone', 0, 'The model in the same stone as the wall: only l
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
 const NEON = ['room_act', 'room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_lift', 'room_true'];
 const HANDS = ['room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_apart', 'room_hand_y', 'room_hand_turn', 'room_hand_life', 'room_hand_skin'];
+const PLAY = ['room_play_life', 'room_play_knock', 'room_play_stroke', 'room_play_drum', 'room_play_press', 'room_play_pinch', 'room_play_draw', 'room_play_hold', 'room_play_throw'];
+const ACTS = [['knock', 'Knock'], ['stroke', 'Stroke a leaf'], ['drum', 'Drum'], ['press', 'Press the palm'], ['pinch', 'Pluck a line'], ['draw', 'Draw'], ['hold', 'Hold'], ['throw', 'Throw']];
 const KINDS = [['Lines', 0, 'Bands of colour that flow round the outlines.'], ['Eyes', 1, 'Eyes open wherever one fits whole, and all of them watch the same moving point.'],
   ['Blocks', 2, 'The walls become blocks that push out into the room, lit from the side.'], ['Lamp', 3, 'On a trunk, a bush, rocks: a lamp wanders round and the true form throws shadows. Needs a scan of the form, or outlines drawn by hand.'],
   ['Waves', 4, 'On a trunk, a bush, rocks: thick bands of light that bend over the true form.'], ['Crystals', 5, 'On a trunk, a bush, rocks: crystals grow out of the surface.'],
@@ -36,7 +38,25 @@ function control(name) {
 }
 export const roomOn = () => (baseOf('comp/room_on') || 0) > 0.002;
 
-let switchBtn = null, kindBtns = [], thingsBtn = null;
+// The drop (stage/mapping/drop.py): one button; the live packet says how many beats are left.
+let dropBtn = null;
+export function dropWords(d) { return d && d.state ? 'DROP in ' + d.beats + (d.beats === 1 ? ' beat' : ' beats') : 'Drop'; }
+export function paintDrop(live) {
+  if (!dropBtn) return;
+  const d = live && live.mapping && live.mapping.drop, on = !!(d && d.state), text = dropWords(d);
+  if (dropBtn.textContent !== text) dropBtn.textContent = text;
+  dropBtn.classList.toggle('on', on);
+  dropBtn.setAttribute('aria-pressed', String(on));
+}
+function dropRow() {
+  dropBtn = btn('Drop', () => cmd({ cmd: 'drop' }), 'toggle', { 'aria-pressed': 'false',
+    title: 'The wall goes dark for two beats and bursts open on the next bar. Hands that play, or a chosen clip with hands, come out on it. Press again before the beat to take it back. It needs to know the tempo: tap it, and RESYNC on the one.' });
+  return h('div', { class: 'row-inline', 'data-ui': 'mapping.drop' }, dropBtn);
+}
+
+let switchBtn = null, kindBtns = [], thingsBtn = null, playBtn = null, playPick = null, playAt = null, playKey = '';
+const playOn = () => (baseOf('comp/room_play') || 0) > 0.5;
+const surfaces = () => { const o = M.data && (M.data.outputs || [])[0]; return ((o && o.surfaces) || []).filter((s) => s.enabled !== false); };
 export function paintRoom() {
   paintMudras();
   if (!switchBtn) return;
@@ -44,8 +64,8 @@ export function paintRoom() {
   switchBtn.textContent = on ? 'On' : 'Off';
   switchBtn.classList.toggle('on', on);
   switchBtn.setAttribute('aria-pressed', String(on));
+  if (playBtn) { playBtn.classList.toggle('on', playOn()); playBtn.setAttribute('aria-pressed', String(playOn())); paintPlay(); }
   const kind = Math.round(baseOf('comp/room_kind') || 0);
-  if (harvestWords) harvestWords.textContent = (S.live && S.live.bake && S.live.bake.words) || '';
   const things = (baseOf('comp/room_things') || 0) > 0.5;
   thingsBtn.classList.toggle('on', things);
   thingsBtn.setAttribute('aria-pressed', String(things));
@@ -83,17 +103,28 @@ function changeRow() {
   return h('div', { class: 'row-inline', 'data-ui': 'mapping.room_change' }, h('span', { class: 'clabel', text: 'Next look' }), pick, go);
 }
 
-// The look as it stands, drawn as a loop into the library (command `bake`, stage/bake/job.py). It stands in a room of our own there, not in the mapped one.
-let harvestWords = null;
-function harvestRow() {
-  const bpm = h('input', { type: 'number', class: 'num', min: 60, max: 200, step: 1, value: Math.round((S.live && S.live.clock && S.live.clock.bpm) || 120), 'aria-label': 'Tempo of the loop' });
-  const beats = h('select', { class: 'sel', 'aria-label': 'Length of the loop' }, [8, 16, 32].map((n) => h('option', { value: n, text: n + ' beats' })));
-  beats.value = '16';
-  harvestWords = h('span', { class: 'dim hint', role: 'status', text: '' });
-  return h('div', { class: 'row-inline', 'data-ui': 'mapping.room_harvest' },
-    btn('Harvest this look as a loop', () => cmd({ cmd: 'bake', op: 'harvest', scene: 'look', bpm: Math.min(200, Math.max(60, Number(bpm.value) || 120)), beats: Number(beats.value) }), 'small',
-      { title: 'Draws blocks or neon, as set here, as a small loop into the library, with a set whose light follows the bass. It takes minutes and shares the graphics card, so not during a show. The loop shows a room of its own, not yours.' }),
-    bpm, h('span', { class: 'dim', text: 'BPM' }), beats, harvestWords);
+// Drawn hands that touch the real things (stage/mapping/handplay.py): the switch, one action now, and which things.
+function paintPlay() {
+  const list = surfaces(), only = ((M.data && M.data.play_with) || []).filter((i) => list.some((s) => s.id === i)), key = JSON.stringify([only, list.map((s) => [s.id, s.name])]);
+  if (key === playKey) return;
+  playKey = key;
+  const was = playAt.value;
+  playAt.replaceChildren(h('option', { value: '', text: 'It chooses' }), ...list.map((s) => h('option', { value: String(s.id), text: s.name || 'Surface ' + s.id })));
+  playAt.value = list.some((s) => String(s.id) === was) ? was : '';
+  playPick.replaceChildren(...list.map((s) => { const name = s.name || 'Surface ' + s.id, on = only.includes(s.id);
+    return btn(name, () => cmd({ cmd: 'hands_play', things: on ? only.filter((i) => i !== s.id) : [...only, s.id] }), 'toggle small' + (on ? ' on' : ''),
+      { 'aria-pressed': String(on), 'aria-label': 'Hands play with ' + name, title: 'With none chosen the hands play with all of them.' }); }));
+}
+function playPart() {
+  playKey = '';
+  playBtn = btn('Hands play with the room', () => cmd({ cmd: 'hands_play', on: !playOn() }), 'toggle',
+    { title: 'Two hands come out of the wall and turn to the real things: they knock on the wall, stroke the leaves, drum on the table, on the beat, and the light there answers. Switches to Neon unless Blocks are shown.' });
+  playAt = h('select', { class: 'sel', 'aria-label': 'Where the hands do it', title: 'The thing one action is for.' });
+  playPick = h('div', { class: 'row-inline', 'data-ui': 'mapping.play_things' });
+  const now = ACTS.map(([act, text]) => btn(text, () => cmd({ cmd: 'hands_play', do: act, when: 'bar', ...(playAt.value ? { at: Number(playAt.value) } : {}), ...(playOn() ? {} : { on: true }) }), 'small',
+    { 'aria-label': 'Hands now: ' + text.toLowerCase(), title: 'Once, on the next bar the hand can reach.' }));
+  return [h('p', { class: 'dim hint', text: 'On trial: look at it on your own wall before you show it to anybody. The pilots never switch it on.' }), h('div', { class: 'row-inline' }, playBtn), h('div', { class: 'row-inline', 'data-ui': 'mapping.play_now' }, h('span', { class: 'clabel', text: 'Now' }), playAt, now),
+    h('div', { class: 'row-inline' }, h('span', { class: 'clabel', text: 'Only with' }), playPick), ...PLAY.map(control)];
 }
 
 export function roomCard() {
@@ -104,15 +135,17 @@ export function roomCard() {
     { 'aria-label': 'Room shows ' + text.toLowerCase(), title }));
   thingsBtn = btn('On things too', () => sender.sendNow({ cmd: 'set', path: 'comp/room_things', value: (baseOf('comp/room_things') || 0) > 0.5 ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Leaves and objects get looks too', title: 'Every leaf and object gets a look of its own: veins, scales, stripes, running light and more. Each surface can choose one.' });
-  paintRoom();
-  return h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
+  const card = h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
-    changeRow(), harvestRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
+    dropRow(), changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
     nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), ...mudraPicker(), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),
+    nfold('roomplay', 'HANDS PLAY (TRIAL)', 'mapping.room_play', () => '', playPart()),
     nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [seenPhoto(), ...SEEN.map(control),
       h('p', { class: 'dim hint', text: 'Set the place where people sit. Relief near the wall holds from everywhere. What is drawn deep behind the wall is right from this one place only.' })]),
     nfold('roomeyes', 'EYES', 'mapping.room_eyes', () => '', EYES.map(control)),
     h('p', { class: 'dim hint', text: 'It is drawn on the projector only: the preview and recordings show the film without it.' }));
+  paintRoom();
+  return card;
 }

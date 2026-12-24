@@ -30,7 +30,7 @@ The panel flags most of these on its own: a red bar on OUTPUT says why, with a b
 | Cause | How to tell | Fix |
 |---|---|---|
 | Master is at 0 | Red bar "MASTER is at 0: the audience sees nothing." The Master fader has a red outline. | Press **Raise master**, or drag Master up. |
-| BLACKOUT is on | Red bar "BLACKOUT is on: the audience sees nothing." The button reads RESTORE. | Press **Restore** on the bar, or RESTORE in the middle bar (Shift+B in the panel, B in the output window). |
+| BLACKOUT is on | Red bar "BLACKOUT is on: the audience sees nothing." The button reads RESTORE. | Press **Restore** on the bar, or RESTORE at the top right (Shift+B in the panel, B in the output window). |
 | The playing layer is at 0% opacity | Red bar "... plays on Layer N, which is at 0% opacity: it does not show." The row is dimmed. | Drag that layer's opacity fader up. |
 | The layer is bypassed | The bar says "is bypassed". **B** is lit on the layer strip. | Press **B** again. |
 | Another layer is soloed | The bar says "is hidden by a solo". **S** is lit on another layer. | Press **S** on the soloed layer, or solo this one too. |
@@ -220,7 +220,7 @@ It is optional. Without it the co-pilot uses its own ideas and everything else w
 - **You started with `--no-midi`.** Restart without it.
 - **Check the port.** `entheoloom devices` lists MIDI in and out. If your controller is not there, Windows does not see
   it: try another cable or USB port, and close other programs that may hold the port.
-- **Give it a few seconds.** Stage looks for new ports every 3 seconds. Press **MIDI** in the middle bar: the dot is lit
+- **Give it a few seconds.** Stage looks for new ports every 3 seconds. Look at **MIDI** at the bottom: the dot is lit
   when a controller is connected.
 - **DAW and "MIDI Through" ports are ignored** on purpose.
 - **It is found, but the pads do the wrong thing.** None of the profiles has been checked on real hardware yet.

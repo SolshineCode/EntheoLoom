@@ -49,7 +49,7 @@ def test_one_tap_is_ordinary_commands_that_the_composition_takes():
 
 
 def test_the_captured_scenes_are_what_was_asked_for():
-    names = {n for n in H.SCENES if not n.startswith("mudra-") and not n.endswith("-facing")} - {"hands-glow", "blocks-corner-calm", "bricks-plain-calm", "bricks-jaguar-pixel-calm", "bricks-jaguar-stone-calm"}
+    names = {n for n in H.SCENES if not n.startswith("mudra-") and not n.endswith("-facing")} - {"hands-gentle", "blocks-corner-calm", "bricks-plain-calm", "bricks-jaguar-pixel-calm", "bricks-jaguar-stone-calm"}
     assert {"blocks-front", "blocks-corner", "jaguar-pixel-front", "jaguar-pixel-corner", "jaguar-stone-front", "jaguar-stone-corner", "bricks-plain", "bricks-jaguar-pixel", "bricks-jaguar-stone", "hands"} == names
     for n in names:
         for size, wh, fps in (("full", (1920, 1080), 60), ("small", (852, 480), 30)):

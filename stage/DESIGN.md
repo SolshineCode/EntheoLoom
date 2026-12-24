@@ -2,8 +2,8 @@
 
 Stage is the live performance program: pick loops from the library, layer them, attach effects, make any
 control follow the sound, cue columns ahead and fire them on the beat, send the result to the projectors.
-Screen layout: the "show screen" wireframe (monitors left, clip grid top right, middle bar with decks / tempo /
-crossfader, then Layer panel, Clip panel and a Library / Effects / Sources browser).
+Screen layout: tabs along the top; the first, Stage, is laid out like a clip launcher (grid, AI lane, bar, then monitors, Layer panel, Clip
+panel and browser). See "Tabs, the AI lane and who changed what", and `docs/PANEL_MAP.md` for every place.
 
 Stage is a new program. It imports `loopkit` (the loop library contract) and nothing from the existing engine.
 Pieces copied from the engine carry a header line naming the source file and date.
@@ -359,15 +359,42 @@ which. JSON bodies are capped at 256 KB; a POST carries at most 64 commands.
 | `GET /api/recordings` | `{"recordings": [{name, bytes, mb, secs, mtime}]}`: the last 20 recordings, newest first (see "Recording a performance") |
 | `GET /api/isf` | `{"folder": "isf", "shaders": [{name, label, kind, credit, controls, state, reason?, ms?}], "issues": [{name, file, reason}]}`: the ISF shaders of the library (see "ISF shaders"); `state` is ready, checking, failed or unchecked |
 | `GET /api/models` | `{"models": [{id, name, size}]}`: the 3D model clips, `.glb` files in `<library>/models` (see "3D model clips") |
-| `GET /api/loopsets` | `{"sets": [stage.loopsets, each with missing], "scenes": [{id, title, beats, tags}]}`: sets of loops, and the scenes that can be harvested |
 | `GET /api/sources[?cameras=1]` | `{"sources": [{id, name, kind, size: [w, h], ok, reason?}]}`: live video inputs (see "Live sources") |
 
 ### `stage/panel/` (browser, no build step)
 
-Plain HTML, CSS and JavaScript modules served as static files. Layout: the "show screen" wireframe. The panel
+Plain HTML, CSS and JavaScript modules served as static files. Layout: the tabs of the next section. The panel
 polls `/api/live` about 15 times a second, takes fader positions from `values`, refetches `/api/structure` when the revision changes, and sends
 commands in small batches (a fader drag sends at most 30 commands a second, the latest value winning, all
 with one gesture id `g` so the drag is one undo step).
+
+### Tabs, the AI lane and who changed what (`tabs.js`, `tabs.css`, `ai_view.js`, `ai_state.js`, `sound_page.js`)
+
+- **One page, seven layouts.** The regions (`#monitors`, `#grid`, `#midbar`, `#layerpanel`, `#clippanel`, `#browser`, ...) are built once. `tabs.js` puts the
+  tab's name on the body (`data-tab`), and `tabs.css` says per tab which regions show and where (named grid areas). A region is never built twice,
+  so there is one BLACKOUT button, one master, one set of MIDI targets. A new tab is a line in `TABS` and a block in `tabs.css`.
+- `setTab(name)` is the only way to change it. The address (`#mapping`) wins over the last tab of this browser (`localStorage` `stage.tab`); a tab
+  the person chose is a new history entry. `setView` (the keys G and M) and the tabs follow each other. `onTab(name, fn)` tells a page when it opens and closes:
+  Setup and the MIDI screen are built when their tab opens and taken away when it is left, as their sheets were.
+- **`#topbar`** (`.vital`: tempo, TAP, pause, master, FREEZE, BLACKOUT; `#who`) is the same on every tab, at the same pixels. `#footbar` holds the hint bar, undo, files, recording.
+- **Keys.** The keys of the show work on every tab. Editing keys do nothing on AI, Sound & MIDI and Setup: what they change is out of sight.
+- **Who plays** (`ai_state.js`, pure): `whoPlays(live)` -> `you | proposes | playlist | ai | paused`. **TAKE OVER** sends `{"cmd": "showpilot", "on": true, "pause": true}`: the Full
+  show pauses as if a control had been touched, with nothing moved (a scene already scheduled still lands); `resume: true` hands back; `pause` never starts it. It also switches the clip autopilot
+  off (HAND BACK in the same browser switches it on again) and stops a repeating Assistant.
+- **Who changed what** (`stage/changes.py`): the live packet's `changes` is the last six, oldest first: `{n, by, name, cmd, ok, ago}`; `by` is `you | ai | playlist | other`, from
+  the same source words as the session log, never a guess. `cmd` holds addresses, switches and numbers, no free text. A drag is one entry. The panel keeps the last 60 it has seen.
+- **`#ai-control-slot`** in the lane and **`#ai-control-card`** on the AI tab are empty: the place for the AI CONTROL fader (`docs/AGENTS.md`). `whoPlays` is where its level would come in.
+- Colours: orange is live, blue is preview / next, violet (`--ai`) is an AI.
+
+### The focus chart (`stage/focuschart.py`, `focus_chart.js`)
+
+`{"cmd": "focus_chart", "on": bool, "output"?: 0.., "kind"?: "bright" | "dim" | "inverted" | "grid"}`: a still picture to turn a projector's lens by, on one output
+or (without `output`) on all. Letters from 120 to 24 px, rings, a border, and groups of lines 1, 2 and 3 real pixels thick; `grid` has square cells and
+circles to see keystone. It is made for the window's framebuffer size and drawn with `texelFetch`, one chart pixel on one projector pixel, after the mapping, the
+key list and the pairing code, and after the recorder and the monitors have their picture. Only BLACKOUT is above it. Pillow draws it on a thread of its own with the
+bundled Montserrat; the render thread uploads it once per size and kind. Never saved, off at every start, not an edit (no undo), does not pause the
+Full show, and never on an AI's allowlist. Live packet: `focus_chart: {on, outputs, kind, kinds, error}`. The panel has one row (Setup, Mapping > Calibration aids,
+the phone's Status section) and a note on every tab while it is on.
 
 ### Importing videos (`stage/importer.py`, the two library import routes)
 
@@ -590,8 +617,8 @@ not counted).
 ## Timeline view (arrangements)
 
 Requested 2026-12-06. The grid is for playing by hand; the timeline is for arranging: the same layers shown as
-horizontal tracks against bars, with things placed on them. The panel's top-right region switches between
-GRID and TIMELINE; everything else (monitors, middle bar, panels, browser) stays.
+horizontal tracks against bars, with things placed on them. The Stage and Timeline tabs are the same page
+with one or the other in the big region; everything else (monitors, middle bar, panels, browser) stays.
 
 What can be placed (`stage/timeline.py`, pure Python):
 
@@ -1064,6 +1091,31 @@ across the leaf, the leaf's number); `thing_look` draws from it. Leaves are the 
 Another look joins with a value in `room.LOOKS` and a branch in
 `room.GLSL`, and shares these controls. Lean Mode draws it without waves and fine lines, or not at all where post effects are off (`room_look` in `stage/lean/gate.py`).
 
+### Hands that play with the room (`stage/mapping/handplay.py`, `touches.py`, `things.py`)
+
+`comp/room_play` lets the drawn hands turn to the real things and touch them on the beat; the light there answers. With neon and with the block wall; it brings a pair of hands along.
+Three parts that know little of each other:
+
+- `things.py`: what lies in the picture, from the mapping alone: place, outline, nearest edge, the way along a leaf, upper edge, draw order, leaves of a plant, lookup by words. One
+  `Finder` for all, `mapping.room.things`; it works beside the show. Kind (leaf, pot, table) and how dark a thing is are guesses from its name and form.
+- `touches.py`: `Touch` (where, how, how hard, by whom) and `Answers` (`mapping.room.touches`): ripple, tremble, glow, sparks, print, pull, trail. It does not care who touched. Its GLSL
+  displaces where neon looks its pattern up, so real lines bend and tremble, and moves the blocks. Nothing touched: one comparison a pixel.
+- `handplay.py`: `ACTS`, each a function of the seconds since its first contact (knock, stroke, drum, press, pinch, draw, hold, throw), and `Player`, which chooses who, what, where and
+  when. A reach begins early enough for the contact to fall on the beat; the hands take turns; phrases of 3 to 5 acts end in a rest.
+
+**An arm, not a hand that is put somewhere** (`arm.py`). For every act the arm comes out of the wall at one place, reaches the thing with its fingertip in one curve, and goes back in. The arm is
+built from the wall outwards: that place, a straight forearm that slides and swings, a wrist (50 degrees at most, 15 sideways), the hand. `solve` finds the posture that brings the fingertip to the
+target exactly; there is one or there is none. `Player._root_for` looks for a place in a bare wall from which the act can be done as a person would, seen whole and in front of everything, and
+`_rehearsed` tries the whole act in thought: posture, picture, other walls, haste. If nothing fits, another target, the other hand, or nothing. Hands that moved freely go into the wall first.
+`tests/stage/anatomy.py` watches the drawn hands from outside in five rooms and says in how many frames they did what no person could.
+
+**The print of a palm** is the drawn hand itself, taken at the moment it touches (`Touch.shape`, `Neon.stamped`), as soft light that fades.
+
+**A person's own hands** (`Hands.live`) touch too: index and middle fingertip that come onto a thing, and a quick tap towards the wall. Hand play leaves a hand alone that `live` moves.
+
+**Command** `hands_play`: `{on?: bool, things?: [names or ids; [] all], do?: action, at?: thing, when?: now|beat|bar|phrase, hand?: left|right}`. `do` asks for one act, soon. The chosen
+things are kept in the mapping's file (`play_with`). `stage_hands_play` is the same for agents. Hand play is on trial: no pilot switches it on or asks for an act, and the assistant only when the operator does.
+
 ### The room in 3D (`stage/rig/roomfit.py`, `roomout.py`)
 
 `roomfit.solve` takes scans from several webcam places. Every projector pixel is a ray, and all webcams that see its light must agree how far along it lands: a
@@ -1073,12 +1125,53 @@ shows what the model cannot explain. It raises `TooLittle` for one view, one fla
 and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
 picture at the projector pixel's own place.
 
+### Room looks as layers (2026-12-23; built so far: steps 1 and 2)
+
+**What a person gets.** Lines, eyes, the block wall, neon and the hands are also sources in the grid, beside films, models and scenes of figures: `gen:room_lines`, `gen:room_eyes`, `gen:room_blocks`, `gen:room_neon`, `gen:room_hands`. A cell holds one look with its own controls
+(`clip/.../gen/<name>`, the names of the Room look without `room_`), so launching, columns, NEXT, drivers, MIDI, undo and saving work as for any clip, and several looks can be on at once. The hands are a source of their own, or they could never stand before a wall of blocks that hides the neon. The Room look
+(`comp/room_...`) stays as it is and lies underneath.
+
+**The picture it has to pass** (step 2): a film, over it neon, over that the brick wall, over that the hands. The film and the neon lines shine through the joints between the blocks and nowhere else, the hands stand before everything. As a test (pixels in a joint, on a block, on a hand) and as a picture of the real layout.
+
+**Where they are drawn.** A film goes into the program picture and is then bent onto the surfaces. A room look belongs to the projector's own pixels, or its lines would miss the real edges. So it is drawn after the surfaces, over the finished picture, as scenes of figures are. Both are in ONE list, in the
+grid's order from the bottom up: `room.over`, `Item(kind, source, much, blend, uid, layer)`, made by `room_layers.items` from the plan. `much` is layer, clip and transition; **master comes in once, in the output pass**, because every output has its owner. Blackout is held there as well. An error costs one item, not
+the list. In Lean Mode looks are not drawn, figures are.
+
+**The order that cannot be kept.** A film in a layer above a look lies below it, and an effect layer above a look works on the film alone. That is only without consequence when both layers are `add`: light upon light has no order. As soon as the look covers (blocks, the dark behind the hands), darkens or screens, or
+the film does anything but add, the picture is another one than the grid shows. `room_layers.below` names these layers. The panel says it where it happens: a small mark on the cell, and in the strip of its layer "Lies under the room look in layer 2: films go onto the walls first." The live packet carries it (`mapping.below`).
+
+**Transitions, freeze, flash limiter, edge blend.** A look has no edge to wipe along, so in every transition the old one goes as the new one comes (`_seen`). A freeze holds the list itself. The flash limiter works on the films and does not see what is laid over them; while it is on, a look comes, goes and changes its
+strength by at most its whole range a second (`room_cells.CALM`). Looks are laid on before the edge blend. All block walls of a window share their programs (`blocks.programs`).
+
+**Touches.** When a figure touches a real thing, one look answers with its light: the uppermost block wall or neon in the grid, else the Room look underneath, else none, and then the figures keep their own marks (`room_layers.answers`).
+
+**Film and blocks.** The Room look's own wall hides everything. In a cell it is drawn with open joints (`joints` in `blocks.py`): they end at the wall, let through what lies below with a little shade (and about one block in seven is not there at all), and the blocks are cut to the walls, so that things before them keep their picture. With `multiply` what lies below lights the blocks. **Target** `on`: 0 everything, 1 the walls, 2 the things, 3 and more one surface.
+
+**In steps, each a commit of its own:**
+
+1. The list, figures move into it with nothing changed for them, the mark in the panel.
+2. `gen:room_neon`, `gen:room_blocks`, `gen:room_hands` (`room_cells.py`: every playing cell has a state of its own: clock, sweeps, hands; the room, the viewer's place, the 3D model and the held gesture are the show's), each drawn into one texture and laid over (`laying.py`) with opacity and the blends alpha, add, screen, multiply. Master dims the light of a look and not what it hides. The picture above: `test_the_owners_picture...`.
+3. `gen:room_lines`, `gen:room_eyes`, and `on`.
+4. One depth: everything solid says how far it stands out from the wall on the way to the viewer (`facing.Space.nearness`: 1 the wall, 0 the viewer), so that a hand passes before one block and behind another. Figures are drawn into a target of several samples whose depth nobody can read afterwards; they would need
+   it resolved. To be measured first.
+5. Effects and masks of the layer on a room look, through the compositor's own chain.
+6. **Films above a look, as the grid shows them.** What it takes: the grid is cut where films and looks alternate; every group of films above a look is rendered by itself, on black with its alpha kept (today the program picture has none that means anything after the last layer), carried onto the surfaces with that alpha, and
+   laid over the looks below it. So for each such group one more pass of the compositor and one more surface pass, two more pictures in the program's size, a surface shader that hands alpha on (soft edges, cut-outs, borders), and the show's effects, soft highlights and the flash limiter moved behind the last group, or they would see
+   only the lowest. Effect layers then work on their group and what lies below. One extra group a frame is probably what a small card can carry. The mark in the panel goes away where the order is kept.
+
+**The drop** (`drop.py`, command `drop`, `{unit?, on?}`): the wall goes dark for the last two beats and bursts open on the next line. It draws nothing: it takes hold of how far the phrase is open (`Sweeps.act`), which neon and the blocks of a cell follow anyway; looks without a phrase follow with their brightness (`Drop.light`). It lets go
+where the phrase is wide open by itself, so the change-over is not seen. Its time stands in a freeze, and a bar line that passed meanwhile is not made up for off the beat. Hands follow `Drop.come` (in, then out so that the fingers break through on the line). Hands that are only chosen get a cell in the dark, unseen, so that they have found
+their place (`Hands.ready`), and are launched on the line: before that there is nothing to take back.
+
+**Limits.** At most 4 room looks a frame; the upper ones stay (`room.left_out` knows the others; the panel does not say it yet). Looks and figures are on the main output only; preview and recordings do not have them. Without such a cell nothing of this is computed, compiled or
+drawn. **Cost** on the graphics card at 1920 x 1080 (GTX 1650 Ti Max-Q, off screen, a measured room): film alone 0.9 ms, with neon 2.2, with the wall of blocks 3.9, with the hands 5.1. The frame time in the running program is not measured yet.
+
 ### Neon contours (`stage/mapping/neon.py`, `facing.py`, built 2026-12-23)
 
 `room_kind` 6, the shader's look 17 (a surface's `look`: `neon`). Only the real outlines light up, in the dark. `Fields` works out, beside the show and once for a mapping, one picture at the
 projector's size: for every pixel the distance to its part's outline (exact, not by whole pixels, so lines are even), the way along that outline counted both ways from its top (so patterns are
 mirrored), the place along and across the part, and the part's number. `NEON_FS` draws nested lines, dashes, hexagon rosettes, rings or strands from it. `Sweeps` holds the choreography: a front runs
-out on strong beats and switches each part to its next state (colour, dark, filled). With a measured form (`form.npz`, stage.mapping.forms) `room_true` says whether the drawn shapes or the form
+out on strong beats and switches each part to its next state (colour, dark, filled). With a measured form (`form.npz`; `stage/mapping/forms.py` comes with the organic-forms branch, without it `room_true` changes nothing) `room_true` says whether the drawn shapes or the form
 win; `round_pieces` finds where a form is truly not flat. Cloths and things get more light (`room_lift`).
 
 **Solid things** (a 3D model, the hands) are drawn into the real room: `facing.Space` holds the walls, the lens and the viewer's place; `Space.matrix(wall)` carries a point to the projector's pixel
@@ -1126,6 +1219,20 @@ sampler of its own (`wallover`), so it lies over any look, and what it hides com
 
 `State.raise_` (`surf` op `wall`, `rise`: `go` | `stop`; or `room_rise_again` alone) scales `room_depth` smoothly. Cost at 1920 x 1080 on a GTX 1650 Ti Max-Q with nothing else on the card: the wall 7 ms, the transition 9 ms at most. The second sample of a pixel is
 taken only where the first ones differ from their neighbours.
+
+### Fairies (`stage/mapping/fairies.py`, `fairy_draw.py`, `hiding.py`)
+
+Small glowing figures that live behind the mapped things. They lie over whatever the surfaces show (`output_pass._fairies`, after the surface pass and before the edge blend), on the main window's output; preview, recordings and other windows do not have them. The controls are
+`comp/fairy_...`; the command `fairy` (`{act, at?, to?, when?}`: peek, caught, cross, wave, land, sleep, whirl, hide, and for two chase, hands, whisper; things by name, number or words; now, beat, bar, 4bars, phrase) asks for one act, also while they are off: then one comes, does it, hides and is gone.
+
+`hiding.py` is the trick and serves any drawing. `Cover`: for every output pixel the signed distance to the nearest edge of what hides (exact to a part of a pixel within 7 px of the drawn outline, nothing smoothed) and the number of that thing; worked out beside the show from `things.Things` when the mapping
+changes. A shader includes `hiding.GLSL` and multiplies by `veil(front)`: nothing on a thing that hides, `fairy_edge` px (2) dark beside it, `front` the one thing the figure stands before. Beyond the surfaces nothing is drawn. `surface["fairy"]`: auto, behind, front, off.
+
+`fairies.py`: `spots` are places along the edges with enough behind them to crouch and enough before them to fly out. The acts are functions of (u, where it was, where to, seed) without a clock, in half widths of the picture; `Life` strings them together, times them and lets the body follow on springs. `before`
+changes only while the figure does not touch that thing, and a figure appears and goes only while it is covered. `Upright` turns each figure so that the viewer's place sees it upright (`facing.Space`). A new mapping: the hidden ones move unseen, the others make for a new place.
+
+`fairy_draw.py`: a figure is 20 round limbs, 14 petals and 4 wings. The processor sends its joints; one small pass (`BONES`) bends them, the figure's shader draws them into the rectangle that holds it. Wings are drawn at five moments of a beat at once, so that they blur and do not flicker.
+Where the viewer's place is known, they avoid looking out on the side on which a thing's shadow shows. Shadows are not measured.
 
 ### `GET /api/mapping?rev=N`
 
@@ -1783,7 +1890,7 @@ time limit. The direction changes only the effective style and the favoured word
 (never `ai`); an answer that switches it on is rejected unless the operator's own request asks for the full show or the show pilot
 (`assistant.asks_for_showpilot`), as for the autopilot.
 
-**Panel.** A FULL SHOW button under AUTO PILOT at the end of the middle bar's first row (the two share the room of one button,
+**Panel.** A FULL SHOW button beside AUTO PILOT in the AI lane (the two share the room of one button,
 so the bar keeps two rows at 1280 x 720; `data-ui="midbar.showpilot"`, `showpilot.js`): lit orange while it plays, outlined orange
 while paused. It opens a popover: Start / Stop (Hand back while paused), Style (Calm, Flow, Peak), Change
 (every 4, 8, 16, 32 bars), After you touch (never, 8, 16, 32 quiet bars), "Let the AI set direction", and a status line ("Full show:
@@ -2026,7 +2133,7 @@ taking one puts it back to `every_bars`. Next idea counts in `nexts`, not as ign
 rejected unless the operator's own request asks for the co-pilot (`assistant.asks_for_copilot`, the word "co-pilot" / "copilot").
 The manual grew to about 30.7 KB: the second size test now uses the same 31,000 limit as the first.
 
-**Panel.** A CO-PILOT button beside AUTO PILOT / FULL SHOW in the middle bar (`data-ui="midbar.copilot"`; the three share the room
+**Panel.** A CO-PILOT button beside AUTO PILOT / FULL SHOW in the AI lane (`data-ui="midbar.copilot"`; the three share the room
 of about one and a half buttons, the layout tests at 1280 x 720 and 1440 x 900 still pass), lit blue while on, with a white
 underline while an idea is shown. Its popover: Switch on / off, Propose (every 4, 8, 16, 32 bars), From (Pilot, AI, Both), Expires
 (after 2, 4, 8, 16 bars), the keys, and a status line ("Co-pilot: idea in PREVIEW: GO takes it. Taken 2, ignored 1."). A change sends
@@ -2650,6 +2757,17 @@ processor time in 2 s while working and 0.0 s in the 2 s after Stop.
 **Not done.** No test with a person's real requests during a set. No test of the compact context with other small
 models. The examples are always about opacity and glow, so the model has seen no worked launch or 3D example. A
 larger show (more than six layers, more than four ready clips) is cut to the first ones and the model is not told.
+
+## Assistant: a manual in pages (planned 2026-12-23, not built)
+
+The manual is at its limit: 37,234 of 37,300 bytes. The limit was 37,000 until commit 42adb3f (figures) raised it, when live hands, hand play, fairies and figures came together. That bought days, not room. So three parts become pages of their own: **3d** (looks and flying of
+models, morphs, the model commands, 3.4 KB), **timeline** (1.8 KB), **motions and selections** (2.9 KB). One line for each stays: what it is for, and its name. The first page is then about 29.5 KB.
+
+- The program adds a page by itself when the state or the request calls for it. In doubt it adds it: a few KB cost less than a second round. The guess has to work for other languages and loose wording.
+- Otherwise the assistant answers `{"need": ["timeline"]}` and is asked again with that page. One extra round for a request at most.
+- No rule of consent or care, and no name of a feature, may stand only on a page that may not have been fetched. A test checks it. Commands of a page that was not fetched stay valid.
+- Measured before and after with the same requests: was the right command chosen, and how long did it take. The sets A and B and the scripts above (`tools/eval/`) are the start. The small local models do not read this manual but the compact context, so they have to stay as good as they were; whether pages help a local model that gets the manual is measured too.
+- A branch of its own, after the open branches are merged, since they all touch `stage/assistant.py`.
 
 ## Local model
 
@@ -3677,26 +3795,85 @@ queue), `stage.isf_live` (hooks the app calls), `stage.isf_cli`.
   the health packet's `isf_issues`, a grid cell's warning mark and one log line each.
 - **Untrusted text.** Header text is shown in the panel as text only, and never put into a prompt.
 
-## Captured scenes, sets of loops, harvesting (2026-12-23)
+## Figures that play with the room (`stage/play/`, tab **Figures**; design 2026-12-23, in work)
 
-What it is for: [docs/CAPTURED_SCENES.md](../docs/CAPTURED_SCENES.md).
+Figures (hands, a fairy, a jaguar, any 3D model) live in the really mapped scene: they hide behind a leaf, knock on the wall, sit down on the table. A person makes this by tapping, an AI by
+writing the same rules. Six words are enough for all of it:
 
-| Part | What it does |
-|---|---|
-| `stage/mapping/looptime.py` | the closing clock: `State.loop` seconds, 0 in a show, where nothing changes; speeds snap to whole turns, drifts become circles |
-| `stage/bake/scene.py`, `beatgrid.py` | draws a look full screen, supersampled, from an exact made-up beat; no surface, no measured room |
-| `stage/bake/harvest.py` | the list of scenes, their sizes and parts, and the set made of the small ones |
-| `stage/bake/flashes.py` | measures flashing while the pictures go by |
-| `stage/bake/runner.py` `render_scene(keep, seconds)` | draws a long scene in pieces; `Unfinished` means call again |
-| `stage/loopsets.py` | `<library>/sets/<id>.json`: clips, blend, opacity and what each layer listens to |
-| `stage/bake/job.py` | a harvest from inside Stage: another process at low priority, one at a time |
-| `tools/starter_group.py` | the starter pack's further groups: checks, zips, checksums, manifest; uploads nothing |
+| Word | What it is | Where |
+|---|---|---|
+| **Thing** | what is mapped: wall, cloth, leaf, plant, pot, table; with a name, an outline, a place in the order from back to front | `stage/mapping/things.py`, from the surfaces |
+| **Figure** | who acts: kind, size, look, colour, and where it is when nothing happens | `stage/play/figures/<kind>.py`, one small file each |
+| **Act** | a move towards a thing for some beats: peek out from behind, hide behind, fly to, land on, knock on, push out of, look at the audience ... | `stage/play/acts.py` and `register()`: a function of progress 0..1, no clock of its own |
+| **Answer** | the light a thing gives when touched: its own way (cloth ripples, a leaf trembles, rings run over a wall), glow, sparks, nothing | `stage/mapping/touches.py` |
+| **Moment** | when: every n beats, bars or phrases; kick, snare, the bass drops, it gets loud or quiet; a gesture of one's own hand; a key or MIDI; now and then; after another rule; only when told to | `stage/play/moments.py` |
+| **Rule** | one sentence of these five: *Every 4 bars the fairy peeks out from behind a leaf, and it trembles.* | the scene |
 
-Commands: `"loopset"` `{id, column?, launch?}` becomes ordinary commands on the sender's thread (`engine._submit_loopset`), so each is checked, logged and undone like one
-sent by hand; `column` left out means the first one empty on the layers it needs. `"bake"` `{op: "harvest", scene, size?, bpm?, beats?, anyway?}` and `op: cancel`; the live
-packet's `bake` says how it goes. A harvest is refused in Lean Mode, and while a show performs unless `anyway` is true.
+**A scene** is a name, its figures and its rules, as JSON:
 
-Starter pack: the manifest's `groups` are fetched only when asked for (`POST /api/library/starter/start {groups, base}`). `clips` is unchanged, so older versions work on.
+```
+{"v": 1, "name": "Fairies in the leaves",
+ "figures": [{"id": "fairy", "kind": "fairy", "size": 1.0, "hue": 0.12, "home": {"kind": "leaf"}}],
+ "rules":   [{"id": "r1", "when": {"on": "bars", "every": 4}, "who": "fairy", "act": "peek", "to": {"kind": "leaf", "pick": "any"}, "beats": 6, "answer": "own"}]}
+```
 
-Tests: `test_stage_loop_time.py`, `test_stage_loopsets.py`, `test_stage_bake_pieces.py`, `test_stage_bake_scene_gl.py`, `test_stage_harvest_job.py`, `test_stage_loops_panel.py`,
-`tests/entheoloom/test_starter.py`, `test_starter_group.py`.
+- **Targets by kind first.** `{"kind": "leaf", "pick": "any" | "largest" | "nearest" | "next"}` finds its thing in any room. `{"name": "Big leaf", "kind": "leaf"}` means that one, and where no thing has the name, another of the same kind. A room without leaves
+  gives the act the nearest useful thing and the panel says so; nothing stops.
+- **It sits in a clip cell** as a generator, `gen:room_scene`, with the scene in the cell's option `figures` (as a text cell keeps its `text`). So cueing, GO, columns, layers, blends, transitions, NEXT, undo, saving, the timeline, autopilot and baking are those that exist.
+- **One engine**, `stage/play/engine.py`, no graphics: `Player(scene).frame(beat, dt, signals, things, events)` gives where every figure is (`At`), and which things were touched (`Touch`). Everything random comes from the scene's seed and the beat, so a baked loop repeats
+  itself and PREVIEW shows what the wall will show. Under 1 ms.
+- **One figure does one act at a time.** A new act takes over from where the figure is, so nothing jumps. A rule that would interrupt waits for the end of the act, or is dropped after a bar; `now: true` interrupts. A person's own hands (Live hands) are above every rule.
+- **Drawing** is the figures' matter: hands by the neon look, fairies by theirs, any model by `stage/play/draw.py`. Things in front hide a figure exactly to their outline. Nothing mapped: the made-up room (`stage/play/testroom.py`) in PREVIEW and the panel, and on the wall one
+  plain wall, so what was built at home plays anywhere.
+- **Commands.** `slot_figures` `{deck, layer, column, scene}` puts a scene into a cell or changes it, in NEXT where a clip plays. `figures` `{op, ...}` is the tab's own: the scene somebody works on, its undo, the way to the wall (`stage/play/desk.py` lists the ops).
+  `GET /api/figures?rev=` gives all the tab shows, sentences included; `/monitor/figures.jpg` its picture, made only while somebody looks. What an AI writes (`set`, `suggest`) comes as a suggestion in violet with the same sentences; accepted, it is an ordinary
+  scene. Only when a person has allowed it does an AI change the scene directly, never within 8 s of the person's own change and never on top of a scene it has not read (`base`).
+- **On a mapped wall** the output pass draws the scene last, at the projector's own places (`output_pass._scenes`), with the layer's opacity, master, BLACKOUT and FREEZE. The program picture (preview of the output, recording, Spout) does not contain it then, as with the Room look. Where nothing is
+  mapped it is part of the program picture like any generator.
+- **Time for a frame.** All figures of a scene are drawn in one pass into one target with 4 samples, and the light of what is touched in one more, so a second figure costs its triangles and not another full picture. The things' picture is uploaded once for a mapping. A scene has at most 6 figures and
+  8 answers at a time. Where a figure needs a look that is dear by itself (the neon hands), only that figure pays for it, one look for all hands. A figure says what it costs (`Figure.cost`); its card in the gallery says "heavy here" when this computer is in Lean Mode or already below 80 % of its
+  frame rate. Nothing is computed while no scene plays and nobody has the tab open.
+- **Lean Mode** plays a baked loop, or the scene without glow and shadows.
+
+**The tab.** The room as large as it can be, where one taps a thing and chooses what a figure shall do with it and when; under it the figures and ready-made scenes, moving; right the rules as sentences, every underlined word a choice. A thing shows its name when it is pointed at, all of them with
+**Names**; one that is mapped but not named is dashed and is named there with one tap. **PREVIEW** (blue) plays at once; **Put it on the wall** uses the
+normal launch. The first rule takes five taps: figure, thing, act, moment, wall. The rest (size, look, own keys) is under **More**.
+
+![The Figures tab: a leaf was tapped, the fairy looks out from behind it](../docs/img/figures_choose.jpg)
+![On a tablet](../docs/img/figures_tablet.jpg)
+
+*Real pictures of the tab, in the made-up room (`tools/figures_tab.py`).*
+## Live hands (`stage/livehands/`, 2026-12-23)
+
+A person's two hands, seen by a camera, move the hands that `stage/mapping/hands.py` draws. User's guide: `docs/LIVE_HANDS.md`. Package map: the docstring of
+`stage/livehands/__init__.py`. Not made in Lean Mode; the engine, the settings and the server work without the folder.
+
+**The way of a picture.** `camera.Camera` (its own thread) or a `CameraSource` that plays the same camera gives a picture to `desk.LiveHands`, which keeps only the newest one. The hands'
+thread takes it: `track.Tracker` finds up to two hands (21 points each, in space and in the picture), `signs.Judge` says for each finger how closed it is and whether it touches the thumb,
+`retarget.fit` finds the drawn hand's pose, one-euro filters calm it. It publishes a finished `desk.Seen` for each hand; there is no lock between that thread and the
+render thread. The render thread calls `LiveHands.frame(dt)` once a frame, which eases between readings, and `Hands.live` asks
+`LiveHands.live(n)`. `drive.py` is the only file that knows the 25 numbers, `arm` and `whole` of "THE ONE WAY IN" in `stage/mapping/hands.py`.
+
+**The networks.** `hand_landmarker.task` holds two TFLite networks. OpenCV's `dnn` runs both, so `mediapipe` is needed only for `tools/eval/livehands_compare.py`. The palm network
+runs while fewer than two hands are followed, at most every 0.35 s when one is; a followed hand's square comes from its points in the picture before. On a slow computer (two hands
+over 40 ms) the hands are taken in turns, one a picture, so that every reading is fresh. The file is pinned by size and SHA-256 in `model.py` and `installer/windows/pins.json` (a test keeps them equal).
+
+**Retargeting.** Directions of bones, not places: Gauss-Newton over 17 numbers (15 joints, spread, opposition) with a warm start from the last picture; a touching pair of tips adds the
+condition that the drawn tips meet. Everything is clamped to what the drawn hand can do. A left hand is mirrored first. The palm's direction goes into `whole`; `arm()` finds
+a forearm for which the wrist bends little.
+
+**Gestures.** `gesture.fits` gives each shape the value of its worst part; a shape needs 0.64 and 0.15 more than the next one, else it is `unsure`, which never starts anything.
+`check.Check` is the guided series; `signs.References.learn` takes a person's own open hand, fist and touches from it, and refuses what makes no sense.
+
+**The command** `livehands`: {on, camera, mode: free|follow|mudra, mirror, follow: both|left|right, smoothing, reach, push_casts, mudra, trigger: {gesture, hand, do:
+column|next|look|cast|none, column, transition, look, to}, record: name|false, play: name|"", delete, ask, check: start|short|stop, reference: use|forget}. Checked whole before anything changes.
+`on: true` and `camera` only from the panel or the keyboard. Anybody else (an agent, the Assistant, a script that does not say who it is) gets only on: false, mode, mudra, trigger, record, play and
+ask (`desk._may`): nothing that takes the hands away while a person's hands hold them, no camera off while a hand is in the picture, nothing a person has set, recorded or is recording. Settings keep everything but `on`. The live packet's `livehands` is words and numbers. A trigger's commands are submitted with
+source `hands`, which counts as a human (`obs.HUMAN_VIA`) and pauses the Full show like any other hand on the grid.
+
+**Routes.** `/api/livehands/cameras`, `/view` (points), `/picture` (JPEG, kept only while somebody looks): only for the panel (`X-Stage-Client: panel`) on this computer, never for a request with `X-Agent`.
+
+**Signals.** `hand.<left|right>_<x|y|open|pinch|speed|near>` and `hand.seen`, 0..1, among the audio sources of the drivers.
+
+**In the panel** `hands_view.js` builds one view: into `#page-hands` where the page has that region (the panel with tabs: one row in `TABS`, one `<section id="page-hands" class="page">`),
+else as a card in Setup. The sign on every page is its own.

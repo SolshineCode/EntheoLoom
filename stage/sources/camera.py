@@ -84,6 +84,7 @@ def _to_rgba(img, dst):
 class CameraSource(LiveSource):
     kind = "camera"
     room = None                                  # a stage.roomsense.RoomSense shared by every camera (set by the app)
+    hands = None                                 # a stage.livehands.camera.Camera (set by the app): one camera is opened once, and Live hands looks at the same pictures
 
     def __init__(self, sid, ctx, clock=time.monotonic, size=DEFAULT_SIZE, fps=DEFAULT_FPS, opener=None,
                  backoff=BACKOFF_S, stall_s=STALL_S, force_copy=False, room=None):
@@ -112,7 +113,17 @@ class CameraSource(LiveSource):
 
     # ---------------------------------------------------------------------------------------------- worker thread
     def _run(self):
+        hands = self.hands
+        try:
+            self._loop(hands)
+        finally:
+            if hands is not None:
+                hands.free(id(self))                 # after the camera is closed: Live hands may open it again
+
+    def _loop(self, hands):
         cap, attempt, interval = None, 0, 1.0 / self.fps
+        if hands is not None:
+            hands.claim(id(self), self._ident)       # if Live hands has it open, it is given up now
         last_frame = next_due = 0.0
         while not self._stop.is_set():
             try:
@@ -179,6 +190,8 @@ class CameraSource(LiveSource):
         room = self.room
         if room is not None:                        # after the hand-off: sensing never delays the picture
             room.submit(img, owner=id(self))
+        if self.hands is not None:
+            self.hands.offer(id(self), img)
 
     # ------------------------------------------------------------------------------------------------ render thread
     def service(self):

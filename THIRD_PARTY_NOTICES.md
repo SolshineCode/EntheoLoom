@@ -111,6 +111,22 @@ Not bundled; used only if you install them.
 - faster-whisper: MIT. The Whisper model weights it downloads: MIT (OpenAI).
 - MediaPipe and its pose landmarker model: Apache-2.0.
 
+## Live hands: the hand model
+
+The Windows setup file brings one model file, `hand_landmarker.task` (7,819,105 bytes, SHA-256
+`fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1`), unchanged; from a source checkout it is loaded only when you
+ask for it (`python -m stage.livehands.model`). It is not in this repository, and not part of Lean Mode.
+
+- MediaPipe Hand Landmarker (Full), float16, version 1, by Google: Apache-2.0. Where that is stated: Google's model card,
+  [Hand Tracking (Lite/Full) with Fairness, Oct 2021](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20(Lite_Full)%20with%20Fairness%20Oct%202021.pdf),
+  page 2 ("Licensed under Apache License, Version 2.0"), and the [publisher's page on Hugging Face](https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full).
+  Google's [guide page](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker) itself names no licence for the model.
+  The licence text is in `installer/windows/licences/hand-landmarker.txt` and in the installed `licences` folder.
+- The model card says what it is for: research and entertainment, not decisions about human life, and no surveillance or
+  recognition of persons. It also says that gloves, jewellery, things held in the hand and low light make it worse.
+- The numbers that say how the two networks are fed and read (anchor grid, square round the hand) follow MediaPipe's published
+  graphs (Apache-2.0). They are written anew in `stage/livehands/track.py` and run with OpenCV (Apache-2.0); MediaPipe's program is not used.
+
 ## Optional model-making tools (shape-forge)
 
 Not bundled; used only if you make models with `shape-forge/`.

@@ -216,6 +216,7 @@ class CapabilityGate:
             put("msaa", OFF, LIVE_OK, "Stage renders without MSAA by default")
             put("post_fx", ON, LIVE_OK)
             put("room_look", ON, LIVE_OK)
+            put("fairies", ON, LIVE_OK)
             put("model_shading", ON, LIVE_OK)
             put("model_budget", ON, LIVE_OK)
             put("sdf_morph", ON, LIVE_OK)
@@ -251,6 +252,7 @@ class CapabilityGate:
             "The room look is off in Lean Mode; the surfaces show the film" if p.post_fx_mode == "off"
             else "The room look without waves and fine lines" if p.post_fx_mode == "cheap-only" else "",
             degraded_to="simple" if p.post_fx_mode == "cheap-only" else None)
+        put("fairies", OFF, BAKED_ONLY, "No live fairies in Lean Mode; bake a loop of them with tools/bake_fairies.py")
         put("model_shading", DEGRADED if p.single_pass_shading else ON, LIVE_OK,
             "Single-pass 3D shading only (model bloom and aura shells disabled)" if p.single_pass_shading else "",
             degraded_to="single-pass" if p.single_pass_shading else None)
@@ -356,6 +358,10 @@ class CapabilityGate:
                 baked_alternative=_find_baked_alternative(name, (name,), library_clips),
                 measured_ms=ms,
             )
+        if name in ("room_neon", "room_blocks", "room_hands"):
+            return CapabilityEntry(name, "generator", UNAVAILABLE, OFF, "A look on the real room is not drawn in Lean Mode", measured_ms=ms)
+        if name == "room_scene":
+            return CapabilityEntry(name, "generator", LIVE_OK, DEGRADED, "Figures are drawn without smoothed edges and without the light round them", degraded_to="plain", measured_ms=ms)
         if name == "noise":
             return CapabilityEntry(
                 name, "generator", LIVE_OK, DEGRADED,

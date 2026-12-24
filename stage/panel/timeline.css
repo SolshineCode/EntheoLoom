@@ -3,9 +3,6 @@
 /* the grid region holds two panes and the switch */
 #grid { position: relative; }
 .gridpane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.viewsw { position: absolute; left: 6px; top: 5px; z-index: 6; display: flex; flex-direction: column; gap: 1px; width: 68px; }
-.viewsw .btn { min-height: 19px; height: 19px; min-width: 0; padding: 0 4px; font-size: 10px; letter-spacing: .04em; line-height: 17px; background: var(--panel); }
-.viewsw .btn.on { border-color: var(--orange); background: var(--orange); color: #1a1205; }
 /* in the grid the legend corner makes room for the switch: its "Deck N" label is left to the deck tabs of the middle bar */
 #gridpane .corner { justify-content: flex-end; }
 #gridpane .corner > span:first-child { display: none; }
@@ -13,7 +10,7 @@
 /* the view */
 .tl { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden; position: relative; user-select: none; -webkit-user-select: none; }
 .tl.recording { box-shadow: 0 0 0 2px #c0392b inset; border-radius: 4px; }
-.tl-bar { flex: none; height: 38px; display: flex; align-items: center; gap: 4px; padding: 0 2px 0 76px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.tl-bar { flex: none; height: 38px; display: flex; align-items: center; gap: 4px; padding: 0 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .tl-bar .btn { min-height: 30px; height: 30px; min-width: 32px; padding: 0 8px; font-size: 12px; flex: none; }
 .tl-bar .btn.on { border-color: var(--orange); background: var(--orange); color: #1a1205; }
 .tl-bar .tl-b[data-act="rec"].on { background: #d63a2f; border-color: #d63a2f; color: #fff; }

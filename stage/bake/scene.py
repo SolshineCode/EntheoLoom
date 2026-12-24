@@ -352,7 +352,7 @@ void main(){
         st.sweeps.states = max(len(fronts), 1)
         if not still:
             from . import casting
-            self.casts = casting.Hands(gentle=self.s.glow)
+            self.casts = casting.Gentle() if self.s.glow else casting.Hands()
             st.sweeps.hands.show = self.casts.tell
         try:
             end = time.monotonic() + 120
