@@ -175,16 +175,33 @@ def test_blocks_leave_the_things_their_picture_and_blackout_is_black(ctx):  # no
 
 
 def test_what_lies_below_hands_dims_near_them_and_only_there(ctx):  # noqa: F811
+    """How much of the film is still seen, told by two films: the light round the hands is their own."""
+    cv2 = pytest.importorskip("cv2")
     show = show_of(ctx, WALL)
-    a = show.draw(item("hands", 3, hand_big=0.7, act=0.0, sweep=0.0), frames=150)
+    a, show.grey = show.draw(item("hands", 3, hand_big=0.7, act=0.0, sweep=0.0), frames=150), 40
+    b, show.grey = show.draw(item("hands", 3, hand_big=0.7, act=0.0, sweep=0.0), frames=0), 200
+    film = np.abs(a.astype(float) - b).max(-1) / 160
     n = show.out._neon
-    body = np.frombuffer(n.space[0].read(), np.float32).reshape(*a.shape[:2], 4)[::-1, :, 2] > 0.5
-    far = lambda k: ~np.array([[body[max(y - k, 0):y + k + 1, max(x - k, 0):x + k + 1].any() for x in range(a.shape[1])] for y in range(a.shape[0])])
-    beside = ~body & ~far(3)
-    assert np.median(a[beside].max(-1)) < 130, "a hand has dark round it"
-    away = far(max(a.shape[1] // 4, 1))
-    assert not away.any() or np.median(a[away].max(-1)) > 170, "and the film keeps its light further off"
+    body = (np.frombuffer(n.space[0].read(), np.float32).reshape(*a.shape[:2], 4)[::-1, :, 2] > 0.5).astype("u1")
+    wide = lambda k: cv2.dilate(body, np.ones((2 * k + 1, 2 * k + 1), "u1")) > 0
+    beside, away = wide(4) & (body == 0), ~wide(max(a.shape[1] // 4, 1))
+    assert np.median(film[beside]) < 0.5, "it steps back behind the hands"
+    assert not away.any() or np.median(film[away]) > 0.85, "and keeps its light further off"
     assert body.mean() > 0.03
+
+
+def test_the_light_round_the_hands_has_their_own_colour_and_they_are_brighter_than_the_rest(ctx):  # noqa: F811
+    show = show_of(ctx, WALL, grey=60)
+    for hue in (0.0, 0.33, 0.66):
+        a = show.draw(item("hands", 3, hand_big=0.7, act=0.0, sweep=0.0, hue=hue, range=0.1, strength=1.6), frames=150 if hue == 0.0 else 3)
+        n = show.out._neon
+        body = np.frombuffer(n.space[0].read(), np.float32).reshape(*a.shape[:2], 4)[::-1, :, 2] > 0.5
+        import cv2
+        near = cv2.dilate(body.astype("u1"), np.ones((13, 13), "u1")) > 0
+        ring = near & ~(cv2.dilate(body.astype("u1"), np.ones((5, 5), "u1")) > 0)
+        skin, glow = a[body].mean(0), a[ring].mean(0)
+        assert skin.max() > 70 and skin.max() > a[~near].mean(0).max(), (hue, skin)
+        assert (skin - skin.min()) @ (glow - glow.min()) > 0.8 * np.linalg.norm(skin - skin.min()) * np.linalg.norm(glow - glow.min()), (hue, skin, glow)
 
 
 def test_opacity_master_and_the_blends(ctx):  # noqa: F811

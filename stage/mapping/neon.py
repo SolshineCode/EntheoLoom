@@ -647,6 +647,12 @@ vec2 sleeve(int k, float w, bool on_arm, float high){                // its ligh
   got = sum * open_; hid_ = 1.0 - max(in_, deep) * open_; sum = was * hid_ * (1.0 - 0.30 * open_ * exp(-2.2 * max(l - 1.0, 0.0)));
   return got;
 }
+vec3 hand_hue(float st, float all_){ return mix(hue(tone.x + tone.y * (all_ + 0.10 * (hash(vec2(st + 7.0, 0.93 * 173.0)) - 0.35))), hue(tone.x + tone.y * (all_ + 0.72) + 0.10), held); }
+vec3 skin_hue(float r){                                              // the colour of the hands' skin that far from a palm, for the light round them
+  vec3 c = vec3(0.0);
+  for (int i = 0; i <= 4; i++) { float k = i == 0 ? 1.0 : smoothstep(0.0, from_.w, fronts[i - 1] - r); if (k <= 0.0) break; float st = float((steps + i) % 4096); c = mix(c, hand_hue(st, hash(vec2(st, 3.0))), k); }
+  return c;
+}
 void main(){
   vec2 px = vec2(gl_FragCoord.x, view_.y - gl_FragCoord.y) * view_.x, moved = vec2(0.0);      // moved: a touch makes the lines tremble
   if (holeC[0].w > 0.0 || holeC[1].w > 0.0) px = drawn_in(px);
@@ -665,7 +671,7 @@ void main(){
       float far_ = 1.0; for (int k = 0; k < 2; k++) if (holeC[k].w > 0.0) far_ = min(far_, mix(1.0, smoothstep(0.4, 3.6, length(seen_[k])), holeC[k].w));      // where an arm has dissolved it casts neither shade nor margin
       by = max(by, smoothstep(0.0, 0.16, textureLod(shade, u, 5.0).g)) * far_; rim2 *= far_; hides *= far_;
       // a soft light round them, as from a blurred copy, that swells with the beat
-      light += hue(tone.x + tone.y * (hash(vec2(float(steps % 4096), 3.0)) + 0.72) + 0.10) * 0.9 * (0.55 + 0.35 * beat.y + 0.60 * beat.z) * far_ * smoothstep(0.0, 0.75, 0.6 * textureLod(shade, u, 3.6).g + 0.4 * textureLod(shade, u, 4.8).g);
+      light += skin_hue(min(length(px - palms.xy), length(px - palms.zw)) / view_.z) * 0.9 * (0.28 + 0.18 * beat.y + 0.40 * beat.z) * far_ * smoothstep(0.0, 0.75, 0.6 * textureLod(shade, u, 3.6).g + 0.4 * textureLod(shade, u, 4.8).g);
       hides = 1.0 - (1.0 - hides) * (1.0 - clears * by) * (1.0 - 0.9 * clears * smoothstep(0.15, 0.75, rim2)); }
     for (int k = 0; k < 2; k++) if (holeC[k].w > 0.0) { vec2 more = sleeve(k, line.y, false, 0.0); hides = max(hides, 1.0 - hid_); light = light * hid_ + (mix(its, vec3(1.0), 0.45) * more.x * 1.1 + its * more.y * 0.30); }      // the sleeve the arm comes out of
     vec3 c = 1.0 - exp(-1.7 * tone.z * light);
@@ -779,7 +785,7 @@ void main(){
     float full = big > 0.12 ? 0.0 : step(hash(vec2(own * 29.0 + 2.0, st)), 0.12);
     col_ = mix(col_, hue(tone.x + tone.y * (all_ + (hash(vec2(st + 7.0, beside * 173.0)) > 0.70 ? 0.42 : 0.10 * (hash(vec2(st + 7.0, beside * 173.0)) - 0.35)))), k);
     vec3 now = hue(h + 0.10 * tone.y * rim_);
-    if (sliced) now = mix(hue(tone.x + tone.y * (all_ + 0.10 * (mine - 0.35))), hue(tone.x + tone.y * (all_ + 0.72) + 0.10), held);
+    if (sliced) now = hand_hue(st, all_);
     col = mix(col, now, k); lit = mix(lit, off, k); fill = mix(fill, full, k);
     if (i > 0) ride += k * (1.0 - k) * 4.0;
   }
@@ -791,7 +797,7 @@ void main(){
     float up = smoothstep(0.15, 0.95, dot(sn.xyz, vec3(0.0, 0.92, 0.39))) * risen;
     c = c * (1.7 + 0.7 * up) + (0.75 * col + 0.25) * up * up * 0.12 * (0.35 + 0.65 * smoothstep(0.0, 0.25, g.z - 1000.0));
     // and the skin itself glows in its colour, deep where it turns away, palm and back alike: the hands lead
-    c += col * (0.10 + 0.34 * pow(clamp(sn.z, 0.0, 1.0), 1.5) + 0.16 * up) * (0.80 + 0.30 * beat.y + 0.35 * beat.z) * risen; }
+    c += col * (0.05 + 0.24 * pow(clamp(sn.z, 0.0, 1.0), 2.0) + 0.20 * up) * (0.80 + 0.30 * beat.y + 0.35 * beat.z) * risen; }
   if (!body && act.x > 0.0) {                                          // played: it opens from the middle, or shape by shape; one group of shapes answers each beat
     float r0 = act.z < 0.5 || big > 0.12 ? length(px - heart) / W : 0.08 + 0.80 * hash(vec2(own * 47.0, 5.0)), there = smoothstep(0.0, 0.09, act.y - r0), a_ = min(1.45 * act.x, 1.0);
     float turn = mod(act.w - floor(4.0 * hash(vec2(own * 71.0, 8.0))), 4.0), beat_ = exp(-1.1 * turn);
