@@ -123,7 +123,7 @@ function playPart() {
   playPick = h('div', { class: 'row-inline', 'data-ui': 'mapping.play_things' });
   const now = ACTS.map(([act, text]) => btn(text, () => cmd({ cmd: 'hands_play', do: act, when: 'bar', ...(playAt.value ? { at: Number(playAt.value) } : {}), ...(playOn() ? {} : { on: true }) }), 'small',
     { 'aria-label': 'Hands now: ' + text.toLowerCase(), title: 'Once, on the next bar the hand can reach.' }));
-  return [h('div', { class: 'row-inline' }, playBtn), h('div', { class: 'row-inline', 'data-ui': 'mapping.play_now' }, h('span', { class: 'clabel', text: 'Now' }), playAt, now),
+  return [h('p', { class: 'dim hint', text: 'On trial: look at it on your own wall before you show it to anybody. The pilots never switch it on.' }), h('div', { class: 'row-inline' }, playBtn), h('div', { class: 'row-inline', 'data-ui': 'mapping.play_now' }, h('span', { class: 'clabel', text: 'Now' }), playAt, now),
     h('div', { class: 'row-inline' }, h('span', { class: 'clabel', text: 'Only with' }), playPick), ...PLAY.map(control)];
 }
 
@@ -141,7 +141,7 @@ export function roomCard() {
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
     nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), ...mudraPicker(), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),
-    nfold('roomplay', 'HANDS PLAY', 'mapping.room_play', () => '', playPart()),
+    nfold('roomplay', 'HANDS PLAY (TRIAL)', 'mapping.room_play', () => '', playPart()),
     nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [seenPhoto(), ...SEEN.map(control),
       h('p', { class: 'dim hint', text: 'Set the place where people sit. Relief near the wall holds from everywhere. What is drawn deep behind the wall is right from this one place only.' })]),
     nfold('roomeyes', 'EYES', 'mapping.room_eyes', () => '', EYES.map(control)),

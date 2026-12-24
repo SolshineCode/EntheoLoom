@@ -8,6 +8,7 @@ All places are the output's pixels, y down. `place` tells where such a pixel lie
 
     Things.items, .walls   tuples of Thing. A thing lies on others (a leaf, a pot, a table), a wall does not. There may be no items; a mapping without any shape is one wall
     Things.label           uint8 (h, w): the n of the thing on top there, or outside of the nearest one; 0 when there are no things
+    Things.lit             bool (h, w): some mapped surface is there; beside them nothing is shown
     Things.dist            float32 (h, w): px to that thing's visible outline, + outside, - inside; to a part of a pixel by edge()
     at(x, y)               n of the thing on top there, 0 none               top(x, y)    the Thing or wall on top there, None beside everything
     edge(x, y, n=None)     (px, py, nx, ny, d): the nearest point of an outline, the way out of the thing there, signed distance. n: of that one only
@@ -155,8 +156,9 @@ def _leaves(mask, x0, y0):
 
 
 class Things:
-    def __init__(self, items, walls, label, dist, output):
+    def __init__(self, items, walls, label, dist, output, lit=None):
         self.items, self.walls, self.label, self.dist, self.output = tuple(items), tuple(walls), label, dist, output
+        self.lit = lit if lit is not None else np.ones((output[1], output[0]), bool)      # (h, w): where light falls on something that is mapped; a gap of a few px counts as closed
         self.all = self.items + self.walls                               # all[n - 1]
         self._cuts = [dict(rings=t.rings) for t in self.all]
 
@@ -339,7 +341,12 @@ def find(sset):
         k = _kind(name, wall, role, long_, box[2] - box[0], box[3] - box[1], area, len(leaves), top)
         out.append(Thing(n, sid, name, k, tuple(np.asarray(r, float) for r in rs), box, tuple(map(float, centre)), order[sid], not wall, tuple(map(float, a)), tuple(map(float, foot)),
                          tuple(map(float, tip)), float(long_), area, _DARK[k], top, _spots(pts, deep, 40 if wall else 12), leaves if k in ("plant", "leaf") else ()))
-    return Things([t for t in out if t.hides], [t for t in out if not t.hides], label, dist, (W, H))
+    lit = np.zeros((H, W), np.uint8)
+    for x0, y0, m in masks:
+        lit[y0:y0 + m.shape[0], x0:x0 + m.shape[1]] |= m.astype(np.uint8)
+    few = max(int(W / 120), 1) * 2 + 1
+    lit = cv2.morphologyEx(cv2.copyMakeBorder(lit, few, few, few, few, cv2.BORDER_REPLICATE), cv2.MORPH_CLOSE, np.ones((few, few), np.uint8))[few:-few, few:-few] > 0
+    return Things([t for t in out if t.hides], [t for t in out if not t.hides], label, dist, (W, H), lit)
 
 
 class Finder:

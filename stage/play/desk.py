@@ -58,7 +58,7 @@ class Desk:
         self._test = self._plain = self._drawn = self._real = None
         self._text, self.text = (None, ""), ("", "{}")
         self._load()
-        self.player = Player(self.scene)
+        self.player = Player(self.scene, live=True)
 
     # ------------------------------------------------------------------ the file
     def _load(self):

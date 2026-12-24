@@ -9,7 +9,7 @@
                tremble  the lines of a leaf tremble like a string, and light runs along it to both sides
                glow     the thing fills with light from within
                sparks   a few sparks jump up from it
-               print    the shape that `marks` say (a palm) stays as a hollow and fills again slowly
+               print    light in the shape of the hand itself, as it was drawn when it touched (`shape`); soft, and it fades
                pull     the lines are drawn along to where the finger is and snap back when it lets go
                trail    a line of light where the finger went
                none     nothing
@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-MOST, MARKS, TRAIL = 8, 6, 12
+MOST, TRAIL = 8, 12
 HOW = ("knock", "drum", "land", "pluck", "brush", "press", "pinch", "draw", "hold")
 ANSWERS = ("own", "ripple", "tremble", "glow", "sparks", "print", "pull", "trail", "none")
 CODE = dict(ripple=1, tremble=2, glow=3, sparks=4, print=5, pull=6, trail=7)
@@ -37,7 +37,7 @@ class Touch(NamedTuple):
     who: str = ""              # "hand 0", "hand 1", or a name of yours
     age: float = 0.0
     finger: int = 1            # 0 thumb .. 4 little finger, 5 the palm
-    marks: tuple = ()          # for press: up to 6 ((x0, y0), (x1, y1), radius), 0..1 of the picture, the radius in its widths
+    shape: tuple = None        # for press: the drawn hand itself, (its bones, its matrix), as stage.mapping.hands gives them. Without it the thing glows
 
 
 def own(how, thing):
@@ -64,6 +64,7 @@ class Answers:
     def __init__(self):
         self.each, self.things, self.calm, self.ball = {}, None, False, None
         self.duck = 0.0                                                # 0..1: the pattern steps back a little while something answers; slowly, or it would flash
+        self.lens = (1.0, 0.0, 0.0)                                    # the projector's focal length and centre, px
         self._key = 0
         self.last = None                                               # the newest touch, for tests and words
 
@@ -76,6 +77,8 @@ class Answers:
         thing = next((t for t in self.things.all if t.id == touch.thing), None) if self.things is not None and touch.thing is not None else None
         answer = own(touch.how, thing) if answer == "own" else answer
         self.last = touch
+        if answer == "print" and touch.shape is None:
+            answer = "glow"
         if answer == "none":
             return None
         if len(self.each) >= MOST:
@@ -142,7 +145,7 @@ class Answers:
         """For SWAY_GLSL: places in the output's px. spacing: from line to line."""
         w, h = output
         A, B, C = (np.zeros((MOST, 4), "f4") for _ in range(3))
-        marks, trail, ends = np.zeros((MARKS, 4), "f4"), np.zeros((TRAIL, 4), "f4"), [0, 0]
+        trail, ends, stamp = np.zeros((TRAIL, 4), "f4"), 0, None
         near, i, S = np.zeros((MOST, 2), "f4"), 0, spacing                # px from where to where each one can be seen: the graphics card skips the rest
         for a in list(self.each.values())[:MOST]:
             t, much = a.touch, a.touch.much * a.level * (0.55 if self.calm else 1.0)
@@ -163,27 +166,32 @@ class Answers:
             far = math.hypot(max(at[0], w - at[0]), max(at[1], h - at[1]))
             if much < 0.006 or near[i, 0] > far:                        # gone out, or past every corner
                 continue
-            if a.code == "print" and t.marks:
-                marks[:] = 0
-                for j, (p, q, r) in enumerate(t.marks[:MARKS]):
-                    marks[j] = p[0] * w, p[1] * h, q[0] * w, q[1] * h
-                C[i, 2:] = t.marks[0][2] * w, t.marks[1][2] * w if len(t.marks) > 1 else 0
-                ends[0] = min(len(t.marks), MARKS)
+            if a.code == "print":
+                stamp = a.touch.shape
+                C[i] = self._palm(stamp, w, h)
             if a.code == "trail":
                 pts = (a.trail + [(*a.to, 0.0)])[-TRAIL:]
                 for j, (x, y, old) in enumerate(pts):
                     trail[j] = x * w, y * h, math.exp(-0.45 * old), 0
-                ends[1] = len(pts)
+                ends = len(pts)
             i += 1
         ball = (self.ball[0] * w, self.ball[1] * h, self.ball[2] * w, self.ball[3]) if self.ball else (0.0,) * 4
-        return dict(touches=i, tR=near, tA=A, tB=B, tC=C, marks=marks, trail=trail, ends=tuple(ends), ball=ball, duck=self.duck)
+        return dict(touches=i, tR=near, tA=A, tB=B, tC=C, trail=trail, ends=ends, ball=ball, duck=self.duck, stamp=stamp)
+
+    def _palm(self, shape, w, h):
+        """Where the wrist of a print is, px, and which way its fingers point, as long as the hand: what lies outside of that is the arm, and no print."""
+        b, m = shape
+        X = np.stack([m[:3, 3], (m @ (b[0] @ np.array([0.0, 9.0, 0.0, 1.0])))[:3]])
+        z = np.maximum(X[:, 2:], 1e-3)
+        p = X[:, :2] / z * self.lens[0] + self.lens[1:3]
+        return (*p[0], *((p[1] - p[0]) * 2.35))
 
     def solid(self, g, arms=()):
         """For BLOCKS_GLSL: the same in the room. g: blocks.Geometry. arms: Hands.openings: there the blocks make room."""
         from .blocks import on_walls
-        W, V, marks = np.zeros((MOST, 4), "f4"), np.zeros((MOST, 4), "f4"), np.zeros((2 * MARKS, 4), "f4")
+        W, V, palm = np.zeros((MOST, 4), "f4"), np.zeros((MOST, 4), "f4"), (0.0,) * 4
         arms = arms[:2]
-        some, many = list(self.each.values())[:MOST - len(arms)], 0
+        some = list(self.each.values())[:MOST - len(arms)]
         for i, (c, u, v, _) in enumerate(arms, len(some)):
             W[i], V[i] = (*c[:3], 8), (0.0, float(c[3]), 1.15 * math.sqrt(float(v @ v)), 0.0)
         if some:
@@ -193,14 +201,9 @@ class Answers:
                 if who[i] >= 0:
                     W[i] = (*at[i], CODE[a.code])
                     V[i] = -1.0 if a.held else a.age, a.touch.much * a.level * (0.6 if self.calm else 1.0), 0.35 if self.calm else 0.75, 0
-                if a.code == "print" and a.touch.marks:
-                    m = a.touch.marks[:MARKS]
-                    ends, _ = on_walls(g, np.array([p for k in m for p in k[:2]]) * size)
-                    ends = np.nan_to_num(ends)
-                    marks[:len(ends), :3] = ends
-                    marks[:len(ends), 3] = np.repeat([k[2] for k in m], 2) * size[0] / g.focal * ends[:, 2]
-                    many = len(m)
-        return dict(touches=len(some) + len(arms), tW=W, tV=V, marksW=marks, marksN=many)
+                if a.code == "print":
+                    palm = self._palm(a.touch.shape, *g.size)
+        return dict(touches=len(some) + len(arms), tW=W, tV=V, palmW=palm)
 
 
 def _to_line(p, a, b):
@@ -211,7 +214,7 @@ def _to_line(p, a, b):
 
 SWAY_GLSL = """
 uniform int touches; uniform vec2 tR[%(M)d]; uniform vec4 tA[%(M)d], tB[%(M)d], tC[%(M)d];      // place (px), seconds since it (-1: it lasts), strength | what, which part, the way along it | see touches.py
-uniform vec4 marks[%(K)d], trail[%(T)d]; uniform float duck; uniform ivec2 ends; uniform vec4 ball;      // a palm's shape; where a finger went; how many of each; a ball of light: place, radius, strength
+uniform vec4 trail[%(T)d]; uniform float duck; uniform int ends; uniform sampler2D stamp; uniform vec4 ball;      // where a finger went, how many places; a hand's own shape, as it was when it pressed; a ball of light: place, radius, strength
 float sq_(float x){ return x * x; }                                   // pow of what may be below 0 is undefined
 bool of_(int i, int id){ return tB[i].y < 0.5 || abs(tB[i].y - float(id)) < 0.5; }
 float crest(int i, float r, float S){ float x = (tA[i].z * tC[i].x - r) / (5.6 * S);      // rings that run outwards, the first the highest
@@ -251,25 +254,28 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
       }
       if (in_) o += vec3(5.0, 0.35, 0.50) * L * exp(-sq_((r - t * tC[i].x) / (4.0 * S)));
     } else if (k == 5) {
-      float e = 1e4; for (int j = 0; j < ends.x; j++) e = min(e, line_(px, marks[j].xy, marks[j].zw) - (j == 0 ? tC[i].z : tC[i].w));
-      float in2 = smoothstep(0.35 * S, -0.35 * S, e + 1.2 * S * (1.0 - L)); o += vec3(-0.93 * in2 * L, 1.0 * L * exp(-sq_(e / (0.34 * S))), 0.10 * in2 * L);
+      vec2 a = px - tC[i].xy, d = tC[i].zw; float along_ = dot(a, d) / max(dot(d, d), 1.0), far = length(a - 0.45 * d) / max(length(d), 1.0);
+      float only_ = smoothstep(-0.04, 0.10, along_) * smoothstep(0.86, 0.70, far); vec2 u = vec2(px.x / view_.z, 1.0 - px.y / view_.w);      // the hand, not its arm
+      float in2 = textureLod(stamp, u, 1.0).r * only_, soft_ = textureLod(stamp, u, 2.6).r * only_, rim_l = in2 * (1.0 - textureLod(stamp, u, 2.2).r);
+      o += vec3(0.8 * in2, 0.04 * in2 + 0.45 * rim_l, 0.32 * in2 + 0.40 * soft_ + 0.5 * rim_l) * L;
     } else if (k == 6) { vec2 D = tC[i].xy; q -= D; float w = 3.0 * S + 0.95 * length(D); o += vec3(2.6, 0.06, 0.1) * L * exp(-dot(q, q) / (2.0 * w * w)); }
-    else if (k == 7) for (int j = 1; j < ends.y; j++) { float e = line_(px, trail[j - 1].xy, trail[j].xy); o.y = max(o.y, trail[j].z * L * (exp(-sq_(e / (0.22 * S))) + 0.16 * exp(-e / (0.9 * S)))); }
+    else if (k == 7) for (int j = 1; j < ends; j++) { float e = line_(px, trail[j - 1].xy, trail[j].xy); o.y = max(o.y, trail[j].z * L * (exp(-sq_(e / (0.22 * S))) + 0.16 * exp(-e / (0.9 * S)))); }
   }
   if (ball.w > 0.0) { float e = length(px - ball.xy) / ball.z; o.y += ball.w * (smoothstep(1.0, 0.75, e) * 0.9 + 0.35 * exp(-max(e - 1.0, 0.0) * 1.3)) * (body ? 0.7 : 1.0); }
   return o;
 }
-""" % dict(M=MOST, K=MARKS, T=TRAIL)
+""" % dict(M=MOST, T=TRAIL)
 
 BLOCKS_GLSL = """
-uniform int touches, marksN; uniform vec4 tW[%(M)d], tV[%(M)d], marksW[%(K)d];      // place in the room, what | seconds since it (-1: it lasts), strength, how fast the wave runs | a palm's shape, radius
+uniform int touches; uniform vec4 tW[%(M)d], tV[%(M)d], palmW; uniform sampler2D stamp;      // place in the room, what | seconds since it (-1: it lasts), strength, how fast the wave runs | a hand's own shape in the projector's picture, its wrist and which way it points (px)
 float sq_(float x){ return x * x; }
 vec2 dented(vec3 c){                                                  // how far a block is pushed in, and how far the wave lifts it
   vec2 o = vec2(0.0);
   for (int i = 0; i < touches; i++) {
     float r = length(c - tW[i].xyz), L = tV[i].y, t = tV[i].x; int k = int(tW[i].w + 0.5);
-    if (k == 5) { float e = 1e4; for (int j = 0; j < marksN; j++) { vec3 a = marksW[2 * j].xyz, d = marksW[2 * j + 1].xyz - a, p = c - a; e = min(e, length(p - d * clamp(dot(p, d) / max(dot(d, d), 1e-9), 0.0, 1.0)) - marksW[2 * j].w); }
-      o.x = max(o.x, L * smoothstep(0.6 * cell, -0.1 * cell, e)); o.y += L * 0.42 * smoothstep(0.0, 1.4 * cell, e) * exp(-max(e, 0.0) / (3.0 * cell)); continue; }
+    if (k == 5) { vec2 p = c.xy / max(c.z, 1e-3) * lens.x + lens.yz, a = p - palmW.xy, d = palmW.zw; float along_ = dot(a, d) / max(dot(d, d), 1.0), far = length(a - 0.45 * d) / max(length(d), 1.0);
+      float m = textureLod(stamp, vec2(p.x * lens.w, 1.0 - p.y * lens.w / tall), 1.6).r * smoothstep(-0.04, 0.10, along_) * smoothstep(0.86, 0.70, far);
+      o.x = max(o.x, L * smoothstep(0.30, 0.65, m)); o.y += L * 1.6 * m * (1.0 - m); continue; }
     if (k == 8) { float R = max(tV[i].z, 1.3 * cell); o.x = max(o.x, L * smoothstep(R + 0.7 * cell, R, r)); o.y += L * 0.75 * exp(-sq_((r - R - 1.6 * cell) / (1.3 * cell))); continue; }      // an arm comes out: they part round it
     if (k == 3 || k == 4) continue;
     float w = k == 7 ? 1.3 * cell : 3.2 * cell;
@@ -280,4 +286,4 @@ vec2 dented(vec3 c){                                                  // how far
   }
   return vec2(min(o.x, 1.0), min(o.y, 1.7));
 }
-""" % dict(M=MOST, K=2 * MARKS)
+""" % dict(M=MOST)

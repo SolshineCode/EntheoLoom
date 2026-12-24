@@ -112,7 +112,8 @@ class _One:
 
 
 class Player:
-    def __init__(self, scene):
+    def __init__(self, scene, live=False):
+        self.live = live                                               # True: in the show, where a figure may think beside it; False: it waits, and a scene is the same every time
         self.scene, self.clock, self.ones, self.turns, self.map = None, None, {}, {}, None
         self.marks, self.troupes, self.wishes = [], {}, []                # wishes: what the acts that began now ask of the show
         self.load(scene)
@@ -204,6 +205,8 @@ class Player:
             if spec.troupe is not None:
                 if kind not in self.troupes:
                     self.troupes[kind] = spec.troupe(self.scene["seed"])
+                    if hasattr(self.troupes[kind], "play"):
+                        self.troupes[kind].play.threaded = self.live
                 mine = [d for d in out if d.kind == kind]
                 told = self.troupes[kind].step(mine, things, dt, sig or {}, space, beat)
                 for t in told if getattr(self.troupes[kind], "own_touches", False) else ():

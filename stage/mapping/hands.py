@@ -26,7 +26,7 @@ THE ONE WAY IN (version 1; this layout is kept). Mudras, a person's own hands se
                  out of the wall, in hand lengths
     Hands.cast() from outside goes through neon.Sweeps.cast(): the front leaves with it.
     Hands.play = None, or stage.mapping.handplay.Player: hands that touch real things. Asked when `live` has nothing to say for a hand: play.said(n) gives what live gives, and
-                 play.placed(n, b, m, space) -> (m, how surely) lays the drawn fingertip on the thing. That runs in the helper's thread. Hands.fingertips(): where they are now.
+                 play.body(n, bones) -> the matrix of the hand, arm and all (stage.mapping.arm), or None: then it moves freely. That runs in the helper's thread. Hands.fingertips(): where they are now.
     The picture's edge holds for all of them: a hand that would be cut off is moved, and shrunk if that is not enough."""
 import functools
 import math
@@ -265,7 +265,7 @@ class _One:
     STIFF = np.concatenate([np.tile([10.0, 8.0, 6.5], 5), [9.0, 11.0, 8.0], [2.4, 11.0, 3.0, 3.0, 3.5, 3.0, 9.0]])
 
     def __init__(self, n):
-        self.played = False                                               # nobody else moves it: hand play may
+        self.played = False                                               # hand play moves it now
         self.n, self.x, self.speed = n, np.zeros(25), np.zeros(25)        # a goal's numbers, where they are now
         self.hold, self.arm, self.whole, self.told = 0.0, (0.0,) * 4, None, None
         self.x[:15] = np.repeat(REST, 3)
@@ -307,8 +307,8 @@ class _One:
                   life * math.sin(0.41 * t + 0.8), life * math.sin(0.29 * t) - 5.0 * close)
         return g
 
-    def frame(self, goal, dt, calm, said=None, told=None):
-        """said: what `live` gave for this hand; told: a mudra (stage.mapping.mudras.Told)."""
+    def frame(self, goal, dt, calm, said=None, told=None, acts=False):
+        """said: what `live` gave for this hand; told: a mudra (stage.mapping.mudras.Told). acts: hand play has it, with an arm of its own: how it comes out of the wall is not told here."""
         self.hold, self.told, firm = 0.0, None, 0.0
         if said is None and told is not None:
             come, firm = goal[18], told.hold
@@ -327,7 +327,7 @@ class _One:
                 self.whole = tuple(float(a) for a in whole[0]) if whole and whole[0] is not None else None
         if self.hold == 0.0:
             self.arm, self.whole = (0.0,) * 4, None
-        if self.x[18] < 0.92:                                             # on its way through the wall it is slim and in line with the arm, or the fingers would come through beside the opening
+        if self.x[18] < 0.92 and not acts:                                             # on its way through the wall it is slim and in line with the arm, or the fingers would come through beside the opening
             k = _soft((self.x[18] - 0.62) / 0.30)
             goal = goal.copy()
             goal[:15], goal[15], goal[16:18] = 0.10 + (goal[:15] - 0.10) * k, 0.1 + (goal[15] - 0.1) * k, goal[16:18] * k
@@ -372,7 +372,7 @@ class Hands:
 
     @property
     def on(self):
-        return self.shown > 0 and max(o.x[18] for o in self.each) > 0.004
+        return self.shown > 0 and (max(o.x[18] for o in self.each) > 0.004 or self.play is not None and self.play.out)
 
     def _drawn(self):
         return self.each if self.shown == 2 else self.each[1:]
@@ -398,18 +398,19 @@ class Hands:
         self.since += dt
         for o in self.each:
             said, told, act = self.live(o.n) if self.live is not None else None, self.show(o.n) if self.show is not None else None, plays[o.n][0]
-            o.played = self.play is not None and (said is None or said[1] <= 0.02)
+            acts = self.play.said(o.n) if self.play is not None and (said is None or said[1] <= 0.02) else None
+            o.played = acts is not None
             if o.played:
-                said = self.play.said(o.n) or said
+                said, told = acts, None
             if want == 1 or said is not None or told is not None or self.play is not None:      # the only hand never leaves, and one that is told what to do, or plays, is not sent away; the one that is not wanted goes
                 act = act.copy()
-                act[0] = (1.0 if o.n or both else 0.0) * (self.play.there(o.n) if o.played and told is None else 1.0)
+                act[0] = (1.0 if o.n or both else 0.0) * (self.play.there(o.n) if self.play is not None and told is None and (said is None or o.played) else 1.0)
             was = o.x[18]
-            o.frame(o.goal(self.t, self.since, want, life, loud, bass, act), dt, calm, said, told)
-            if self.come is not None and want and (said is None or said[1] <= 0.02 or o.played):      # (a person's own hand is not taken away)
+            o.frame(o.goal(self.t, self.since, want, life, loud, bass, act), dt, calm, said, told, o.played)
+            if self.come is not None and want and self.play is None and (said is None or said[1] <= 0.02):      # (a person's own hand is not taken away, and hands that play with the room have arms of their own)
                 kind, far = self.come
                 o.x[18], o.speed[18] = min(was, o.x[18], far) if kind == "in" else far, 0.0
-            if not self.ready and self._search is not None and self._waits < 1.5:      # still looking for their place: nobody sees them there, or they would slide
+            if not o.played and not self.ready and self._search is not None and self._waits < 1.5:      # still looking for their place: nobody sees them there, or they would slide
                 o.x[18], o.speed[18] = min(o.x[18], 0.02), 0.0
         self._waits += dt if not self.ready else 0.0
 
@@ -585,16 +586,15 @@ class Hands:
         if firm > 0.0:
             scale += (min(1.0, 1.25 * scale) - scale) * firm              # a gesture stands still: it needs no room for casts
         come = [min(max(2 * o.x[18] - 1, 0.0), 1.0) for o in drawn]
+        arms = {i: m for i, o in enumerate(drawn) if o.played and self.play is not None and (m := self.play.body(o.n, B[i])) is not None}      # these stand as they are
         for turn in range(2):
             M = np.stack([self._place(o, space, middle, (*fit[:3], scale)) for o in drawn])
             at = self._keys(B, M)                                        # both hands at once: this runs in every frame
             cm = [_long(m[:3, 1]) for m in M]
-            free, play = np.ones(len(drawn)), self.play                                       # how far the rules of the room hold for a hand
-            for i, o in enumerate(drawn):
-                if play is not None and o.played and o.told is None and o.x[18] > 0.9:
-                    M[i], sure = play.placed(o.n, B[i], M[i], space)    # its fingertip lies on a thing, and it has seen to it that the hand is whole
-                    free[i] = 1.0 - sure
-            if free.min() < 1.0:
+            free = np.array([0.0 if i in arms else 1.0 for i in range(len(drawn))])      # how far the rules of the room hold for a hand
+            for i, m in arms.items():
+                M[i] = m
+            if arms:
                 at, cm = self._keys(B, M), [_long(m[:3, 1]) for m in M]
             half = [space.half(m[:3, 3]) for m in M]
             if max(come) > 0.0:
@@ -616,14 +616,23 @@ class Hands:
         for again in range(1 if steady else 6):
             lo, hi, z = self._extent(space, at + ((near * np.array(half)[:, None]) @ over)[:, None], cm)
             gain = (0.5 * M[:, 2, 3] / z)[:, None] * np.array([1.0, -tall])        # what a step of a hand is in the picture
-            to = self._go(lo - gain * near, hi - gain * near) / gain * (outs * np.clip(2.6 * free, 0.0, 1.0))[:, None]
+            to = self._go(lo - gain * near, hi - gain * near) / gain * (outs * free)[:, None]
             near = near + (0.7 if steady else 1.0) * (to - near)
             if firm > 0.0 and len(near) == 2:                             # hands that belong together move together
                 both = np.where(np.abs(near[0]) > np.abs(near[1]), near[0], near[1])
                 near = near + (both - near) * firm
+        near = near * free[:, None]
         self._near = near
         M[:, :3, 3] += (near * np.array(half)[:, None]) @ over
-        out = [self._rooted(o, space, b, m) for o, b, m in zip(drawn, B, M)]
+        for i, o in enumerate(drawn):                                      # one that is in the wall is in it altogether, however the wall and the viewer stand: no finger looks out
+            deep = _soft((0.30 - o.x[18]) / 0.25) if i not in arms else 0.0
+            if deep > 0.0 and o.n in self._wall:
+                n, w = space.normals[self._wall[o.n][1]], self._wall[o.n][1]
+                out_ = float((self._keys(B[i:i + 1], M[i:i + 1])[0] @ n - space.off[w]).max()) + 1.5 * cm[i]
+                M[i, :3, 3] -= n * (max(out_, 0.0) * deep)
+        out = [(b, m) if i in arms else self._rooted(o, space, b, m) for i, (o, b, m) in enumerate(zip(drawn, B, M))]
+        for i in arms:
+            self._pin.pop(drawn[i].n, None)
         self._tips = tuple((o.n, b, m, o.x[:15:3].copy()) for o, (b, m) in zip(drawn, out)), space
         return out
 
@@ -649,6 +658,8 @@ class Hands:
         rows, space = self.tips()
         out = []
         for n, _, p, q, _ in rows:
+            if self.each[n].x[18] < 0.03 and not self.each[n].played:       # it is in the wall
+                continue
             d = (p - q) * space.g.size
             d /= np.maximum(np.hypot(*d.T), 1e-6)[:, None]
             steady = 1.0 / (1.0 + 0.5 * float(np.abs(self.each[n].speed).max()))
@@ -679,7 +690,7 @@ class Hands:
                 pin = wrist - new * float(space.normals[wall] @ wrist - space.off[wall]) / down
         self._pin[o.n] = space.g, pin, wall
         hand = (m[:3, :3] @ b[0][:3, 1]) / k                             # which way the hand itself points
-        free = 0.0 if o.played else 1.0 - (o.told[2] if o.told is not None else 0.0)      # a held gesture, and a finger that lies on a thing, stay exactly as they are
+        free = 1.0 - (o.told[2] if o.told is not None else 0.0)          # a held gesture stays exactly as it is
         yields = _turn(hand, new, free * max(math.acos(min(max(float(hand @ new), -1.0), 1.0)) - BEND, 0.0))      # a wrist bends so far and no further: then the hand goes with the arm, which keeps its place
         if c > 0.999999 and yields is None:
             return b, m
@@ -700,7 +711,7 @@ class Hands:
             for c, u, v, w in openings([body], space):
                 n, long_, wide = space.normals[w], _long(u), _long(v)
                 d, was = u / long_, self._way.get(o.n)
-                if was is not None and was[0] is space.g and was[2] == w and c[3] > 0.05:
+                if was is not None and was[0] is space.g and was[2] == w and c[3] > 0.05 and not o.played:
                     d = _unit(was[1] + self._rate(0.012) * (d - was[1]))
                 self._way[o.n] = space.g, d, w
                 out.append((c, d * long_, cross(n, d) * wide, w))
