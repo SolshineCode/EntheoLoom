@@ -358,7 +358,7 @@ class CapabilityGate:
                 baked_alternative=_find_baked_alternative(name, (name,), library_clips),
                 measured_ms=ms,
             )
-        if name in ("room_neon", "room_blocks", "room_hands"):
+        if name in ("room_neon", "room_blocks", "room_hands", "room_shadows", "room_sanctuary", "room_lamps"):
             return CapabilityEntry(name, "generator", UNAVAILABLE, OFF, "A look on the real room is not drawn in Lean Mode", measured_ms=ms)
         if name == "room_scene":
             return CapabilityEntry(name, "generator", LIVE_OK, DEGRADED, "Figures are drawn without smoothed edges and without the light round them", degraded_to="plain", measured_ms=ms)

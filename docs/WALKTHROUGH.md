@@ -919,6 +919,12 @@ border of the picture. Used on one real projector so far, for short tests.
 
   ![Leaves with veins, stripes, contour lines, running light and an eye, a vase with scales, and dimmed walls](img/room_look_things.jpg)
 
+- **Neon in depth** draws lines along the true form of the room: on every leaf from its stem to its tip, in a leaf with lobes into every
+  lobe, long sweeps down the folds of a cloth with fine ones between them. Sparks run along threads on the wall, go behind the plant and
+  come out again, and a wave of light travels from what is near to what is far. Under **NEON IN DEPTH** you set how bright near and far
+  things are, how strong the wave is and how many bars it takes. It needs a scan of the room and outlines of the things in the mapping (kind
+  *object*); without a scan it takes the outlined things to be round. After a scan or a change of the mapping the lines are worked out
+  anew beside the show, for about a minute or two; until then the show is seen.
 - **Lamp**, **Waves** and **Crystals** are for trunks, bushes, rocks and roots, also outdoors after dark. They use the true form of the thing: a lamp wanders round it and
   its bark throws shadows and swells, bands of light bend over it, or crystals grow out of its surface. They look right for whoever stands near the projector. First
   [scan the form](RIG.md#a-tree-trunk-a-bush-rocks) (`entheoloom rig form`, about three minutes); a running Stage takes it over at once. Without a scan, draw a polygon round the thing: its form is then
@@ -927,6 +933,10 @@ border of the picture. Used on one real projector so far, for short tests.
   ![A simulated tree trunk with a branch, a rock and a bush: lit from the side, with bands of light, and covered in crystals](img/room_look_forms.jpg)
 
   *What Stage sends to the projector for a **simulated** trunk, rock and bush.*
+
+- **Shadows of light**, **Sanctuary** and **Two lamps** play on your real room, once it is [measured as a whole](RIG.md#the-whole-room-for-shadows-and-the-sanctuary). In **Shadows of light** the room is dark, and a golden and a blue plant of light step out from behind your real one, wander over wall and cloth and
+  pass through each other. In **Two lamps** two lamps that are not there wander, and the plants' shadows with them. In **Sanctuary** a surface marked as **Cloth** opens on a long hall of light, and light runs up in the stems and veins of the plants beside it. It is right from where you sit: with
+  **SEEN FROM** at 0 the place the room was scanned from, else the place you set there. **The view sways** and **Light in the plants** are under **SHADOWS AND SANCTUARY**. All three are also sources for a layer of the grid. Not drawn in Lean Mode, and only by the main window.
 
 - **Blocks** instead of **Lines** turns the walls and the ceiling into rows of stone that push out into the room, lit hard from the side, with true shadows. Under **BLOCKS**: how big they are and how far they
   push, and what pushes them: ripples, an eye that looks round and blinks, a **3D model** from your library that turns, or the show's own picture. The bass lifts them, a snare sends a ring outwards, and the level brings light and

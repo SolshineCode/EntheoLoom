@@ -272,11 +272,13 @@ class OutputView:
         self.surf = SurfaceRenderer(ctx)
         self._over, self._warmed, self._ran = None, False, False       # the wall of a `blocks` transition, which may lie over any look
         self._blocks, self.block_rays = None, 2            # the living wall: made when it is first shown; samples a pixel
+        self._ill = None                                   # the illusions on a measured room, made when one is first shown
         self._neon = None                                  # neon contours, made when first shown
         self._figures = None                               # scenes of figures (stage.play.draw), made when first shown
         self._rests, self._block_programs = {}, None        # looks that could not be drawn: when each is tried again; the programs of all block walls
         self._cell_walls, self._lay = {}, None             # block walls of cells in the grid, by clip; what lays looks over the picture (stage.mapping.laying)
         self._fairy, self._fairy_said = None, ""           # (what hides them, their painter), made when the first one is seen
+        self._depth, self._depth_said, self._depth_of, self._depth_bad = None, "", None, None      # neon that knows depth: (its lines, who draws them), and what is on the card
         self._forms, self._form_said = None, ""            # the looks on the measured form: made when one is first shown
         self._ways_tex = None                              # ... and of the insides of the things
         self._near = self._near_tex = None                 # the room look's distances: made when it is first switched on
@@ -344,6 +346,9 @@ class OutputView:
         if self._blocks is not None:
             self._blocks.release()
             self._blocks = None
+        if self._ill is not None:
+            self._ill.release()
+            self._ill = None
         if self._neon is not None:
             self._neon.release()
             self._neon = None
@@ -362,6 +367,11 @@ class OutputView:
         if self._forms is not None:
             self._forms.release()
             self._forms = None
+        if self._depth is not None:
+            self._depth[0].close()
+            if self._depth[1] is not None:
+                self._depth[1].release()
+            self._depth, self._depth_of, self._depth_bad = None, None, None
         if self._figures is not None:
             self._figures.release()
             self._figures = None
@@ -413,6 +423,10 @@ class OutputView:
         v = self.store.room.values
         eyes = int(v["room_kind"] + 0.5) == 1 or any(s.get("look") == "eyes" for s in sset.surfaces)
         inside = v["room_things"] > 0.5 or any(s.get("look") in _room.INSIDE for s in sset.surfaces)
+        if self.owner is self:
+            self.store.room.depth_says = ""
+        if size is not None and (int(v["room_kind"] + 0.5) == _room.DEPTH_KIND or any(s.get("look") == "depth" for s in sset.surfaces)):
+            self._depth_lines(sset)                                 # both are worked out side by side, not one after the other
         self._near.want(sset, v["room_size"] * _room.EYE_WIDE if eyes else 0.0, _room.MOST_EYES, inside)
         f = self._near.ready()
         if f is None and self._near_tex is None and self.store.room.in_room:           # a transition does not wait: until they are ready there is no margin
@@ -469,7 +483,11 @@ class OutputView:
         neon = self._neon_picture(sset, size) if _room._neon.LOOK in looks.values() else None
         if neon is None:                                   # Lean Mode: plain lines; else its shapes are not ready yet
             looks = {k: int(bool(self.store.room.lean)) if x == _room._neon.LOOK else x for k, x in looks.items()}
-        forms = self._on_the_form(sset, size, {x for x in looks.values() if x > _room.BLOCKS and x != _room._neon.LOOK})
+        forms = self._on_the_form(sset, size, {x for x in looks.values() if _room.BLOCKS < x < _room._neon.LOOK})
+        forms.update(self._illusions(sset, size, {x for x in looks.values() if x > _room.DEPTH}))
+        if _room.DEPTH in looks.values():
+            pic = self._depth_picture(sset, size)
+            forms = forms if pic is None else {**forms, _room.DEPTH: pic}
         looks = {k: 0 if x > _room.BLOCKS and x != _room._neon.LOOK and x not in forms else x for k, x in looks.items()}
         spots, W, H = dict(f.spots), *f.output
         seen = (self.store.room.watch[0] * W, (1.0 - self.store.room.watch[1]) * H)
@@ -572,6 +590,47 @@ class OutputView:
             s.update(alone=True, model="", holes=())          # there the blocks part round the arms
         return self._neon.draw(sset, size, s, self._neon.measured_form(r.room_file, sset))
 
+    def _depth_lines(self, sset):
+        """The lines of neon in depth: asked for, and given when they are there."""
+        r = self.store.room
+        if self.owner is not self or r.lean or r.form_file is None:
+            return None
+        from . import depthsource
+        if self._depth is None:
+            self._depth = [depthsource.Source(), None]
+        source = self._depth[0]
+        lines = source.get(r.form_file.parent, sset)
+        if source.error != self._depth_said:
+            self._depth_said = source.error
+            if source.error:
+                self.log(f"[stage] neon in depth: {source.error}")
+        r.depth_says = source.error.partition(": ")[2] or source.error if source.error else "working" if source.busy else ""
+        return lines
+
+    def _depth_picture(self, sset, size):
+        """Neon that knows depth; None on other windows, in Lean Mode, and until its lines are worked out."""
+        lines = None if size is None else self._depth_lines(sset)
+        if lines is None:
+            return None
+        from . import depthneon as D
+        r = self.store.room
+        if self._depth_bad is lines:
+            r.depth_says = "the graphics card refuses it"
+            return None
+        try:                                                               # whatever the card says to this: the mapping goes on, with the film where the look would be
+            if self._depth[1] is None:
+                self._depth[1] = D.DepthNeon(self.ctx)
+            painter = self._depth[1]
+            if self._depth_of is not lines:
+                painter.use(lines)
+                self._depth_of = lines
+            return painter.draw(size, D.settings(r.values, r.t, r.passed, r.loud))
+        except Exception as ex:                                            # noqa: BLE001
+            self._depth_bad, self._depth_of = lines, None
+            r.depth_says = "the graphics card refuses it"
+            self.log(f"[stage] neon in depth cannot be drawn: {type(ex).__name__}: {ex}"[:400])
+            return None
+
     def _on_the_form(self, sset, size, wanted):
         """{the shader's number: texture} of the looks on the measured form that are shown now; none on other windows, in Lean Mode, or until the form is read."""
         r = self.store.room
@@ -589,6 +648,32 @@ class OutputView:
             return {}
         s = M.settings(r.values, f, r.t, r.phase, r.beat, calm=bool(getattr(self.store, "limited", False)))
         return {n: self._forms.draw(f, size, k, s) for k, n in _room.FORMS.items() if n in wanted}
+
+    def _illusion(self, kind, sset, size, v, t, beat):
+        """One illusion's light as a texture, or None: not this window, Lean Mode, no measured room, or not ready yet."""
+        r = self.store.room
+        if size is None or self.owner is not self or r.lean:
+            return None
+        from . import illusion_room as Q
+        if self._ill is None:
+            self._ill = Q.Pictures(self.ctx)
+        place = self._ill.source.get(r.space_file, sset)
+        if place is None:
+            if self._ill.source.error:
+                self._say_once(f"{kind}: {self._ill.source.error}")
+            return None
+        tex = self._ill.draw(kind, place, size, v, t, beat, calm=bool(getattr(self.store, "limited", False)))
+        if tex is None:
+            self._say_once("sanctuary: nothing in the map is a cloth: choose `cloth` under In the room for the surface it shall open in")
+        return tex
+
+    def _illusions(self, sset, size, wanted):
+        r, out = self.store.room, {}
+        for k, n in _room._ill.LOOKS.items():
+            tex = self._illusion(k, sset, size, r.values, r.t, r.beat) if n in wanted else None
+            if tex is not None:
+                out[n] = tex
+        return out
 
     def _fairies(self, target, fw, fh, o):
         """Small ones that live behind the mapped things, over whatever is shown (stage.mapping.fairies). On the main window's output, whose things they know. Never the reason for a broken frame."""
@@ -665,6 +750,14 @@ class OutputView:
         cell, o, main = x.source["cell"], self.output(), self.store.room
         answers = main.answers == x.uid and main.touches.count > 0  # figures touch things: this is the look that answers with its light
         sset = self._draw_set(o)
+        if x.kind in _room._ill.LOOKS:
+            tex = self._illusion(x.kind, sset, size, cell.values, cell.t, cell.beat)
+            if tex is not None:
+                if self._lay is None:
+                    from .laying import Laying
+                    self._lay = Laying(self.ctx)
+                self._lay.over(tex, target, size, x.much, self.owner.master, x.blend, None, (0.0,) * 4)
+            return
         from . import neon as N
         if self._neon is None:                                     # one painter serves them all, one after the other: the shapes are on the card once
             self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))

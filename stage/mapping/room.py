@@ -21,20 +21,22 @@ stands still) and, while the flash limiter is on, a ceiling on how fast any spot
 import math
 import time
 
+from . import illusion_room as _ill
 from . import handplay as _play, mudras as _mudras, neon as _neon
 
-LOOKS = ("auto", "film", "lines", "eyes", "blocks", "neon", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each", "lamp", "waves", "crystals")
+LOOKS = ("auto", "film", "lines", "eyes", "blocks", "neon", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each", "lamp", "waves", "crystals", "depth", "shadows", "sanctuary", "lamps")
 INSIDE = dict(run=4, veins=5, scales=6, stripes=7, contours=9, fill=11, each=12)      # the shader's numbers; 8 the film and 10 an eye, in `each`
-KINDS = ("lines", "eyes", "blocks", "lamp", "waves", "crystals", "neon")
+KINDS = ("lines", "eyes", "blocks", "lamp", "waves", "crystals", "neon", "depth", "shadows", "sanctuary", "lamps")
 BLOCKS = 13                    # the shader's number for the living wall (stage.mapping.blocks)
 FORMS = dict(lamp=14, waves=15, crystals=16)      # and for the looks on the measured form of trunks, bushes, rocks (stage.mapping.forms)
+DEPTH_KIND, DEPTH = 7, 18       # neon that knows depth (stage.mapping.depthneon): its room_kind and the shader's number
 MOST_EYES = 28                 # on one surface
 EYE_WIDE = 3.4                 # the widest eye, in `room_size`
 
 #        name        lo   hi   default  label              meaning
 CONTROLS = (
     ("room_on",       0.0, 1.0, 0.0, "Room look", "fades the look that flows round the mapped shapes in (1) and out (0)"),
-    ("room_kind",     0.0, 6.0, 0.0, "Lines, eyes or blocks", "0 flowing lines, 1 eyes, 2 the wall as blocks that push out; on trunks, bushes and rocks: 3 a wandering lamp, 4 waves, 5 crystals, 6 neon contours"),
+    ("room_kind",     0.0, 10.0, 0.0, "Lines, eyes or blocks", "0 flowing lines, 1 eyes, 2 the wall as blocks that push out; on trunks, bushes and rocks: 3 a wandering lamp, 4 waves, 5 crystals, 6 neon contours; in a measured room: 7 neon that knows how far away everything is, 8 the plants' shadows are light and wander, 9 a sanctuary behind the cloth, 10 two lamps wander"),
     ("room_strength", 0.0, 2.0, 1.0, "Brightness", "how bright it is"),
     ("room_speed",   -1.0, 1.0, 0.24, "Speed", "bands a second that pass a spot; below 0 they flow towards the outlines"),
     ("room_size",    10.0, 300.0, 57.0, "Spacing", "projector pixels from band to band; an eye is up to 3.4 times as wide"),
@@ -77,7 +79,13 @@ CONTROLS = (
     ("room_vx",      -1.5, 1.5, 0.0, "Place to the right", "of the projector's lens, in distances to the back wall; below 0 to its left"),
     ("room_vy",      -1.5, 1.5, 0.0, "Place above", "the projector's lens; below 0 under it"),
     ("room_vz",      -2.0, 0.9, 0.0, "Place in front", "of the projector's lens, towards the wall; below 0 behind it"),
+    ("room_sway",     0.0, 1.0, 0.5, "The view sways", "how far the look into the sanctuary moves by itself, so that near and far part"),
+    ("room_plants",   0.0, 1.0, 0.8, "Light in the plants", "light that runs up through stems and veins of the real plants beside the sanctuary"),
     ("room_mix",      0.0, 1.0, 1.0, "Over the show", "0 the show shines through, 1 the look alone where it is shown"),
+    ("room_near",     0.0, 2.0, 0.8, "Near things", "neon in depth: how bright what is nearest to the projector is"),
+    ("room_far",      0.0, 2.0, 1.0, "Far things", "neon in depth: how bright the back is, cloth and wall"),
+    ("room_pass",     0.0, 1.0, 0.6, "Wave of light", "neon in depth: how strong the light is that travels from near to far"),
+    ("room_pass_bars", 1.0, 32.0, 4.0, "Bars a wave", "neon in depth: how many bars the wave takes from the nearest to the farthest"),
 ) + _neon.CONTROLS + _play.CONTROLS
 NAMES = tuple(c[0] for c in CONTROLS)
 DEFAULTS = {c[0]: c[3] for c in CONTROLS}
@@ -117,10 +125,12 @@ def shown(surface, kind, room_kind=0.0, things=0.0):
         k = int(room_kind + 0.5)
         if k == _neon.KIND:
             return _neon.LOOK                                          # every part of the set is drawn, things too
+        if k == DEPTH_KIND:
+            return DEPTH
         if k > 2:                                                     # the form knows by itself where something is
-            return FORMS[KINDS[k]]
+            return FORMS.get(KINDS[k]) or _ill.LOOKS.get(KINDS[k], 0)
         return (1, 3, BLOCKS)[k] if kind == "wall" else (3 if k == 1 else INSIDE["each"]) if things > 0.5 else 0
-    return INSIDE.get(look) or FORMS.get(look) or dict(film=0, lines=1, both=2, eyes=3, blocks=BLOCKS, neon=_neon.LOOK)[look]
+    return INSIDE.get(look) or FORMS.get(look) or _ill.LOOKS.get(look) or dict(film=0, lines=1, both=2, eyes=3, blocks=BLOCKS, neon=_neon.LOOK, depth=DEPTH)[look]
 
 
 class State:
@@ -135,6 +145,7 @@ class State:
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
         self.model, self.room_file, self._geometry = "", None, {}      # the 3D model that pushes it; the measured room (room.json), if there is one
         self.sweeps, self._space, self._look_again, self._looked_at, self._stamp = _neon.Sweeps(), {}, 0.0, None, None
+        self.space_file = None                                        # the whole room measured (stage.rig.space), for the illusions
         self.form_file = None                                         # the measured form (stage.rig.form), for the looks of stage.mapping.forms
         self.run, self.gone, self.soon = None, False, False           # the running `blocks` transition (stage.walltrans.Run.frame); its wall broke away and the look is not off yet; one may come
         self.wall = None                                              # what the transition's wall is made of: dict(values, model, rise) as they were when it began
@@ -151,6 +162,8 @@ class State:
         self.drop, self._strength, self._dim = Drop(), DEFAULTS["room_strength"], None   # the wall goes dark and bursts open on a bar line (stage.mapping.drop); the brightness that is asked for
         self.mudras, self.bar = _mudras.Player(), 0.0                  # what the hands hold (stage.mapping.mudras); where the music is, in bars
         self.sweeps.hands.show = self.mudras.tell
+        self.depth_says = ""                                          # neon in depth: "working" while its lines are worked out, or why it cannot be shown; "" all is well or it is not wanted
+        self.passed, self._bar_was = 0.0, 0.0                          # how many waves of light have gone from near to far (neon in depth)
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
@@ -225,6 +238,7 @@ class State:
         if self.values["room_on"] <= 0.002:
             self.gone, self.rise, self._rise, self._again = False, 1.0, None, False
         if frozen:
+            self._bar_was = self.bar
             return
         dt = min(max(float(dt), 0.0), 0.25)
         loud = min(max(float(loud), 0.0), 1.0)
@@ -254,6 +268,9 @@ class State:
         else:
             self.play.off()
         self.touches.frame(dt, self.things.now, limiter)
+        gone, self._bar_was = self.bar - self._bar_was, self.bar
+        gone = (gone if 0.0 <= gone <= 2.0 * dt + 0.02 else 0.5 * dt) / max(self.values["room_pass_bars"], 1.0)      # the clock jumped, or stood still in a freeze: the wave does not
+        self.passed = (self.passed + (min(gone, 0.25 * dt) if limiter else gone)) % 65536.0
         self._look(dt, loud)
         speed = self.values["room_speed"]
         if limiter:
@@ -579,7 +596,7 @@ vec3 room_wall(vec2 p, vec3 behind){                                            
 }
 vec3 room_blocks(vec2 p, vec3 film){                                            // the living wall, drawn beforehand for the whole output
   vec2 uv = p * nearK;
-  vec3 c = texture(wallpic, uv).rgb * (look == 17 ? 1.0 : smoothstep(1.5, 5.0, texture(near, uv).r)) * ra.z;     // the usual dark margin round real things; neon has its own
+  vec3 c = texture(wallpic, uv).rgb * (look >= 17 ? 1.0 : smoothstep(1.5, 5.0, texture(near, uv).r)) * ra.z;     // the usual dark margin round real things; neon has its own
   vec3 with = mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w);
   return mix(film, with, ra.x);
 }

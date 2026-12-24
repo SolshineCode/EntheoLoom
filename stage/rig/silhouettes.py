@@ -21,6 +21,7 @@ import numpy as np
 AGREE, LOOSE = 3.0, 7.0        # projector px the decoded place may be from the wall: near its own cells, and where it is carried on further
 WALL = 0.05                    # share of the projector's picture from which a flat part counts as a wall
 LEAST = 500                    # projector px: smaller specks are dropped
+FRAME, ALONG = 48, 240         # projector px: this near the picture's frame, an edge is followed this far by its light
 
 
 def walls_of(things, g=None, share=WALL):
@@ -404,6 +405,31 @@ def _brightest(seen, n):
     return out
 
 
+def carried(front, back):
+    """Where the edge between two areas comes near the picture's frame at a shallow angle and then breaks off (a wedge a few px thin is seen by nothing), it goes on along its own line
+    until it meets the frame. Changes both masks."""
+    for turned in (lambda m: m, lambda m: m[::-1], lambda m: m.T, lambda m: m.T[::-1]):
+        for flip in (1, -1):
+            f, b = turned(front)[:, ::flip], turned(back)[:, ::flip]        # views: the frame is the first row, the edge runs to the right
+            strip = b[:FRAME]
+            deep = np.where(strip.all(0), 0, np.argmin(strip, 0))           # how thick the wedge is in each column
+            cols = np.arange(b.shape[1])
+            deep = np.where(f[np.minimum(deep, FRAME - 1), cols], deep, 0)  # and that the other area begins right below it
+            for x0 in np.nonzero((deep[:-1] >= 3) & (deep[1:] == 0) & f[0, 1:])[0]:
+                x = np.arange(max(x0 - 90, 0), max(x0 - 6, 0))              # the last few px bend towards the break
+                x = x[deep[x] > 0]
+                if len(x) < 40:
+                    continue
+                m, c = np.polyfit(x, deep[x], 1)
+                if not -0.6 < m < -0.02 or np.abs(np.polyval((m, c), x) - deep[x]).mean() > 2.0:
+                    continue
+                on = np.arange(x0 - 6, min(int(np.ceil(-c / m)), x0 + ALONG, b.shape[1] - 1) + 1)
+                want = np.clip(np.round(m * on + c), 0, FRAME)
+                part = (np.arange(FRAME)[:, None] < want[None]) & f[:FRAME, on]
+                b[:FRAME, on] |= part
+                f[:FRAME, on] &= ~part
+
+
 def grounds(which, walls, g, light=None, blocked=None, reach=48):
     """(each wall's whole area as a mask, the seams). A wall goes on behind the things before it. Two walls that meet in a corner end at the
     line their planes give; where one hangs before the other, the change of brightness is the edge."""
@@ -431,9 +457,13 @@ def grounds(which, walls, g, light=None, blocked=None, reach=48):
     ruled = (score > -1e9).sum(0) >= 2
     ruled &= (np.abs(score) < 1e8).sum(0) >= 2
     nearest = np.where(ruled, np.argmax(score, 0), nearest)
+    frame = np.minimum(np.minimum(x, w - x), np.minimum(y, h - y))
     for a in range(n):                                                 # one thing before another in nearly the same plane
         for b in range(a + 1, n):
-            band = (near[a] < 60) & (near[b] < 60) & ((nearest == a) | (nearest == b))
+            # beside the picture's frame a wedge between edge and frame is soon too thin to be known as its wall by its plane, but its light still shows it: there it is looked at
+            # further along. Otherwise an edge that runs out at a shallow angle would be broken off and jump to the frame
+            by = np.where(frame < FRAME, ALONG, 60.0)
+            band = (near[a] < by) & (near[b] < by) & ((nearest == a) | (nearest == b))
             if (a, b) in lines or light is None or light[a] is None or light[b] is None or band.sum() < 500:
                 continue
             front = a if walls[a]["share"] < walls[b]["share"] else b
@@ -441,7 +471,12 @@ def grounds(which, walls, g, light=None, blocked=None, reach=48):
             level = []
             for k in (a, b):
                 m = ((clean == k) & (near[b if k == a else a] > 10)).astype(np.float32)
-                level.append(cv2.blur(v * m, (91, 91)) / np.maximum(cv2.blur(m, (91, 91)), 1e-3))
+                q, left = np.zeros((h, w), np.float32), np.ones((h, w), np.float32)
+                for size in (91, 2 * ALONG + 1):                       # from nearby where there is any, else from further off
+                    share = cv2.blur(m, (size, size))
+                    k_ = np.clip(share / 0.02, 0, 1) * left
+                    q, left = q + k_ * cv2.blur(v * m, (size, size)) / np.maximum(share, 1e-5), left - k_
+                level.append(q / np.maximum(1 - left, 1e-3))
             if np.median(np.abs(level[0] - level[1])[band]) < 0.25:
                 continue
             is_a = np.abs(v - level[0]) < np.abs(v - level[1])
@@ -456,9 +491,13 @@ def grounds(which, walls, g, light=None, blocked=None, reach=48):
     lit_ = (which >= 0).astype(np.uint8)
     big = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1, 2 * reach + 1))
     whole = cv2.morphologyEx(cv2.copyMakeBorder(lit_, reach, reach, reach, reach, cv2.BORDER_REPLICATE), cv2.MORPH_CLOSE, big)[reach:-reach, reach:-reach] > 0
+    masks = [(nearest == k) & whole for k in range(n)]
+    for a in range(n):
+        for b in range(n):
+            if a != b and (min(a, b), max(a, b)) not in lines:
+                carried(masks[a], masks[b])
     out = []
-    for k in range(n):
-        m = (nearest == k) & whole
+    for m in masks:
         count, lab, stats, _ = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=4)
         out.append(np.isin(lab, [c for c in range(1, count) if stats[c, cv2.CC_STAT_AREA] >= 400]))
     return out, lines

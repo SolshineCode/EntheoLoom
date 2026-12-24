@@ -377,6 +377,8 @@ with one gesture id `g` so the drag is one undo step).
   the person chose is a new history entry. `setView` (the keys G and M) and the tabs follow each other. `onTab(name, fn)` tells a page when it opens and closes:
   Setup and the MIDI screen are built when their tab opens and taken away when it is left, as their sheets were.
 - **`#topbar`** (`.vital`: tempo, TAP, pause, master, FREEZE, BLACKOUT; `#who`) is the same on every tab, at the same pixels. `#footbar` holds the hint bar, undo, files, recording.
+- **Nothing covers the emergency bar** (`safe_top.js`). `#topbar`, and `.phone-panic` on the phone, lie above every overlay (z-index 110), and an overlay that is a child of
+  the body starts at `--safe-top`. A new full-window layer must do the same: stay under 110 and begin at `--safe-top` (`test_stage_panel_reach.py`).
 - **Keys.** The keys of the show work on every tab. Editing keys do nothing on AI, Sound & MIDI and Setup: what they change is out of sight.
 - **Who plays** (`ai_state.js`, pure): `whoPlays(live)` -> `you | proposes | playlist | ai | paused`. **TAKE OVER** sends `{"cmd": "showpilot", "on": true, "pause": true}`: the Full
   show pauses as if a control had been touched, with nothing moved (a scene already scheduled still lands); `resume: true` hands back; `pause` never starts it. It also switches the clip autopilot
@@ -385,6 +387,21 @@ with one gesture id `g` so the drag is one undo step).
   the same source words as the session log, never a guess. `cmd` holds addresses, switches and numbers, no free text. A drag is one entry. The panel keeps the last 60 it has seen.
 - **`#ai-control-slot`** in the lane and **`#ai-control-card`** on the AI tab are empty: the place for the AI CONTROL fader (`docs/AGENTS.md`). `whoPlays` is where its level would come in.
 - Colours: orange is live, blue is preview / next, violet (`--ai`) is an AI.
+
+### Checks before a show (`stage/checks.py`, `setup_checks.js`)
+
+`{"cmd": "checks", "do": "run", "what": "picture" | "flicker" | "speed" | "sound" | "all", "file"?}`, `{"cmd": "checks", "do": "record" | "stop"}`: persons only, never while something performs.
+Flicker (`stage/filecheck.py`, measured by `stage/bake/flashes.py`) looks at every library clip of the show; speed (`stage/speedcheck.py`) starts a second Stage without a window on a copy
+of the map and measures four parts of 20 s; sound looks for holes in the newest recording, `record` makes one of a minute first. Live packet: `checks: {running, doing, items: [{name, title,
+state, words, ago, more?}]}`. From the command line: `entheoloom check picture | flicker FILE | speed | sound FILE | all`. No network, no model, no account.
+
+### Picture check (`stage/picturecheck.py`, `stage/rig/picture.py`, `picture_check.js`)
+
+`{"cmd": "check_picture", "do": "run" | "aim" | "rescan" | "stop" | "fix" | "undo" | "ask" | "allow" | "auto" | "anyway" | "later", "camera"?, "on"?, "during_show"?, "agree"?}`: three
+still, dim pictures and the webcam say whether the projection is visible and still fits the room, as seven lights. The parts of the picture vote: a moved projector takes all of them
+along, a cloth only its own. The answer carries its doubt for each part of the picture, and nothing is put back by itself where that is more than 5 px. `rescan` (about 70 s, stripes,
+`agree: true`) settles what three stills cannot. Only a person starts the webcam, or allows an AI to `run` it; nobody but a person fixes. Ordinary arithmetic on this computer: no
+network, no model, no account. Pictures stay in memory. Live packet: `picture`.
 
 ### The focus chart (`stage/focuschart.py`, `focus_chart.js`)
 
@@ -1006,6 +1023,7 @@ an edit that changes nothing is not an error and is not an undo step.
 | `dup` | `id` | a copy 24 px down right, its own colour, selected |
 | `remove` | `id` | the last one may go too (no surfaces = unmapped picture) |
 | `clear` | | remove every surface (one undo step) |
+| `dress` | `on` | true: every surface shows the room look (`look` auto) and its own choice is kept beside it as `look_own`; false: each has its own again. One undo step; the choice is saved with the mapping. Never done unasked |
 | `rename` | `id`, `name` (1..40) | |
 | `move` | `id`, `to` (0..63) | draw order |
 | `select` | `id` | not an undo step |
@@ -1125,6 +1143,25 @@ shows what the model cannot explain. It raises `TooLittle` for one view, one fla
 and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
 picture at the projector pixel's own place.
 
+### Illusions on a measured room (`stage/mapping/illusions.py`, `sanctuary.py`, `illusion_room.py`; `stage/rig/space.py`)
+
+Three Room looks, `room_kind` 8, 9 and 10 (the shader's looks 19 to 21), also sources of the grid (`gen:room_shadows`, `gen:room_sanctuary`, `gen:room_lamps`).
+
+**Shadows of light** (`illusions.turned`). What the eye believes: the shadows of the real plants are alive and shine. Two lamps that nobody sees begin at the lens, where every shadow hides behind its own thing, and part slowly. Each has its own shadow map of the measured surface, with how much each spot belongs to
+a plant beside the distance; what a lamp cannot reach because a plant stands before it is lit, all else is dark. Which spot of which leaf that is, is known, so the leaf's veins are in its shadow, and light climbs through them from the foot. The dark room is the point: the projector's own shadows cannot be seen
+where there is no light for them to stop.
+
+**Two lamps** (`illusions.settings`). The same lamps and shadows the usual way round: the light every spot gets is worked out for its slope, with the projector's own fall-off taken out. The projector's own shadows stay black, and among lit walls they are the strongest thing in the picture; that is why the other one was made.
+
+**Sanctuary.** What the eye believes: the cloth is a door, and behind it lies a hall. For each pixel the ray from the viewer's seat through the real spot on the cloth is followed into nine arches. It is right from ONE place: with `room_seen` 0 the place the scan was made from, up to 1 the place set with `room_vx`, `room_vy`,
+`room_vz`. It opens in the surface whose `role` is `cloth`. `room_sway` moves the view a little by itself, so that near and far part. Things whose outline is mapped, that are green and that the picture does not cut off are plants (`illusions.plants`, two at most): light runs up in their stems and veins (`room_plants`).
+A leaf before the door stays dark, with a thin line of light on the cloth round it.
+
+**The room.** `<state>/space.npz`, from `entheoloom rig space SCAN SCAN ... --use`: a form file (`forms.load` reads it) with, beside it, how each spot gives light back, the flat walls and the seat. Private, like the scans; it is never saved with a show. `illusion_room.Source` joins it with the map in a thread; until it is
+ready, in Lean Mode, on other windows and without the file the film is shown, and the log says what is missing.
+
+**What counts as good** is measured (`looking.py`, the tests): the share of dark, nothing burnt out, detail in three sizes, how much moves from one frame to the next. With the flash limiter on, the music moves both looks less.
+
 ### Room looks as layers (2026-12-23; built so far: steps 1 and 2)
 
 **What a person gets.** Lines, eyes, the block wall, neon and the hands are also sources in the grid, beside films, models and scenes of figures: `gen:room_lines`, `gen:room_eyes`, `gen:room_blocks`, `gen:room_neon`, `gen:room_hands`. A cell holds one look with its own controls
@@ -1202,6 +1239,12 @@ layout, the texture and the meaning of missing cells are at the top of `forms.py
 
 Drawing: `shape` (this frame's form, at the form's size), then the look for the whole window, handed to `room_form` in the surface pass. `lamp` marches towards the lamp in the projector's own depth picture. `crystals` writes one texel a crystal (place, axis, height) and draws
 them as instanced triangles with 4 samples; for the lamp each pixel asks the eight neighbours. Heights follow the slow loudness and not the kick: with the kick, the edges of tall crystals passed over the same spots 3.5 times a second. Measured at 1920 x 1080 on a GTX 1650 Ti, form over the whole picture: lamp 3.2 ms, waves 0.9, crystals 4.9.
+
+**Neon in depth** (`room_kind` 7, the surface look `depth`, shader number 18; `relief.py`, `strokes.py`, `depthneon.py`, `depthsource.py`). `relief` makes height, facing, flow (the direction in which the facing changes least), steps and thickness from a form and
+the room's walls, on the form's cells. `strokes` turns them and the mapping's outlines into one table of short pieces: rims, leaves (lines at constant shares of a long leaf's width; in a leaf with lobes the shortest ways from the stem to the rim), folds in three scales, height lines, and
+threads whose own distance is the wall's and which are hidden where something is nearer. `depthneon` draws them as instanced capsules with MAX blending (tubes that cross do not add up), over nearly dark bodies, with three widths of glow. All clocks are phases from outside: `State.passed`
+counts waves by the music's bars and does not jump when the clock does. The working out takes a minute of a core, so `depthsource.Source` starts a program of its own below normal priority and keeps the result in `<state>/depth_lines.npz` under a key of scan, outlines and version. It reads
+`<state>/space.npz` first (with the walls), else `form.npz`, else it guesses.
 
 `quick.careful` is `scan.scan` with a time limit; `quick.scan` is the one for a wind: `Steady` is a `Shooter` that never throws a photo away. 42 pictures: stripes with their inverse, white and black three times. `evened` finds each row's gain in the four waves from opposite waves adding up alike and
 divides the bands out. `moved` is judged row by row against what the rest of the row does. `judge` gives the reasons for a NO; `rig form` then keeps the former `form.npz`. `sim_yard.Yard` is the simulated trunk, bush and rock.

@@ -57,9 +57,9 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
-_ROOM_PANEL = frozenset(("room_across", "room_act", "room_big", "room_blink", "room_block", "room_colours", "room_count", "room_dash", "room_depth", "room_edge", "room_fine", "room_from",
+_ROOM_PANEL = frozenset(("room_sway", "room_plants", "room_across", "room_act", "room_big", "room_blink", "room_block", "room_colours", "room_count", "room_dash", "room_depth", "room_edge", "room_fine", "room_from",
                          "room_front", "room_gap", "room_hand_apart", "room_hand_big", "room_hand_life", "room_hand_reach", "room_hand_skin", "room_hand_turn", "room_hand_y", "room_kind",
-                         "room_lift", "room_light2", "room_light_x", "room_light_y", "room_metal", "room_mix", "room_pattern", "room_px", "room_py", "room_ripple", "room_rise_again",
+                         "room_far", "room_lift", "room_near", "room_pass", "room_pass_bars", "room_light2", "room_light_x", "room_light_y", "room_metal", "room_mix", "room_pattern", "room_px", "room_py", "room_ripple", "room_rise_again",
                          "room_rise_hold", "room_rise_s", "room_size", "room_stand", "room_sweep_at", "room_tint", "room_true", "room_turn", "room_vx", "room_vy", "room_vz", "room_walls",
                          "room_watch", "room_wave", "room_width", "room_x", "room_y",
                          *(c[0] for c in _room._play.CONTROLS)))      # hand play: the command hands_play says it all
@@ -145,8 +145,8 @@ COMMANDS = {
     "cue_cell": _e("transport", "arm one cell in the preview", "deck layer column"),
     "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
-    "room_go": _e("transport", "another room look, {room_kind: 1}", "look", "unit transition"),
-    "drop": _e("transport", "dark, then open; only if asked", "", "unit", adjust=False),
+    "room_go": _e("transport", "new room look, {room_kind: 1}", "look", "unit transition"),
+    "drop": _e("transport", "dark, then open; if asked", "", "unit", adjust=False),
     "fairy": _e("transport", "act " + "|".join(_fairies.WISHES) + "; at, to: things (big leaf); when now|beat|bar|phrase", "act", "at to when"),
     "hands_play": _e("transport", "TRIAL, if asked: touch things: knock stroke drum press pinch draw hold throw", "", "on things do at when hand"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
@@ -175,6 +175,8 @@ COMMANDS = {
                    "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
     "livehands": _e("transport", "drawn hands follow a person's, by camera; RULE: only when asked. mode free follow mudra; trigger {gesture, do: column next look cast none, "
                     "column}", "", "ask mode mudra trigger record play on", adjust=False),
+    "checks": _e("transport", "not used", allow=False, why="checks before a show are started by a person, in Setup"),
+    "check_picture": _e("transport", "webcam: picture fits? do ask, run", "", "do", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
     "copilot_next": _e("transport", "another co-pilot idea now", adjust=False),
     "half": _e("clock", "halve the tempo"),
@@ -371,10 +373,10 @@ def allowed_commands():
 _MEAN = {
     **{c[0]: c[5] for c in _room.CONTROLS + _fairies.CONTROLS},
     "gen:text.repeat": "start again when done",
-    "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, 1 = normal, below 0 backwards",
-    "scrub": "playhead position through the clip", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
-    "y": "position up, -1 bottom to 1 top", "rotate": "turn, one full turn = 0..1", "master": "overall brightness (not yours to change)",
-    "crossfade": "A/B crossfader, 0 = side a, 1 = side b", "amount": "strength", "radius": "size of the area", "threshold": "how bright before it counts",
+    "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, below 0 backwards",
+    "scrub": "playhead position", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
+    "y": "position up, -1 bottom to 1 top", "rotate": "one full turn = 0..1", "master": "overall brightness (not yours to change)",
+    "crossfade": "0 = side a, 1 = side b", "amount": "strength", "radius": "size of the area", "threshold": "how bright before it counts",
     "saturation": "colour strength, 1 = normal", "brightness": "1 = normal", "contrast": "1 = normal", "gamma": "mid-tone curve, 1 = normal",
     "folds": "number of mirror wedges", "angle": "direction, one full turn = 0..1", "zoom": "magnification", "mix": "how much of the effect is shown",
     "mode": "style, a whole number", "offset": "shift of the mirror line", "hue_drift": "colour change per frame", "width": "width of the band",
@@ -408,7 +410,7 @@ _MEAN = {
     "cells_x": "cells across", "cells_y": "cells down", "gen.duty": "share of each stripe that is lit", "checker": "checkerboard (0 or 1)",
     "gen.speed": "cycles per 4 beats, negative reverses", "gen.scale": "size of the pattern", "gen.mirror": "low bands in the middle (0 or 1)",
     "density": "how many", "twinkle": "how much they flicker", "gain": "strength", "hue_spread": "colour change across the bands",
-    "offset": "shift", "key_threshold": "luma key blends: brightness where the layer turns see-through", "key_soft": "softness of that edge",
+    "offset": "shift", "key_threshold": "luma key: brightness that turns see-through", "key_soft": "softness of that edge",
     "levels": "number of tones per colour", "level": "brightness where it switches", "hue": "colour, one turn = 0..1",
     "amp_x": "sideways wave size", "amp_y": "up/down wave size", "freq_x": "waves down the picture", "freq_y": "waves across",
     "phase": "slides the waves, one cycle = 0..1 (drive it with the beat)", "count_x": "copies across", "count_y": "copies down",
@@ -860,6 +862,11 @@ def _field_check(cmd, key, v):
             return _sp.clean_field(key, v)
         except ValueError as ex:
             raise _Bad(str(ex)) from None
+    if cmd == "check_picture":                           # only a person switches the webcam on and puts the picture back (stage.picturecheck)
+        from .picturecheck import AI_DO
+        if v not in AI_DO:
+            raise _Bad(f"check_picture: do is one of {', '.join(AI_DO)}; the rest is for the person, in the Mapping tab")
+        return v
     if cmd == "livehands":                               # stage.livehands.desk knows its fields; what only a person may do is refused here already
         if key == "on" and v is not False:
             raise _Bad("only a person switches the hands' camera on, in the Hands tab: ask for it with ask true")
@@ -1261,8 +1268,8 @@ def build_manual():
     for c in (c for c in _room.CONTROLS[1:] if c[0] not in _ROOM_PANEL):         # the rest is set by eye, in the panel
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
     ranges.pop("0..1", None)
-    add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
-        + ". Faces and hands look at the audience (room_seen). Unless asked, room_across, room_hand_turn 0, room_turn < 0.5. room_hands ends room_shape.")
+    add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon 7 depth 8 shadows 9 hall 10 lamps, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
+        + ". Faces, hands look at the audience (room_seen). Unless asked, across, hand_turn 0, turn < 0.5. room_hands ends room_shape.")
     add("Fairies: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
@@ -1270,7 +1277,7 @@ def build_manual():
     add("## EFFECTS (fx_add type=<name>; target layer/<i> or clip/<d>/<l>/<c>; at most "
         f"{_md.MAX_EFFECTS} per owner)")
     add("Every effect also has mix (=1): how much. No range means 0..1. rgb = three controls "
-        "r g b 0..1 (prefixed or numbered: dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
+        "r g b 0..1 (dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
     L.extend(_fmt_group(_fx.EFFECTS, lambda k: k, effect_meaning, compact=True))
     gens = getattr(_fx, "GENERATORS", None)
     if isinstance(gens, dict) and "slot_from_generator" in h:
@@ -1291,7 +1298,7 @@ def build_manual():
         else:
             L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
         if looks:
-            add(", ".join(looks) + ": Room looks as clips, controls without room_")
+            add("room_X (" + " ".join(k[5:] for k in looks) + "): Room looks as clips; no room_")
     if "slot_from_model" in h:
         add("model looks 0..1: " + "; ".join(f"{k} {v}" for k, v in _MODEL_MEAN.items()))
         add("own_colors 1 shows a model's file colours and its photo texture; a skin replaces them")
@@ -1435,6 +1442,16 @@ def _hands_line(live):
     return [out + (f". Movements: {', '.join(p['moves'][:8])}" if p.get("moves") else "")]
 
 
+def _picture_line(live):
+    """PICTURE: the last picture check, in words (stage.picturecheck); [] while nothing was checked."""
+    p = _as_dict(live.get("picture"))
+    if not p.get("lights"):
+        return []
+    bad = [f"{x.get('title')}: {x.get('words')}" for x in p["lights"] if isinstance(x, dict) and x.get("state") in ("look", "stop")]
+    ago = p.get("ago") or 0
+    return [f"PICTURE checked {ago // 60} min ago: " + (" ".join(bad) if bad else "all is well.") + (" The pilots start no mapping scene until this is right." if p.get("holds") else "")]
+
+
 def _library_pick(sample, request, n=LIBRARY_LINES):
     clips = [c for c in (sample if isinstance(sample, list) else []) if isinstance(c, dict) and isinstance(c.get("id"), str)]
     words = [w for w in re.findall(r"[a-z0-9]+", str(request or "").lower()) if len(w) >= 3 and w not in
@@ -1520,6 +1537,7 @@ def summarise(structure_json, live_packet, library_sample, request=""):
         if room.get("on") is True:
             lines.append("ROOM (camera) " + " ".join(f"{w} {_num(room.get(k, 0), 2)}" for k, w in (("motion", "movement"), ("crowd", "crowd"))))
         lines.extend(_hands_line(live))
+        lines.extend(_picture_line(live))
         lines.extend(_objects_line(live))
         fig = _as_dict(live.get("figures")).get("lines")
         if isinstance(fig, list) and fig:

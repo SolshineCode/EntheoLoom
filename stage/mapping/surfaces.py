@@ -63,7 +63,7 @@ ROLES = ("auto", "wall", "ceiling", "cloth", "object")
 SURROUNDS = ("none", "border", "isolated")
 MAX_INSET, MAX_SURROUND = 60.0, 200.0
 # optional fields and what they are when not written down
-EXTRAS = dict(look="auto", role="auto", inset=0.0, surround="none", surround_width=None, surround_level=0.8, boost=1.0, fairy="auto")
+EXTRAS = dict(look="auto", look_own=None, role="auto", inset=0.0, surround="none", surround_width=None, surround_level=0.8, boost=1.0, fairy="auto")
 MAX_BOOST = 4.0
 SURROUND_WIDTH = dict(none=0.0, border=24.0, isolated=5.0)
 MAX_BRIGHTNESS = 1.0     # Stage: a dimmer only (the root allowed 2.0), see the module notes
@@ -420,6 +420,7 @@ _FIELDS = {
     "rect": _rect,
     "color": _color,
     "look": lambda v: _choice(v, _room.LOOKS, "look"),
+    "look_own": lambda v: None if v is None else _choice(v, _room.LOOKS, "look_own"),      # its own choice, put aside while the room look dresses everything (op "dress")
     "role": lambda v: _choice(v, ROLES, "role"),
     "fairy": lambda v: _choice(v, _hiding.CHOICES, "fairy"),
     "inset": lambda v: _num(v, 0.0, MAX_INSET, "inset"),
@@ -430,7 +431,7 @@ _FIELDS = {
 }
 _ID = 1 << 30
 EDIT_OPS = ("add", "dup", "remove", "clear", "rename", "move", "set", "move_corner", "nudge", "corners", "shift", "mask",
-            "mask_add", "mask_del", "cut", "square", "angle", "edge", "rotate", "reset", "replace") + _warp.OPS
+            "mask_add", "mask_del", "cut", "square", "angle", "edge", "rotate", "reset", "replace", "dress") + _warp.OPS
 # runtime ops, handled by the store (stage.mapping.outputs): selection, history, calibration aids, edge blending
 STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend", "heat", "wall")
 NAMED_OPS = ("warp_save", "warp_load", "warp_forget", "warp_copy", "warp_paste")     # warps kept by name, and the clipboard
@@ -501,6 +502,9 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
             out["name"] = _name(c["name"])
         return out
     if op == "clear":
+        return out
+    if op == "dress":
+        out["on"] = _flag(c.get("on"), "on")
         return out
     if op == "replace":                                   # whole-set import (the panel's "paste layout")
         if not isinstance(c.get("surfaces"), list) or not 1 <= len(c["surfaces"]) <= MAX_SURFACES:
@@ -575,6 +579,12 @@ def new_surface(sid, output=DEFAULT_OUTPUT, name=None, corners=None):
                 corners=[list(map(float, p)) for p in (corners or full_quad(output))], mask=[],
                 source=dict(mode="full", rect=[0.0, 0.0, 1.0, 1.0]), content="main",
                 color=list(COLORS[(int(sid) - 1) % len(COLORS)]), opacity=1.0, brightness=1.0, glow=0.0, feather=0.0)
+
+
+# Which fields of a surface hold places on the projector's picture. When the picture is moved back onto the wall (stage.rig.drift.turned) all of the first must go along, or the
+# numbers move and the light does not. A new field belongs in one of the two: tests/stage/test_rig_turned.py fails until it is there.
+PLACES = ("corners", "mask", "cut", "warp", "warp_b", "auto")
+NO_PLACES = ("id", "name", "order", "enabled", "shape", "source", "content", "color", "opacity", "brightness", "glow", "feather", *EXTRAS)
 
 
 def _drop_defaults(s):
@@ -934,6 +944,13 @@ class SurfaceSet:
                 return False
             self.surfaces, self.sel = [], None
             return True
+        if op == "dress":                                # the room look on every surface, and back: each keeps what was chosen for it
+            for s in self.surfaces:
+                if c["on"] and s.get("look", "auto") != "auto":
+                    s["look_own"] = s.pop("look")
+                elif not c["on"] and s.get("look_own"):
+                    s["look"] = s.pop("look_own")
+            return True
         if op == "replace":
             surfs, seen = [], set()
             for raw in c["surfaces"]:
@@ -993,6 +1010,8 @@ class SurfaceSet:
             for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color", *EXTRAS):
                 if k in c:
                     s[k] = copy.deepcopy(c[k])
+            if "look" in c:
+                s.pop("look_own", None)                      # chosen anew by hand: that counts
             _drop_defaults(s)
             s["brightness"] = min(s["brightness"], MAX_BRIGHTNESS)
             if "src" in c:
