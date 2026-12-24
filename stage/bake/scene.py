@@ -204,7 +204,7 @@ void main(){
     vec4 s = vec4(0.0);
     for (int y = 0; y < k; y++) for (int x = 0; x < k; x++) if (in_) s += texelFetch(big, at + ivec2(x, y), 0);
     s *= seen / float(k * k);
-    float cover = s.a * smoothstep(0.0, 0.012, gl_FragCoord.y * float(k) / float(textureSize(big, 0).y));
+    float cover = s.a / max(seen, 1e-4) * smoothstep(0.0, 0.30, seen) * smoothstep(0.0, 0.012, gl_FragCoord.y * float(k) / float(textureSize(big, 0).y));      // the arm hides what is behind it before its own light comes, and until it has gone
     if (soft > 0) { vec2 at_ = gl_FragCoord.xy / vec2(textureSize(big, 0) / k); s *= (soft == 3 ? smoothstep(0.23, 0.45, 1.0 - at_.y) : soft == 2 ? smoothstep(0.0, 0.26, 1.0 - at_.y) : smoothstep(0.0, 0.17, at_.y)) * smoothstep(0.0, 0.07, min(at_.x, 1.0 - at_.x)); }
     if (far > 0.0) { vec2 z = vec2(textureSize(big, 0)) / float(textureSize(big, 0).y), p = vec2(gl_FragCoord.x * float(k) - float(aside), gl_FragCoord.y * float(k) + float(low)) / float(textureSize(big, 0).y);
       float d = min(length(p - vec2(palms.x * z.x, 1.0 - palms.y)), length(p - vec2(palms.z * z.x, 1.0 - palms.w))); s *= 1.0 - smoothstep(0.40 * far, 0.66 * far, d); cover *= 1.0 - smoothstep(0.64 * far, 0.80 * far, d); }
@@ -490,7 +490,7 @@ void main(){
             from .casting import cast
             gather, thrown = cast(self.casts.beat)
             s["cast"] = (max(0.8 * gather, thrown), 1.0)                     # light gathers in the palms and is thrown
-            s["holes"] = [((*c[:3], 0.55 * float(c[3])), u, w, at) for c, u, w, at in s["holes"]]      # what they come out of stays behind them
+            s["holes"] = [(np.array([*c[:3], 0.55 * float(c[3])]), u, w, at) for c, u, w, at in s["holes"]]      # what they come out of stays behind them
         near = None
         if self.s.kind == "mudra":                                         # the gesture alone: no opening in the wall, both arms begin in the dark
             s["holes"] = []
