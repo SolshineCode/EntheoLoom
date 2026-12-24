@@ -175,6 +175,35 @@ def test_the_hands_take_the_walls_colour_slowly_and_as_soon_as_it_is_seen():
     assert off(new[0], old) < 0.05 * off(old, goal), "no jump"
 
 
+def test_an_arm_is_drawn_from_where_it_leaves_the_wall():
+    s, seen = Stand(room_play_life=1.0), []
+
+    def look():
+        play, n = s.r.play, len(s.bodies)
+        d = dict(touches=None, bodies=s.bodies, held=0.0, tone=(0.2, 0.5), steps=1, fronts=[-9.0])
+        play.dress(d)
+        for i, (_, m), root in zip((0, 1)[-n:] if n else (), s.bodies, d["roots"] or ()):
+            if play.shots[i] is not None and root < -2.0:
+                at = m[:3, 3] + m[:3, 1] * root                         # that far down the forearm
+                seen.append(float(np.linalg.norm(at - play.shots[i].root.at)) / np.linalg.norm(m[:3, 1]))
+    run(s, 12, look)
+    assert len(seen) > 60 and max(seen) < 0.5, "to half a centimetre"
+
+
+def test_no_act_on_a_wall_that_is_seen_edge_on():
+    s, n = Stand(room_play_life=1.0), 0
+
+    def look():
+        nonlocal n
+        eye = s.r.space((W, Hh)).eye
+        for p in s.r.play.plans.values():
+            d = eye - p.root.at
+            assert p.root.n @ d / np.linalg.norm(d) > 0.6
+            n += 1
+    run(s, 40, look)
+    assert n
+
+
 def test_a_bare_wall_is_enough_and_so_is_a_mapping_without_shapes():
     for st in (store(dict(corners=box(0, 0, W, Hh))), store()):
         s = Stand(st, room_play_life=1.0)

@@ -250,7 +250,7 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
     if (r < 5.0 * S && t < 0.8) o.y += L * exp(-7.0 * t) * exp(-r * r / (2.4 * S * S)) * 0.9;      // the spot itself
     if (body) continue;
     bool in_ = of_(i, id);
-    if (k == 1) { float c = crest(i, r, S) * L * (in_ ? 1.0 : 0.35) * (1.0 - 0.5 * smoothstep(0.15, 0.7, r / view_.z)); o += c > 0.0 ? vec3(6.0, 0.95, 0.55) * c * c : vec3(0.75, 0.0, 0.0) * c; }
+    if (k == 1) { float c = crest(i, r, S) * L * (in_ ? 1.0 : 0.35) * (1.0 - 0.5 * smoothstep(0.15, 0.7, r / view_.z)); o += c > 0.0 ? vec3(2.4, 0.40, 0.25) * c * c : vec3(0.75, 0.0, 0.0) * c; }
     else if (k == 2 && in_) {
       vec2 a = tB[i].zw; float z = abs(dot(q, a)), y = abs(dot(q, vec2(-a.y, a.x))), f = smoothstep(tC[i].y * 1.15, tC[i].y * 0.85, y), x = (z - t * tC[i].x) / (3.0 * S);
       if (tA[i].z < 0.0) o += vec3(3.6, 0.25, 0.55) * L * f * exp(-r * r / (30.0 * S * S));

@@ -16,7 +16,7 @@ import numpy as np
 
 from .facing import pixels
 from . import arm as A
-from .hands import LONG, _KB, _KP, _KR, _TB, _TP, _posed, _soft, bones
+from .hands import LONG, _KB, _KP, _KR, _TB, _TP, _posed, _soft, bones, unhooked
 from .touches import Touch
 
 ACTIONS = ("knock", "stroke", "drum", "press", "pinch", "draw", "hold", "throw")
@@ -83,7 +83,7 @@ def _smooth(x):
     return x * x * x * (x * (6.0 * x - 15.0) + 10.0)                    # neither its speed nor its change of speed jumps
 
 
-def _strike(s, hits, high=0.24, low=0.13):
+def _strike(s, hits, high=0.24, low=0.22):
     """How far the finger is from the thing: it sinks to it, lands softly, comes a little off between two touches, lingers after the last, and rises."""
     if s <= hits[0]:
         return high * _smooth((hits[0] - s) / 0.85)
@@ -91,7 +91,7 @@ def _strike(s, hits, high=0.24, low=0.13):
         return _lifted(s - hits[-1], high)
     k = next(i for i in range(1, len(hits)) if s < hits[i])
     a, b = hits[k - 1] + 0.05, hits[k]
-    return 0.0 if s < a else min(low, 0.35 * (b - a)) * math.sin(math.pi * (s - a) / (b - a)) ** 2
+    return 0.0 if s < a else min(low, 0.60 * (b - a)) * math.sin(math.pi * (s - a) / (b - a)) ** 2
 
 
 def _lifted(u, high=0.24):
@@ -313,6 +313,7 @@ class Plan:
         X, _ = spot(space, r.x, r.y, self.root.wall)
         skin = 0.0 if r.tip == 5 else 0.45                             # the bone ends inside the finger
         g = SLIM + (r.goal - SLIM) * turn
+        g[:15] = unhooked(g, max(_smooth((-s - 0.05) / 0.7), _smooth((s - self.last - LINGER) / 0.7)))      # no finger is hooked on the way; at the touch itself the pose is the act's own
         g[16], g[17] = min(max(g[16], -0.98 * A.BEND), 0.98 * A.BEND), min(max(g[17], -0.95 * A.SIDE), 0.95 * A.SIDE)
         return g, Shot(self.root, X + self.root.n * ((r.out * LONG + skin) * self.root.k), r.tip, turn, slide)
 
@@ -365,12 +366,13 @@ class Player:
         k, n, busy = self.much, len(s["bodies"]), self.busy()
         if s["touches"]:
             s["touches"]["duck"] = max(s["touches"]["duck"], busy)
-        fade = []                                                      # it lights up while its fingers come through the wall: loose fingertips are no hand yet
+        fade, roots = [], []                                                      # it lights up while its fingers come through the wall: loose fingertips are no hand yet
         for i, (_, m) in zip((0, 1)[-n:] if n else (), s["bodies"]):
             shot = self.shots[i]
             out = float((m[:3, 3] - shot.root.at) @ m[:3, 1]) / shot.root.k ** 2 if shot is not None else 0.0      # cm of the forearm
             fade.append(_soft((out + LONG - 5.0) / 8.0))
-        s.update(kin=self._kin(s), bare=k, cast=(0.0, 0.0), palms=(-1e5,) * 4, held=max(s["held"], k),      # no light leaves the palm by itself: it would look like a touch before the touch
+            roots.append(min(-out, -2.0) if shot is not None else -1e6)      # the arm begins in the dark where it leaves the wall; what lies behind that is not drawn
+        s.update(kin=self._kin(s), roots=tuple(roots) or None, bare=k, cast=(0.0, 0.0), palms=(-1e5,) * 4, held=max(s["held"], k),      # no light leaves the palm by itself: it would look like a touch before the touch
                  bright=tuple((1.0 + 0.55 * (self.shots[i].turn if self.shots[i] is not None else 0.0)) * f for i, f in zip((0, 1)[-n:], fade)) if n else ())
 
     def _kin(self, s):
@@ -707,7 +709,7 @@ class Player:
         up, side_ = A.bent(b)
         if abs(up) > A.BEND or abs(side_) > A.SIDE:
             return None
-        if float(plan.root.n @ _unit(space.eye - X)) < 0.55:            # a wall one sees edge on: a hand on it would be all edge, too
+        if float(plan.root.n @ _unit(space.eye - X)) < 0.70:            # a wall one sees edge on: a hand on it would be all edge, too
             return None
         reach, az = (v.ravel() for v in np.meshgrid((24.0, 27.0, 30.0, 34.0) if do != "press" else (12.0, 14.0, 16.0, 18.0), np.radians((10.0, 28.0, 45.0, 62.0, 80.0, 98.0, -8.0, -22.0))))
         turn = az if hand == 0 else -az
