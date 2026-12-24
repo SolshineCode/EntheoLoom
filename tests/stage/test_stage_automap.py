@@ -69,7 +69,7 @@ def reviewed(tmp_path_factory):
 
 # ------------------------------------------------------------------ nothing without being asked
 
-@pytest.mark.parametrize("op", ["scan", "check", "drift"])
+@pytest.mark.parametrize("op", ["scan", "check", "drift", "settle"])
 def test_it_starts_only_with_a_persons_agreement(rig, op):
     for c in (dict(op=op), dict(op=op, agree="yes"), dict(op=op, agree=1)):
         with pytest.raises(ValueError, match="agree"):
