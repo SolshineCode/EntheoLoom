@@ -1222,6 +1222,12 @@ layout, the texture and the meaning of missing cells are at the top of `forms.py
 Drawing: `shape` (this frame's form, at the form's size), then the look for the whole window, handed to `room_form` in the surface pass. `lamp` marches towards the lamp in the projector's own depth picture. `crystals` writes one texel a crystal (place, axis, height) and draws
 them as instanced triangles with 4 samples; for the lamp each pixel asks the eight neighbours. Heights follow the slow loudness and not the kick: with the kick, the edges of tall crystals passed over the same spots 3.5 times a second. Measured at 1920 x 1080 on a GTX 1650 Ti, form over the whole picture: lamp 3.2 ms, waves 0.9, crystals 4.9.
 
+**Neon in depth** (`room_kind` 7, the surface look `depth`, shader number 18; `relief.py`, `strokes.py`, `depthneon.py`, `depthsource.py`). `relief` makes height, facing, flow (the direction in which the facing changes least), steps and thickness from a form and
+the room's walls, on the form's cells. `strokes` turns them and the mapping's outlines into one table of short pieces: rims, leaves (lines at constant shares of a long leaf's width; in a leaf with lobes the shortest ways from the stem to the rim), folds in three scales, height lines, and
+threads whose own distance is the wall's and which are hidden where something is nearer. `depthneon` draws them as instanced capsules with MAX blending (tubes that cross do not add up), over nearly dark bodies, with three widths of glow. All clocks are phases from outside: `State.passed`
+counts waves by the music's bars and does not jump when the clock does. The working out takes a minute of a core, so `depthsource.Source` starts a program of its own below normal priority and keeps the result in `<state>/depth_lines.npz` under a key of scan, outlines and version. It reads
+`<state>/space.npz` first (with the walls), else `form.npz`, else it guesses.
+
 `quick.careful` is `scan.scan` with a time limit; `quick.scan` is the one for a wind: `Steady` is a `Shooter` that never throws a photo away. 42 pictures: stripes with their inverse, white and black three times. `evened` finds each row's gain in the four waves from opposite waves adding up alike and
 divides the bands out. `moved` is judged row by row against what the rest of the row does. `judge` gives the reasons for a NO; `rig form` then keeps the former `form.npz`. `sim_yard.Yard` is the simulated trunk, bush and rock.
 
