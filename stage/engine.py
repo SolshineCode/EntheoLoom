@@ -1528,7 +1528,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.picture = PictureCheck(self.automap, self.state_dir, kept=self.settings.get("picture_check"), keep=lambda d: self.settings.update(picture_check=d), now=self._now)
         from .checks import Checks
         self.checks = Checks(self.picture, self.state_dir, clips=lambda: dict(self.clip_paths), used=self._clips_in_show, recordings=self.state_dir / "recordings", record=self._checks_record,
-                             recording=lambda: bool((self.recorder_state() or {}).get("active")) if self.recorder_state is not None else False, busy=self._performing, now=self._now)
+                             recording=self._recording, busy=self._performing, now=self._now)
         from .mapping.objscan import ScanBox
         self.objscan = ScanBox(self.state_dir / "objscan")     # a stripe scan to take points from (GET /api/objscan)
         cal = self.mapping.objcal
@@ -1585,8 +1585,15 @@ class Engine(TimelineMixin, LooksMixin):
             return "the Full show is running"
         if getattr(self.transport, "autopilot_on", False):
             return "the autopilot is on"
-        rec = self.recorder_state() if self.recorder_state is not None else None
-        return "a recording is running" if isinstance(rec, dict) and rec.get("active") else ""
+        return "a recording is running" if self._recording() else ""
+
+    def _recording(self):
+        """Is the recorder at work? A recorder that fails is not (its own part of the live packet says what is wrong)."""
+        try:
+            rec = self.recorder_state() if self.recorder_state is not None else None
+        except Exception:                                            # noqa: BLE001
+            return False
+        return isinstance(rec, dict) and bool(rec.get("active"))
 
     def _scan_waits(self):
         """What a wall scan must not interrupt, and the camera that Live hands has."""

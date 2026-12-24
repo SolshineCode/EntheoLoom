@@ -9,7 +9,7 @@ from stage import speedcheck as SP
 class Pretend:
     """Answers as Stage's panel server would."""
     def __init__(self, fps):
-        self.fps, self.sent, self.closed, self.values = fps, [], False, {}
+        self.fps, self.sent, self.closed, self.values, self.plays = fps, [], False, {}, 4
 
     def ask(self, path, data=None):
         if data is not None:
@@ -20,7 +20,7 @@ class Pretend:
             return [dict(ok=True)] * len(data)
         now = "layers" if any(c["cmd"] == "slot_from_generator" for c in self.sent) else "hands" if self.values.get("comp/room_on") else "fairies" if self.values.get("comp/fairy_on") else "map"
         f = self.fps[now]
-        return dict(health=dict(fps=f, frame_ms_p95=1300.0 / f, late_frames=0), mapping=dict(surfaces=3))
+        return dict(health=dict(fps=f, frame_ms_p95=1300.0 / f, late_frames=0), mapping=dict(surfaces=3), transport=dict(playing={str(i): {} for i in range(self.plays if now == "layers" else 0)}))
 
     def close(self):
         self.closed = True
@@ -39,6 +39,25 @@ def test_every_part_is_measured_alone_and_judged_in_words():
 def test_a_stage_that_gives_no_numbers_is_no_pass():
     s = Pretend(dict(map=0.001, fairies=60, hands=60, layers=60))
     assert SP.measure(s, seconds=20, wait=lambda s: None)["state"] == "stop"
+
+
+def test_a_throttled_processor_is_named_as_the_reason():
+    s = Pretend(dict(map=40, fairies=40, hands=40, layers=40))
+    ask = s.ask
+    s.ask = lambda p, data=None: (lambda d: d if data is not None else dict(d, health=dict(d["health"], cpu_speed=0.38)))(ask(p, data))
+    assert "38% of its speed" in SP.measure(s, seconds=5, wait=lambda s: None)["words"]
+
+
+def test_layers_that_do_not_play_are_not_called_measured():
+    s = Pretend(dict(map=60, fairies=60, hands=60, layers=60))
+    s.plays = 1
+    d = SP.measure(s, seconds=5, wait=lambda s: None)
+    assert d["state"] == "look" and d["parts"][-1]["state"] == "none" and "only 1 of 4" in d["words"]
+
+
+def test_the_layers_it_puts_on_exist():
+    from stage.effects import GENERATORS
+    assert all(g in GENERATORS for g in SP.LAYERS)
 
 
 def test_only_the_map_and_the_room_are_copied_and_the_owners_files_are_not_touched(tmp_path):

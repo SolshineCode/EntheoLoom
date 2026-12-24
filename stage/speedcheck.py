@@ -21,7 +21,9 @@ GOOD, FAIR = 0.96, 0.80        # shares of it
 SECONDS, SETTLE_S = 20.0, 4.0
 COPIED = ("mapping", "room", "form")      # files of the state folder that begin so
 OFF = {"comp/room_on": 0.0, "comp/fairy_on": 0.0}
-LAYERS = ("plasma", "tunnel", "waves", "noise")
+LAYERS = ("plasma_nebula", "twirl_tunnel", "starfield", "noise")      # pictures that move and take some work
+SLOWED = 0.7                   # of its usual clock
+HELP = dict(map="Use a smaller program size", fairies="Use fewer fairies", hands="Play the drawn hands without other looks", layers="Use fewer layers")
 
 
 def _set(**values):
@@ -86,15 +88,25 @@ class Hidden:
 
 
 def measure(stage, seconds=SECONDS, wait=time.sleep, say=lambda text: None):
-    parts = []
+    parts, clock = [], []
     for name, title, do in PARTS:
         say(f"{title}: about {seconds:.0f} seconds")
         stage.ask("/api/cmd", [dict(cmd="set", path=p, value=v) for p, v in OFF.items()] + do())
         wait(SETTLE_S)
+        if name == "layers":
+            for _ in range(10):                                            # they begin on the beat
+                on = len((stage.ask("/api/live").get("transport") or {}).get("playing") or {})
+                if on >= 4:
+                    break
+                wait(1.0)
+            else:
+                parts.append(dict(name=name, title=title, state="none", words=f"{title}: not measured, only {on} of 4 began to play.", fps=0.0, slow_ms=0.0, late=0))
+                continue
         late, got = (stage.ask("/api/live").get("health") or {}).get("late_frames", 0), []
         for _ in range(max(1, round(seconds))):
             wait(1.0)
             got.append(stage.ask("/api/live").get("health") or {})
+        clock += [float(h["cpu_speed"]) for h in got if isinstance(h.get("cpu_speed"), (int, float))]
         fps = sorted(float(h.get("fps") or 0.0) for h in got)
         low = fps[len(fps) // 10]                                          # a slow second in ten counts, a single one does not
         slow = max(float(h.get("frame_ms_p95") or 0.0) for h in got)
@@ -103,11 +115,14 @@ def measure(stage, seconds=SECONDS, wait=time.sleep, say=lambda text: None):
                  "stop": f"only {low:.0f} pictures a second: it stutters"}[state]
         parts.append(dict(name=name, title=title, state=state, words=f"{title}: {words}.", fps=round(low, 1), slow_ms=round(slow, 1), late=int(got[-1].get("late_frames", 0)) - int(late)))
     stage.ask("/api/cmd", [dict(cmd="set", path=p, value=v) for p, v in OFF.items()])
-    bad = [p for p in parts if p["state"] != "good"]
+    bad = [p for p in parts if p["state"] in ("look", "stop")]
+    missed = [p for p in parts if p["state"] == "none"]
+    slowed = sorted(clock)[len(clock) // 2] if clock else None
+    note = f" The processor runs at only {slowed:.0%} of its speed now (hot, or saving power): this says little about a cool laptop on mains power. Let it cool and check again." if slowed is not None and slowed < SLOWED else ""
     worst = min(bad, key=lambda p: p["fps"]) if bad else None
-    return dict(state="stop" if any(p["state"] == "stop" for p in bad) else "look" if bad else "good", parts=parts,
-                words=f"Your map holds {WANT:.0f} pictures a second in all four parts." if not bad else
-                f"{worst['words']} Use fewer layers or a smaller program size, close other programs, and plug the laptop in.")
+    return dict(state="stop" if any(p["state"] == "stop" for p in bad) else "look" if bad or missed else "good", parts=parts,
+                words=(f"Your map holds {WANT:.0f} pictures a second in all four parts." if not bad and not missed else missed[0]["words"] if not bad else
+                f"{worst['words']} {HELP[worst['name']]}, close other programs, and plug the laptop in.") + note)
 
 
 def run(state_dir, seconds=SECONDS, start=Hidden, wait=time.sleep, say=lambda text: None):
