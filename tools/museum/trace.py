@@ -82,11 +82,12 @@ from tracing import neighbours,trace as T_
 LEVELS=((.038,.0,50,2000,'least'),(.011,.0,20,900,'least'),(.0036,.0,14,500,'least'))   # distance between lines, -, least and most steps
 MIRROR=('skull',)
 EDGEMIN=dict(skull=14)
-EDGE=dict(leaf=100,rose=100,skull=93,orchid=100,fossil_dog=95,murex=97,mountain_burner=93,gong_ewer=93,winged_guardian=95,trilobite=95)
-LEVEL=dict(leaf=((.2,.0,20,2000,'x'),(.05,.0,14,900,'x'),(.016,.0,10,500,'x')),rose=((.055,.0,16,2000,'x'),(.024,.0,14,900,'x'),(.0085,.0,8,500,'x')))
+EDGE=dict(leaf=100,rose=100,skull=93,orchid=100,fossil_dog=95,murex=100,mountain_burner=93,gong_ewer=93,winged_guardian=95,trilobite=95)
+BARE=dict(murex=(-.24,.13,.05)); KEEP=dict(murex=.02); ROUND=dict(murex=9)                     # loose pieces smaller than this share go; how often the scan's trembling is smoothed
+LEVEL=dict(murex=((.021,.0,26,2000,'x'),(.011,.0,20,900,'x'),(.0036,.0,14,500,'x')),leaf=((.2,.0,20,2000,'x'),(.05,.0,14,900,'x'),(.016,.0,10,500,'x')),rose=((.055,.0,16,2000,'x'),(.024,.0,14,900,'x'),(.0085,.0,8,500,'x')))
 SOFT=dict(mountain_burner=5,gong_ewer=5,winged_guardian=8,trilobite=5,murex=6)      # how far the curvature is smoothed: little where the ornament is small
 TURN=dict(murex=(0,0,-90),trilobite=(0,0,-90))
-ROOT=dict(leaf=((0,-.5,0),1.),rose=((0,0,0),1.),skull=((0,.12,-.05),.22),orchid=((0,-.03,.0),1.),fossil_dog=((.3,.05,0),.25),murex=((0,.3,0),.35),mountain_burner=((0,-.5,0),.3),gong_ewer=((0,.1,0),0.),winged_guardian=((0,-.05,.1),.0),trilobite=((.0,.1,.1),0.))                        # where a thing grows from, and how much its lines run from there (0: only along the curvature)
+ROOT=dict(leaf=((0,-.5,0),1.),rose=((0,0,0),1.),skull=((0,.12,-.05),.22),orchid=((0,-.03,.0),1.),fossil_dog=((.3,.05,0),.25),murex=((0,.3,0),.75),mountain_burner=((0,-.5,0),.3),gong_ewer=((0,.1,0),0.),winged_guardian=((0,-.05,.1),.0),trilobite=((.0,.1,.1),0.))                        # where a thing grows from, and how much its lines run from there (0: only along the curvature)
 def trace(*a):
     return T_(*[np.ascontiguousarray(x,dtype=np.int64 if x.dtype.kind=="i" else np.float64) if isinstance(x,np.ndarray) else x for x in a])
 def calm(c):
@@ -100,7 +101,7 @@ def source(name):
     from stage import meshes as M
     return weld(np.asarray(M._load(str(RAW/f'{name}.glb')).positions))
 def bake(name,turn=(0,0,0),keep=.004,levels=LEVELS,smooth=3):
-    t0=time.time(); v,f=source(name); v,f=parts(v,f,0. if FIX.get(name) else keep); levels=LEVEL.get(name,levels); fixed=FIX.get(name) and FIX[name][1][cKDTree(FIX[name][0]).query(v)[1]]; smooth=1 if fixed is not None else smooth
+    t0=time.time(); v,f=source(name); v,f=parts(v,f,0. if FIX.get(name) else KEEP.get(name,keep)); levels=LEVEL.get(name,levels); fixed=FIX.get(name) and FIX[name][1][cKDTree(FIX[name][0]).query(v)[1]]; smooth=1 if fixed is not None else ROUND.get(name,smooth)
     raw=v.copy(); y,x,z=np.radians(turn); Ry=np.array([[np.cos(y),0,np.sin(y)],[0,1,0],[-np.sin(y),0,np.cos(y)]]); Rx=np.array([[1,0,0],[0,np.cos(x),-np.sin(x)],[0,np.sin(x),np.cos(x)]]); Rz=np.array([[np.cos(z),-np.sin(z),0],[np.sin(z),np.cos(z),0],[0,0,1]])
     v=v@(Rz@Rx@Ry).T; size=np.ptp(v,axis=0); v=(v-[(v[:,0].max()+v[:,0].min())/2,(v[:,1].max()+v[:,1].min())/2,(v[:,2].max()+v[:,2].min())/2])/size.max()
     mid=((raw.max(0)+raw.min(0))/2,size.max()); W=adj(f,len(v)); v=taubin(v,W,smooth); n=normals(v,f); ns=n.copy()
@@ -153,6 +154,13 @@ def bake(name,turn=(0,0,0),keep=.004,levels=LEVELS,smooth=3):
             for x0,x1 in zip(cut[::2],cut[1::2]):
                 if x1-x0<(40 if ll[i]==0 else 6): continue
                 for m in(1,-1): P2.append(lp[a_+x0:a_+x1]*[m,1,1]); N2.append(ln[a_+x0:a_+x1]*[m,1,1]); B2.append(B2[-1]+x1-x0); L2.append(ll[i])
+        lp,ln,ls,ll=np.vstack(P2),np.vstack(N2),np.array(B2),np.array(L2)
+    if name in BARE:                                                   # no gold on the shell's column between its spines: there it only makes crumbs
+        lo_,hi_,wide=BARE[name]; c=v[(v[:,1]>lo_-.25)&(v[:,1]<lo_-.1)][:,[0,2]].mean(0); P2,N2,B2,L2=[],[],[0],[]
+        for i in range(len(ll)):
+            q_=lp[ls[i]:ls[i+1]]; on_=np.ones(len(q_),bool) if ll[i] else ~((np.linalg.norm(q_[:,[0,2]]-c,axis=1)<wide)&(q_[:,1]>lo_)&(q_[:,1]<hi_)); cut=np.flatnonzero(np.diff(np.r_[0,on_.astype(int),0]))
+            for x0,x1 in zip(cut[::2],cut[1::2]):
+                if x1-x0>=(18 if ll[i]==0 else 2): P2.append(q_[x0:x1]); N2.append(ln[ls[i]+x0:ls[i]+x1]); B2.append(B2[-1]+x1-x0); L2.append(ll[i])
         lp,ln,ls,ll=np.vstack(P2),np.vstack(N2),np.array(B2),np.array(L2)
     k0=np.repeat(ll,np.diff(ls))==0; near=cKDTree(lp[k0]).query(v)[0]
     np.savez_compressed(str(TRACED/f'{name}.npz'),v=v.astype('f4'),n=n.astype('f4'),ns=ns.astype('f4'),f=f.astype('i4'),k1=k1.astype('f4'),k2=k2.astype('f4'),fine=k1f.astype('f4'),d=d.astype('f4'),ao=ao.astype('f4'),thick=tk.astype('f4'),near=near.astype('f4'),geo=np.clip(geo,0,1).astype('f4'),lg=np.clip(geo,0,1)[cKDTree(v).query(lp)[1]].astype('f4'),lp=lp.astype('f4'),ln=ln.astype('f4'),ls=ls,ll=ll)
