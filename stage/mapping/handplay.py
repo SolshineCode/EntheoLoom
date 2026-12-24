@@ -615,7 +615,7 @@ class Player:
             return
         inside = all(o.x[18] < 0.03 for o in hands.each)                  # hands that moved freely go into the wall first
         life = self.room.values["room_play_life"]
-        soon = self.beat + COME * (_stories.PACE if self.asked and isinstance(self.asked[0][1], _stories.Story) else 1.0) / self.spb
+        soon = self.beat + (COME * _stories.PACE + _stories.HUSH if self.asked and isinstance(self.asked[0][1], _stories.Story) else COME) / self.spb      # (a story waits until the room is dark)
         if self.next is None:
             self.next = math.ceil(soon + 0.5)
         told = bool(self.asked) and isinstance(self.asked[0][1], _stories.Story)

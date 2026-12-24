@@ -19,6 +19,7 @@ import numpy as np
 
 STORIES = ("leaf", "pot")
 PACE = 1.4                                                              # how much slower the hand comes and leaves than in play
+HUSH, BACK = 3.2, 13.0                                                  # seconds in which the room goes dark, before the hand comes; and in which it comes back
 STEPS = 16                                                             # places of a way, for the shader
 MANY = 3                                                               # ways and leaves at once
 
@@ -47,6 +48,12 @@ class Light(NamedTuple):
     back: float = 0.0          # how far the room has come back, from the plant outwards, 0..1
     size: tuple = (1920, 1080)
     gold: tuple = (0.0, 0.0, 1.0, 0.0)      # where a leaf is golden from the touch: x, y, how far (px), how much 0..1
+
+
+def _gently(x):
+    """Nearly even in its middle: for what one shall see happen all the time."""
+    x = min(max(x, 0.0), 1.0)
+    return 0.6 * x + 0.4 * x * x * (3.0 - 2.0 * x)
 
 
 def _smooth(x):
@@ -316,13 +323,14 @@ class Story:
                 return None
             s = (self.play.beat - self.plan.hit) * self.plan.beat
             if self.over or self.plan.done < 1 or s < 0:
-                self.hush = max(self.hush, _smooth((s + self.plan.come) / (self.plan.come - 0.2))) if not self.over else self.hush
+                self.hush = max(self.hush, _gently((s + self.plan.come + HUSH) / (HUSH + 0.3))) if not self.over else self.hush
                 return Light(self.plant, self.pot, 0.0, hush=self.hush * fade, size=self.size)
             self.start = 0.0
         self.start += dt
         light, end = (self._leaf if self.name == "leaf" else self._pot)(self.start)
         self.level = (1.0 - _smooth((self.start - end) / 6.0)) * fade
-        return light._replace(level=self.level, hush=1.0 if light.back >= 1.0 else self.level if self.over else 1.0, size=self.size)
+        return light._replace(level=self.level, hush=(self.level if self.over else 1.0) * (1.0 - _smooth((light.back - 0.60) / 0.40)),      # with it the softer edges go, and nothing jumps when the story has ended
+                              size=self.size)
 
     def lamp(self):
         """(one end px, the other px, how bright): what shines on the hand now. It wakes with the touch, and grows dim as its light runs off."""
@@ -372,7 +380,7 @@ class Story:
         blooms = [self._glow(q, max(0.55 * o, _smooth(s / 2.6) * (1.0 - 0.85 * _smooth((s - off - 0.5) / 4.0)) if q is l else 0.0)) for q, o in zip(self.shown, opens)]
         last = thanks + 1.3 * (len(order) - 1) + 1.6
         return Light(self.plant, self.pot, 1.0, (self._run(p, s - off, d),) if s > off else (), tuple(blooms), _smooth((s - there) / 5.0),
-                     veins=tuple((q, max(o, first) if q is l else o) for q, o in zip(self.shown, opens)), back=_smooth((s - last) / 6.5), gold=(*self._finger(s), max(self._size(l) * (0.22 + 1.05 * _smooth(s / 2.6)), 1.0), _smooth(s / 0.5) * (1.0 - _smooth((s - off - 0.8) / 3.0)))), last + 6.5
+                     veins=tuple((q, max(o, first) if q is l else o) for q, o in zip(self.shown, opens)), back=_gently((s - last) / BACK), gold=(*self._finger(s), max(self._size(l) * (0.22 + 1.05 * _smooth(s / 2.6)), 1.0), _smooth(s / 0.5) * (1.0 - _smooth((s - off - 0.8) / 3.0)))), last + BACK - 4.5      # its own light fades into the room's
 
     def _pot(self, s):
         full, runs, blooms, last = 5.4, [], [], 0.0
@@ -382,7 +390,7 @@ class Story:
             if u > 0:
                 runs.append(self._run(p[::-1], u, d))
             blooms.append(self._glow(l, _smooth((u - 0.80 * d) / 2.6)))
-        return Light(self.plant, self.pot, 1.0, tuple(runs), tuple(blooms), _smooth((s - 0.3) / 5.0), veins=tuple((l, b[3]) for l, b in zip(self.shown, blooms)), back=_smooth((s - last - 1.2) / 6.5)), last + 7.7
+        return Light(self.plant, self.pot, 1.0, tuple(runs), tuple(blooms), _smooth((s - 0.3) / 5.0), veins=tuple((l, b[3]) for l, b in zip(self.shown, blooms)), back=_gently((s - last - 1.2) / BACK)), last + BACK - 3.3
 
 
 # ------------------------------------------------------------------ for the shader
@@ -407,7 +415,7 @@ vec3 story_(vec2 px, int id, float d, float S){                        // a stor
     vec2 v = vein[2 * r].zw - vein[2 * r].xy; float l = length(v), u = dot(px - vein[2 * r].xy, v) / (l * l), y = abs(dot(px - vein[2 * r].xy, vec2(-v.y, v.x)) / l), h = vein[2 * r + 1].x, open_ = 1.25 * vein[2 * r + 1].y;
     if (u < -0.08 || u > 1.08 || y > 1.6 * h) continue;
     float q = (u * l - 0.75 * y) / (0.95 * S), e = abs(fract(q) - 0.5) * 0.95 * S * 0.8, there = smoothstep(0.0, 0.18, open_ - u - 0.35 * y / h);
-    o += vec3(0.0, (0.75 * exp(-sq_(y / (0.09 * S))) + 0.42 * exp(-sq_(e / (0.065 * S))) * smoothstep(1.5 * h, 0.4 * h, y)) * soft_, 0.22 * soft_) * there; }
+    o += vec3(0.0, (1.00 * exp(-sq_(y / (0.09 * S))) + 0.62 * exp(-sq_(e / (0.065 * S))) * smoothstep(1.5 * h, 0.4 * h, y)) * soft_, 0.22 * soft_) * there; }
   if (pot && fill_.y > 0.003) {
     float x = (px.y - fill_.x) / S + 0.45 * sin(1.6 * told.y) * clamp((px.x - fill_.w) / (4.0 * S), -1.0, 1.0) + 0.20 * sin(px.x / (2.1 * S) + 1.3 * told.y) + 0.08 * sin(px.x / (0.9 * S) - 1.9 * told.y), in_ = smoothstep(-0.25, 0.25, x);
     o += fill_.y * (vec3(0.9, 0.0, 0.16 + 0.34 * exp(-max(x, 0.0) / 2.5)) * in_ + vec3(0.0, 0.30, 0.25) * exp(-sq_(x / 0.32)));
@@ -432,9 +440,10 @@ def uniforms(light, clock=0.0):
         bloom[k] = b
     for k, (l, much) in enumerate(light.veins[:MANY]):
         vein[2 * k], vein[2 * k + 1] = (*l.base, *l.tip), (0.5 * l.width, much, 0.0, 0.0)
-    x0, x1, wide = light.pot.box[0], light.pot.box[2], 2400.0 * light.size[0] / 1920.0
-    soft = 0.45 * wide
-    home = *light.plant.foot, (wide + soft) * light.back - soft, soft
+    x0, x1 = light.pot.box[0], light.pot.box[2]
+    wide = max(math.dist(light.plant.foot, (x, y)) for x in (0, light.size[0]) for y in (0, light.size[1]))      # to the farthest corner
+    soft = 0.9 * wide
+    home = *light.plant.foot, (wide + soft) * light.back ** 0.72 - soft, soft      # slower towards the rim: what comes back is an area
     y0, y1 = light.pot.box[1], light.pot.box[3]
     y = y1 + 4.0 - (y1 - y0 + 8.0) * light.fill
     return dict(stem=stem, run_=run, bloom=bloom, vein=vein, home=home, gold=light.gold, told=(light.level, clock % 1000.0, light.plant.order + 1.0, light.pot.order + 1.0), fill_=(y, _smooth(light.fill / 0.12), light.hush, 0.5 * (x0 + x1)))
