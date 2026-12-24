@@ -555,6 +555,7 @@ void main(){
 
 # ---- blocks in flight: boxes, with the stone and the lamps of the wall they come from
 FLY_VS = "#version 330\n%s" + _HASH + _WALLS + (_SHADE + """
+uniform float easy;            // 1: blocks in flight turn less
 in vec4 one_;                  // the block (its texel), how far on its way (0 in the wall, 1 away), and 0 when it lands, 1 when it leaves
 uniform vec3 up_; uniform vec4 frame_; uniform int dest; uniform sampler2D full_;      // the world's up; lens for the clip space; the wall that is lit here; heights of all blocks
 flat out ivec3 who; flat out int side_; flat out vec3 face; out vec3 rest_, X_; flat out float way, tall;
@@ -574,6 +575,7 @@ void main(){
   if (one_.w > 0.5) { out_ = wn[w] * (0.08 + 0.14 * z.x) * (1.0 - (1.0 - u) * (1.0 - u)) + away * (0.05 + 0.20 * z.y) * u - up_ * 1.30 * u * u;
     turn_ = (1.5 + 5.0 * z.w) * pow(u, 1.2); size_ = 1.0 - smoothstep(0.88, 1.0, u); }
   else { float e = pow(u, 1.25); out_ = wn[w] * (0.16 + 0.10 * z.x) * e + up_ * (0.10 + 0.10 * z.y) * e * e; turn_ = 1.4 * (z.w - 0.3) * u; size_ = 1.0 - smoothstep(0.70, 1.0, u); }
+  turn_ *= 1.0 - 0.75 * easy;
   mat3 R = spin(axis, turn_); vec3 l = R * (b - mid_) * size_ + mid_; face = R * face;
   X_ = X0 + (wu[w] * (l.x - 0.5) + wv[w] * (l.y - 0.5) + wn[w] * l.z) * cell + out_;
 #ifdef LAMP
@@ -588,7 +590,7 @@ flat in ivec3 who; flat in int side_; flat in vec3 face; in vec3 rest_, X_; flat
 #ifdef LAMP
 out float o; void main(){ o = length(X_ - lamp[0]); gl_FragDepth = o / 8.0; }
 #else
-layout(location = 0) out vec4 o; uniform int dest; uniform float single; uniform sampler2D far_;
+layout(location = 0) out vec4 o; uniform int dest; uniform float single, easy; uniform sampler2D far_;      // easy, 1: in flight the light of their sides comes near the wall's own
 void main(){
   vec3 spot; float s = length(X_ - eye_); gl_FragDepth = s / 8.0;
   int here_ = lit(vec2(gl_FragCoord.x, rows - gl_FragCoord.y), spot); if ((here_ != dest && single < 0.5) || here_ < 0 || s > texelFetch(far_, ivec2(gl_FragCoord.xy), 0).r + 0.1 * cell) discard;
@@ -596,7 +598,9 @@ void main(){
   if (dot(g, v) > 0.0) discard;
   float free = smoothstep(0.0, 0.12, way), dark = mix(nook(w, who.xy, side_, rest_, v, in_), 1.0, free);
   vec3 n = way < 0.02 ? worn(side_, g, in_, tall - rest_.z) : g;
-  o = vec4(tamed(stone(w, who.xy, h, rest_, side_, g, n, v, dark, texelFetch(tops, ivec2(w, 0), 0).r * deep / cell + 0.01, spot, 1.8 * cell)), 1.0);
+  vec3 lit_ = stone(w, who.xy, h, rest_, side_, g, n, v, dark, texelFetch(tops, ivec2(w, 0), 0).r * deep / cell + 0.01, spot, 1.8 * cell);
+  if (easy > 0.0) lit_ *= mix(1.0, 0.24 / max(dot(lit_, vec3(0.2126, 0.7152, 0.0722)), 0.02), 0.85 * easy * smoothstep(0.0, 0.25, way));      // its own colour, the wall's middle brightness
+  o = vec4(tamed(lit_), 1.0);
 }
 #endif
 """) % dict(H=GRID // 2, G=GRID)
@@ -771,7 +775,7 @@ class Blocks:
         self.tops.use(4)
         self.grits.use(10)
         same = dict(heights=0, painted=1, tops=4, first=5, grits=10, stand=s["stand"], around=push if s["shape"] in (1, 2) else 0.0, lens=(g.focal, *g.centre, g.size[0] / size[0]), rows=float(size[1]), eye_=tuple(eye), depth=s["depth"], gap=s["gap"], metal=s["metal"],
-                    amb=s["amb"], lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], aim=s["aim"], rays=s["rays"], **walls)
+                    amb=s["amb"], lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], aim=s["aim"], rays=s["rays"], easy=s.get("easy", 0.0), **walls)
         if run is None:
             self.twice(self.show, self.show_vao, self.target[1], size, same)
         else:

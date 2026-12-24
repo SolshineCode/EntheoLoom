@@ -126,6 +126,8 @@ class Scene:
                 v.update(room_strength=0.80, room_light2=0.55, room_depth=1.15 * v["room_depth"])
             if self.room == "corner":                                    # the first lamp over the side wall, so that it rakes the back wall
                 v.update(room_light_x=-0.75, room_light_y=0.5, room_px=0.13 if self.model else 0.0, room_py=-0.02 if self.model else 0.0)
+        if self.kind == "wipe" and self.calm:                            # fewer, larger blocks and shallow shadows: many small ones that fly past flicker
+            v.update(room_block=v["room_block"] * (1.6 if self.model else 1.9), room_strength=0.62 * v["room_strength"], room_light2=0.75, room_ripple=0.10, room_gap=0.05)
         v.update(self.values)
         return v
 
@@ -289,7 +291,7 @@ void main(){
                     size = self.big
                 run = dict(phase=i / max(self.n - 1, 1), shows=False, soft=0.35, x=0.0, y=0.0, dir=1)
                 self.rest.use()
-                b.draw(g, size, B.settings(v, g, st.t, self.dt, st.beat, model=st.model, run=run, rays=1), None, run=run)
+                b.draw(g, size, dict(B.settings(v, g, st.t, self.dt, st.beat, model=st.model, run=run, rays=1), easy=float(self.s.calm)), None, run=run)
                 if i >= self.start and i % every == 0:
                     yield self._smaller(b.target[2], True)
         finally:

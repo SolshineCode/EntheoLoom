@@ -18,7 +18,7 @@ from entheoloom import starter as st  # noqa: E402
 from stage import loopsets as LS  # noqa: E402
 
 # the best of them, not all: (group, title, words, for Lean Mode, scenes, ending of the slugs, how much they may weigh together in MB)
-FIGURES = ("blocks-corner", "blocks-corner-calm", "blocks-front", "jaguar-pixel-corner", "jaguar-stone-corner", "bricks-plain", "bricks-jaguar-pixel", "hands", "hands-hands")
+FIGURES = ("blocks-corner", "blocks-corner-calm", "blocks-front", "jaguar-pixel-corner", "jaguar-stone-corner", "bricks-plain-calm", "bricks-jaguar-pixel-calm", "hands", "hands-hands")
 GROUPS = (
     dict(id="depth", title="Depth and figures", words="Moving blocks, a jaguar that pushes out of the wall, two transitions, neon hands. For a normal computer.", lean=False, scenes=FIGURES, end="-hd", most=800),
     dict(id="depth-small", title="Depth and figures, small", words="The same scenes for a small tablet in Lean Mode, some with a layer that follows the music.", lean=True, scenes=FIGURES, end="-small", most=400),
@@ -39,6 +39,9 @@ def look(folder):
         found = PERSONAL.search(p.read_text(encoding="utf-8"))
         if found:
             raise ValueError(f"{slug}: {p.name} holds something personal: {found.group(0)!r}")
+    measured = extra.get("flashing")
+    if not isinstance(measured, dict) or measured.get("safe") is not True:
+        raise ValueError(f"{slug} " + ("flickers: more than three large changes of light in a second" if measured else "was never measured for flashing") + "; it may not go into a pack")
     if not (credits.get("licence") and credits.get("entries") and d.get("beats") and d.get("bpm") and d.get("tags")):
         raise ValueError(f"{slug} lacks its licence, tempo, tags or credit")
     if not (folder / (d.get("thumbnail") or "none")).is_file():

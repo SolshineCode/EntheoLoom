@@ -1,4 +1,6 @@
-"""How much a loop flashes, measured on its pictures. Two numbers, because they are two things: `area`, the share of the picture where each spot by itself
+"""How much a loop flashes, measured on its pictures. The limit is `swings`: how often in the worst second a quarter of the picture or more gets brighter by a tenth within a fifth
+of a second, or darker, by turns; what the rest of the picture does meanwhile does not count against it. A clip with more than three is not `safe`: the bake says so, marks it, and
+it does not get into a pack. Two more numbers help to see why, because they are two things: `area`, the share of the picture where each spot by itself
 changes more than three times in some second (blocks that fly past do that), and `flashes`, how often in the worst second a quarter of the picture or more
 gets brighter or darker TOGETHER and back. The guidelines' limit is about the second one.
 
@@ -8,16 +10,21 @@ import numpy as np
 
 STEP, DARK, MOST, AREA = 0.10, 0.80, 3, 0.25
 CELLS = (48, 27)
+FINE = (160, 90)                # for the swings
 
 
 class Meter:
     def __init__(self):
-        self.rows = []
+        self.rows, self.fine = [], []
 
     def add(self, frame):
         """One picture, uint8 RGB or RGBA (over black)."""
         import cv2
         f = np.asarray(frame)
+        over = f[..., :3]
+        if f.shape[2] == 4:
+            over = (over.astype(np.uint16) * f[..., 3:] // 255).astype(np.uint8)
+        self.fine.append((cv2.resize(np.ascontiguousarray(over), FINE, interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0).__pow__(2.2).mean(-1))
         most = max(1, f.shape[1] // 480)                                   # every so-manieth pixel: a cell still has a hundred or more
         if most > 1:
             f = f[: f.shape[0] // most * most, : f.shape[1] // most * most]
@@ -28,11 +35,27 @@ class Meter:
         lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4) @ np.array([0.2126, 0.7152, 0.0722], np.float32)
         self.rows.append(cv2.resize(lin.astype(np.float32), CELLS, interpolation=cv2.INTER_AREA).ravel())
 
+    def _swings(self, fps, loops):
+        b, k, n = np.array(self.fine), max(1, int(round(0.2 * fps))), max(1, int(round(fps)))
+        if loops:                                                          # over the seam as well
+            b = np.concatenate([b, b[:min(len(b), n + k)]])
+        if len(b) <= k:
+            return 0
+        d = b[k:] - b[:-k]
+        up, down = ((s * d > STEP).mean((1, 2)) > AREA for s in (1, -1))
+        at, now = [], 0
+        for i in range(len(d)):
+            way = 1 if up[i] and now != 1 else -1 if down[i] and now != -1 else 0
+            if way:
+                at.append(i)
+                now = way
+        return max((sum(a <= e < a + n for e in at) for a in at), default=0)
+
     def result(self, fps, loops=True):
-        """dict(flashes: a second, together, at worst; safe: not more than three; area: share of the picture with more than three changes and back in some second, each
+        """dict(swings: see above, a second, at worst; safe: not more than three of them, nor of these: flashes: a second, together, at worst; area: share of the picture with more than three changes and back in some second, each
         spot by itself; most: in the worst spot; whole: the largest jump of the whole picture's brightness from one picture to the next)."""
         if len(self.rows) < 2:
-            return dict(flashes=0.0, safe=True, area=0.0, most=0.0, whole=0.0)
+            return dict(swings=0, flashes=0.0, safe=True, area=0.0, most=0.0, whole=0.0)
         x = np.array(self.rows)
         x = np.concatenate([x, x, x[:1]]) if loops else x
         turns = np.zeros(x.shape, np.int16)
@@ -61,4 +84,5 @@ class Meter:
                 last = way_
         flashes = max((sum(a <= e < a + n for e in events) for a in events), default=0) / 2.0
         whole = float(np.abs(np.diff(x.mean(1))).max())
-        return dict(flashes=flashes, safe=bool(flashes <= MOST), area=round(float(together), 4), most=round(float(worst.max()), 1), whole=round(whole, 4))
+        swings = self._swings(fps, loops)
+        return dict(swings=swings, flashes=flashes, safe=bool(max(swings, flashes) <= MOST), area=round(float(together), 4), most=round(float(worst.max()), 1), whole=round(whole, 4))

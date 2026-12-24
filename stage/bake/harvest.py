@@ -4,6 +4,7 @@
 
 A scene is kept as one clip (`whole`), and in the small size also as a set (stage.loopsets): a calm base, and a layer of light that follows the bass of
 the live music. What moves in the pictures is on the beat; what gets brighter really listens. Nothing measured in a real room is in them."""
+import json
 from pathlib import Path
 
 from .. import loopsets as LS
@@ -22,6 +23,11 @@ def _blocks(title, room, model="", colours=0.0, beats=16, tags=()):
     return dict(title=title, beats=beats, scene=dict(scene="blocks", room=room, model=model, colours=colours), tags=_B + tuple(tags), parts=("base", "accent"))
 
 
+def _bricks(title, model="", colours=0.0, tags=(), calm=False):
+    """calm: twice as long, fewer and larger blocks, which keep near the wall's own light while they fly: the one to use."""
+    return dict(title=title, beats=16 if calm else 8, scene=dict(scene="wipe", model=model, colours=colours, calm=calm), tags=_B + ("transition",) + tuple(tags) + (("calm",) if calm else ("fast",)), parts=())
+
+
 SCENES = {
     "blocks-front": _blocks("Moving Blocks, Wall", "front", beats=8),
     "blocks-corner": _blocks("Moving Blocks, Room Corner", "corner", beats=8),
@@ -30,9 +36,12 @@ SCENES = {
     "jaguar-pixel-corner": _blocks("Jaguar in the Blocks, Pixel Art, Corner", "corner", JAGUAR, 1.0, tags=("jaguar", "pixel-art")),
     "jaguar-stone-front": _blocks("Jaguar in the Blocks, Stone, Wall", "front", JAGUAR, 0.0, tags=("jaguar", "stone")),
     "jaguar-stone-corner": _blocks("Jaguar in the Blocks, Stone, Corner", "corner", JAGUAR, 0.0, tags=("jaguar", "stone")),
-    "bricks-plain": dict(title="Brick Transition", beats=8, scene=dict(scene="wipe"), tags=_B + ("transition",), parts=()),
-    "bricks-jaguar-pixel": dict(title="Brick Transition, Jaguar, Pixel Art", beats=8, scene=dict(scene="wipe", model=JAGUAR, colours=1.0), tags=_B + ("transition", "jaguar", "pixel-art"), parts=()),
-    "bricks-jaguar-stone": dict(title="Brick Transition, Jaguar, Stone", beats=8, scene=dict(scene="wipe", model=JAGUAR, colours=0.0), tags=_B + ("transition", "jaguar", "stone"), parts=()),
+    "bricks-plain-calm": _bricks("Brick Transition, Calm", calm=True),
+    "bricks-jaguar-pixel-calm": _bricks("Brick Transition, Jaguar, Pixel Art, Calm", JAGUAR, 1.0, ("jaguar", "pixel-art"), True),
+    "bricks-jaguar-stone-calm": _bricks("Brick Transition, Jaguar, Stone, Calm", JAGUAR, 0.0, ("jaguar", "stone"), True),
+    "bricks-plain": _bricks("Brick Transition, Fast"),
+    "bricks-jaguar-pixel": _bricks("Brick Transition, Jaguar, Pixel Art, Fast", JAGUAR, 1.0, ("jaguar", "pixel-art")),
+    "bricks-jaguar-stone": _bricks("Brick Transition, Jaguar, Stone, Fast", JAGUAR, 0.0, ("jaguar", "stone")),
     "hands": dict(title="Neon Hands on the Beat", beats=16, scene=dict(scene="hands"), tags=("hands", "neon", "depth", "3d"), parts=("base", "accent", "hands")),
 }
 NOTE = "A gesture of living traditions, not decoration: show it whole and calmly, long enough to be read, and lay nothing over it. Sources: docs/MUDRAS.md"
@@ -108,6 +117,26 @@ def the_set(name, clips, bpm=120.0, beats=None, private=False, look=None):
     return dict(format=LS.FORMAT, version=LS.VERSION, id=f"{name}-{int(bpm)}" + (f"-{clips['base'][:6]}" if name == LOOK else ""), name=s["title"], bpm=bpm, beats=beats or s["beats"], tags=list(s["tags"]), size="small", private=private, layers=layers)
 
 
+FLICKERS = "Fast: it flickers. A quarter of the picture or more gets brighter or darker {swings} times in its worst second; more than three can harm people who are sensitive to it."
+
+
+def mark(folder, measured):
+    """What the flash measure said goes into the clip's own description; one over the limit is tagged and says so in its credits, and a pack refuses it (tools/starter_group.py)."""
+    folder = Path(folder)
+    side, cred = folder / f"{folder.name}.loop.json", folder / f"{folder.name}.credits.json"
+    d, c = json.loads(side.read_text(encoding="utf-8")), json.loads(cred.read_text(encoding="utf-8"))
+    d["provenance"]["extra"]["flashing"] = {k: measured[k] for k in ("swings", "flashes", "area", "most", "safe")}
+    if not measured["safe"]:
+        d["tags"] = list(dict.fromkeys([*d["tags"], "flickers"]))
+        note = FLICKERS.format(**measured)
+        c["licence_notes"] = " ".join(x for x in (note, c.get("licence_notes", "")) if x)
+        d["provenance"]["extra"]["warning"] = note
+    for path, what in ((side, d), (cred, c)):
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(what, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
+
 def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_dir=None, private=False, say=print, only=None, keep=None, seconds=None, look=None):
     """Bakes what is missing of one scene into a library and writes its set. Gives {(size, part): slug}. `only`: parts to make. `keep`, `seconds`: draw in pieces (stage.bake.runner.render_scene); runner.Unfinished says that there is more to do."""
     from loopkit import library as L
@@ -128,6 +157,9 @@ def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_
                         yield f
                 res = runner.bake_one(rec, root, frame_renderer=watched)
                 slug, m = res.slug, meter.result(rec.fps, loops=rec.params["scene"] != "wipe")
+                mark(root / "clips" / slug, m)
+                if not m["safe"]:
+                    say(f"WARNING {slug}: {FLICKERS.format(**m)}")
                 say(f"{slug}: {res.frames} pictures, {res.video_bytes / 1e6:.0f} MB, {res.seconds:.0f} s; seam {res.seam}; flashes: {m}")
             got[(size, part)] = slug
             ids[part] = next(c.data["id"] for c in L.scan(root).clips if c.slug == slug)

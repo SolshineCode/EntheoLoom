@@ -130,3 +130,22 @@ def test_hands_that_cast_are_the_same_eight_beats_later_and_never_jump():
     assert all(np.allclose(a.goal, b.goal) and np.allclose(a.rel, b.rel) for a, b in zip(first, now))
     gather, thrown = zip(*(C.cast(b / 10) for b in range(80)))
     assert thrown[0] == 1.0 and max(gather) > 0.9 and gather[0] == 0.0
+
+
+def test_what_brightens_here_and_darkens_there_counts_as_swings_too():
+    """The limit of a bake: a quarter of the picture is enough, whatever the rest does meanwhile."""
+    import numpy as np
+    from stage.bake.flashes import Meter
+
+    def film(times):
+        m = Meter()
+        for i in range(120):
+            f = np.full((90, 160, 3), 60, np.uint8)
+            on = int(i * times / 60) % 2
+            f[:, :80] = 220 if on else 60
+            f[:, 80:] = 60 if on else 220
+            m.add(f)
+        return m.result(60, loops=False)
+    fast, slow = film(8), film(1)
+    assert fast["swings"] > 3 and not fast["safe"] and fast["flashes"] <= 3, "both halves cancel in the sum, not for an eye"
+    assert film(0)["swings"] == 0 and film(0)["safe"] and slow["swings"] < fast["swings"]

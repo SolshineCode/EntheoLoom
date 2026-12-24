@@ -22,7 +22,7 @@ def clip(lib, slug, size=2000, **credits):
     d.mkdir(parents=True)
     (d / f"{slug}.mov").write_bytes(b"\0" * size)
     (d / f"{slug}.jpg").write_bytes(b"x")
-    (d / f"{slug}.loop.json").write_text(json.dumps(dict(format="psyloop", version=1, id=f"id-{slug}", video=f"{slug}.mov", thumbnail=f"{slug}.jpg", beats=8, bpm=120.0, tags=["baked", "blocks"], provenance={})))
+    (d / f"{slug}.loop.json").write_text(json.dumps(dict(format="psyloop", version=1, id=f"id-{slug}", video=f"{slug}.mov", thumbnail=f"{slug}.jpg", beats=8, bpm=120.0, tags=["baked", "blocks"], provenance=dict(extra=dict(flashing=dict(swings=1, safe=True))))))
     (d / f"{slug}.credits.json").write_text(json.dumps(dict(dict(licence="CC BY-SA 4.0", private=False, entries=[dict(name="EntheoLoom")]), **credits)))
     return d
 
@@ -81,4 +81,23 @@ def test_what_may_not_be_published_stops_it(made, change, why):
 def test_too_heavy_is_refused(made, monkeypatch):
     monkeypatch.setattr(G, "GROUPS", tuple(dict(g, most=0.0001) for g in G.GROUPS))
     with pytest.raises(SystemExit, match="too heavy"):
+        run(made)
+
+
+@pytest.mark.parametrize("measured, why", [(dict(swings=6, safe=False), "flickers"), (None, "never measured")])
+def test_a_clip_over_the_limit_or_never_measured_cannot_get_in_unnoticed(made, measured, why):
+    p = made[0] / "clips" / "blocks-corner-120-hd" / "blocks-corner-120-hd.loop.json"
+    d = json.loads(p.read_text())
+    d["provenance"]["extra"] = dict(flashing=measured) if measured else {}
+    p.write_text(json.dumps(d))
+    with pytest.raises(ValueError, match=why):
+        run(made)
+
+
+def test_the_bake_marks_a_clip_that_flickers(made):
+    folder = made[0] / "clips" / "blocks-corner-120-hd"
+    H.mark(folder, dict(swings=6, flashes=0.0, area=0.9, most=14.5, safe=False, whole=0.0))
+    d, c = (json.loads((folder / f"blocks-corner-120-hd.{k}.json").read_text()) for k in ("loop", "credits"))
+    assert "flickers" in d["tags"] and "6 times" in c["licence_notes"] and d["provenance"]["extra"]["flashing"]["safe"] is False
+    with pytest.raises(ValueError, match="flickers"):
         run(made)
