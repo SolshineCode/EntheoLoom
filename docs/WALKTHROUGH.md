@@ -357,7 +357,7 @@ Press **Add video or image** in the Library, or drop files onto the browser from
   only its edges. A picture with no lines or edges is refused, and says so. In a terminal: `python -m loopkit.ingest fish.png --neon`
   or `--neon=run`.
 
-  ![A drawing of a fish with thick black outlines, and beside it the same fish as neon tubes on black](img/neon_from_picture.jpg)
+  ![A leaf as in a photo, a pencil drawing, a white drawing on black and a fish with thick black outlines, each beside itself as neon tubes](img/neon_from_picture.jpg)
 - **Animated GIFs** become loops and keep their transparency. So do videos with real transparency (ProRes 4444,
   WebM with alpha). A GIF that is too short for the lengths you picked keeps one loop of the longest length that fits.
 - **Where is this from?** The import sheet asks this for each file: **I made it**, **I own it or have rights**, or

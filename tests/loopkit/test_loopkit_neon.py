@@ -107,6 +107,99 @@ def test_light_strokes_on_black_keep_their_colour():
     assert c[1] > 0.99 and max(c[0], c[2]) < 0.4
 
 
+def test_two_lines_that_run_side_by_side_become_one():
+    a = paper(1000, 700)
+    cv2.line(a, (100, 350), (900, 350), (0, 0, 0), 5, cv2.LINE_AA)
+    cv2.line(a, (300, 358), (700, 358), (0, 0, 0), 2, cv2.LINE_AA)           # nearer than two tubes are wide
+    cv2.line(a, (300, 450), (700, 450), (0, 0, 0), 5, cv2.LINE_AA)           # and one that is far enough away
+    y = np.concatenate([l.at[:, 1] for l in N.trace(a) if 0.4 < l.at[:, 0].mean() < 0.6]) * 1000
+    assert len(N.trace(a)) == 2 and ((np.abs(y - 350.5) < 3) | (np.abs(y - 450.5) < 3)).all()
+
+
+def test_a_line_that_joins_another_one_ends_on_it():
+    a = paper(1000, 700)
+    cv2.ellipse(a, (500, 350), (300, 200), 0, 0, 360, (0, 0, 0), 5, cv2.LINE_AA)
+    cv2.ellipse(a, (500, 350), (120, 198), 0, 0, 360, (0, 0, 0), 5, cv2.LINE_AA)      # it touches the outer one above and below
+    lines = sorted(N.trace(a), key=lambda l: -len(l.at))
+    outer = lines[0].at * 1000
+    for l in lines[1:]:
+        if not l.closed:
+            for e in (l.at[0], l.at[-1]):
+                assert np.hypot(*(outer - e * 1000).T).min() < 2.5
+
+
+def test_a_leaf_in_a_photo_is_green_all_round():
+    for l in N.trace(leaf_photo()[0]):
+        assert (l.colour[:, 1] > 0.95).all() and l.colour[:, [0, 2]].max() < 0.75
+
+
+def test_a_ring_with_a_small_gap_is_closed_and_one_with_a_large_gap_is_not():
+    a = paper(1000, 700)
+    cv2.ellipse(a, (250, 350), (150, 150), 0, 3, 357, (0, 0, 0), 7, cv2.LINE_AA)
+    cv2.ellipse(a, (700, 350), (150, 150), 0, 30, 330, (0, 0, 0), 7, cv2.LINE_AA)
+    left, right = sorted(N.trace(a), key=lambda l: l.at[:, 0].mean())
+    assert left.closed and not right.closed
+
+
+def leaf_photo(w=1000, h=700):
+    """What a photo of a leaf is like: soft light, a blurred ground, noise, veins a little lighter than the blade."""
+    rng = np.random.default_rng(1)
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    ground = cv2.GaussianBlur(rng.random((h, w, 3)).astype(np.float32), (0, 0), 60)
+    ground = 0.30 + 1.6 * (ground - ground.mean()) + 0.1 * (x / w)[..., None]
+    t = (x - 180) / 640
+    half = 150 * np.sqrt(np.clip(4 * t * (1 - t), 0, 1)) * (1 - 0.3 * t)
+    v = y - 350 - 40 * np.sin(3 * t)
+    leaf = ((np.abs(v) < half) & (t > 0) & (t < 1)).astype(np.float32)
+    vein = np.exp(-(v / 4) ** 2) + sum(np.exp(-((np.abs(v) - 1.1 * (x - x0)) / 3.0) ** 2) * (x > x0) for x0 in range(230, 760, 75))
+    c = np.stack([0.18 + 0 * x, 0.42 + 0.12 * t, 0.12 + 0 * x], 2) * (0.85 + 0.25 * (y / h))[..., None] + 0.20 * np.clip(vein, 0, 1)[..., None]
+    k = cv2.GaussianBlur(leaf, (0, 0), 1.2)[..., None]
+    a = ground * (1 - k) + c * k + rng.normal(0, 0.015, (h, w, 1))
+    return (np.clip(a, 0, 1) * 255).astype(np.uint8), leaf > 0
+
+
+def pencil(w=1000, h=700):
+    """A pencil drawing: grey uneven strokes on toned paper, no colour, hatching."""
+    rng = np.random.default_rng(2)
+    a = np.full((h, w), 214, np.float32)
+    strokes = np.zeros((h, w), np.float32)
+    cv2.ellipse(strokes, (500, 350), (260, 200), 8, 0, 360, 1, 4, cv2.LINE_AA)
+    cv2.ellipse(strokes, (500, 350), (110, 200), 8, 0, 360, 1, 3, cv2.LINE_AA)
+    cv2.line(strokes, (500, 545), (470, 660), 1, 4, cv2.LINE_AA)
+    a -= strokes * 105 * (0.75 + 0.5 * cv2.GaussianBlur(rng.random((h, w)).astype(np.float32), (0, 0), 6))
+    a += cv2.GaussianBlur(rng.normal(0, 14, (h, w)).astype(np.float32), (0, 0), 0.9)
+    return np.repeat(np.clip(a, 0, 255).astype(np.uint8)[..., None], 3, 2)
+
+
+def test_a_photo_of_a_leaf_gives_the_leaf():
+    a, leaf = leaf_photo()
+    p = points(a)
+    rim = cv2.dilate(leaf.astype(np.uint8), np.ones((3, 3), np.uint8)) - cv2.erode(leaf.astype(np.uint8), np.ones((3, 3), np.uint8))
+    far = cv2.distanceTransform(1 - rim, cv2.DIST_L2, 5)
+    x, y = np.clip(p.round().astype(int), 0, (999, 699)).T
+    assert leaf[y, x].mean() + (far[y, x] < 6).mean() * (1 - leaf[y, x].mean()) > 0.85, "hardly anything from the blurred ground"
+    drawn = np.zeros(leaf.shape, np.uint8)
+    drawn[y, x] = 1
+    near = cv2.distanceTransform(1 - drawn, cv2.DIST_L2, 5)
+    assert (near[rim > 0] < 8).mean() > 0.8, "and its outline is whole"
+
+
+def test_a_pencil_drawing_gives_its_strokes_and_not_its_paper():
+    a = pencil()
+    lines = N.trace(a)
+    v = N.draw(lines, (1000, 700)).max(2)
+    assert v[345:355, 235:250].max() > 0.5 or v[300:400, 235:250].max() > 0.5
+    assert 3 <= len(lines) <= 14 and v[40:120, 40:160].max() < 0.05
+
+
+def test_a_white_drawing_on_black():
+    a = 255 - pencil()
+    a = (a.astype(int) - 40).clip(0, 255).astype(np.uint8)
+    lines = N.trace(a)
+    v = N.draw(lines, (1000, 700)).max(2)
+    assert 3 <= len(lines) <= 14 and v[300:400, 235:250].max() > 0.5 and v[40:120, 40:160].max() < 0.05
+
+
 def test_what_is_transparent_is_no_ink():
     a = np.zeros((700, 900, 4), np.uint8)
     cv2.circle(a, (450, 350), 200, (*RED, 255), -1, cv2.LINE_AA)

@@ -18,6 +18,8 @@ SIDE = 1000.0                  # all lengths below are for a picture whose longe
 THICK = 24                     # ink wider than this is an area, not a stroke
 TUBE = 2.1                     # half the width of a tube
 LEAST = 14                     # shorter lines are dust
+GAP = 14                       # two ends that look at each other over less than this are one line that was interrupted
+BESIDE = 4 * TUBE              # and a line that runs along another one closer than this, two widths of a tube, is the same line
 GLOWS = ((3.2, 0.55), (9.0, 0.42), (26.0, 0.30))      # the glow round a tube: how far, how much
 NEUTRAL = (1.0, 0.93, 0.84)    # a tube with no colour beside it: warm white
 WORK = 1600                    # the picture is looked at at most this large; the lines can be drawn at any size
@@ -140,6 +142,89 @@ def _joined(paths, reach):
             cur, end = nxt
         pts = np.concatenate([chain[0]] + [c[1:] for c in chain[1:]])
         out.append((pts, bool(paths[first][1] if len(chain) == 1 else ring and np.hypot(*(pts[0] - pts[-1])) < 2)))
+    return out
+
+
+def _end(p, e, reach):
+    """(the end of a curve, which way it looks there)."""
+    a, b = (p[0], p[min(reach, len(p) - 1)]) if e == 0 else (p[-1], p[-1 - min(reach, len(p) - 1)])
+    return a, (a - b) / max(math.hypot(*(a - b)), 1e-9)
+
+
+def _bridged(curves, gap, reach):
+    """Ends that nearly meet and look at each other are joined, the nearest first; a curve whose own two ends do so becomes a ring."""
+    curves = [list(c) for c in curves]
+    while True:
+        ends = [(i, e, *_end(p, e, reach)) for i, (p, closed) in enumerate(curves) if not closed for e in (0, 1)]
+        best = None
+        if ends:
+            at, way = np.array([x[2] for x in ends]), np.array([x[3] for x in ends])
+            d = np.hypot(*(at[:, None] - at[None]).transpose(2, 0, 1))
+            own = np.array([x[0] for x in ends])
+            ok = (d < np.where(own[:, None] == own[None], 3 * gap, gap)) & (way @ way.T < -0.35)      # (a ring's own two ends may be farther apart)
+            np.fill_diagonal(ok, False)
+            for a, b in zip(*np.nonzero(np.triu(ok))):
+                i, j = ends[a][0], ends[b][0]
+                if i == j and np.hypot(*np.diff(curves[i][0], axis=0).T).sum() < 6 * max(d[a, b], gap):
+                    continue
+                if best is None or d[a, b] < best[0]:
+                    best = d[a, b], i, ends[a][1], j, ends[b][1]
+        if best is None:
+            return [tuple(c) for c in curves]
+        _, i, e, j, g = best
+        if i == j:
+            curves[i][1] = True
+        else:
+            p, q = curves[i][0], curves[j][0]
+            curves[i][0] = np.concatenate([p if e == 1 else p[::-1], q if g == 0 else q[::-1]])
+            del curves[j]
+
+
+def _once(curves, size, near, least):
+    """A line that runs along another, longer one closer than `near` is taken out there; what is left of it ends on the other one."""
+    import cv2
+    w, h = size
+    long_ = lambda p: float(np.hypot(*np.diff(p, axis=0).T).sum())
+    turn = np.zeros((h, w, 2), np.float32)                                 # which way the lines that are there already run: twice the angle, so that both ways are the same
+    out = []
+    for p, closed in sorted(curves, key=lambda c: -long_(c[0])):
+        p = _even(p, closed)
+        n = len(p)
+        q = np.roll(p, -3, 0) - np.roll(p, 3, 0) if closed else np.gradient(p, axis=0)
+        k = 2 * np.arctan2(q[:, 1], q[:, 0])
+        k = np.stack([np.cos(k), np.sin(k)], 1)
+        x, y = np.clip(p.round().astype(int), 0, (w - 1, h - 1)).T
+        twice = (turn[y, x] * k).sum(1) > 0.55
+        if not twice.any():
+            kept = [(p, closed)]
+        else:
+            if closed:
+                first = int(np.argmax(twice))
+                p, twice = np.roll(p, -first, 0), np.roll(twice, -first)
+            free, kept = np.concatenate([[False], ~twice, [False]]), []
+            for a, b in zip(np.flatnonzero(~free[:-1] & free[1:]), np.flatnonzero(free[:-1] & ~free[1:])):
+                c = p[a:b]
+                if long_(c) <= least:
+                    continue
+                there = np.concatenate([q for q, _ in out])                 # it runs into the line that goes on, and does not stop short of it
+                for e, cut in ((0, a > 0 or closed), (-1, b < n or closed)):
+                    if cut:
+                        d = np.hypot(*(there - c[e]).T)
+                        if d.min() < 2.5 * near:
+                            k = min(int(3 * near), len(c) - 1)            # gently, over a stretch of it
+                            pull = np.linspace(1, 0, k + 1)[:, None] ** 2 * (there[d.argmin()] - c[e])
+                            c = c.copy()
+                            if e == 0:
+                                c[:k + 1] += pull
+                            else:
+                                c[-k - 1:] += pull[::-1]
+                kept.append((_even(c, False), False))
+        for c, ring in kept:
+            for i in range(0, len(c), 5):
+                a, b = c[i], c[min(i + 5, len(c) - 1)] if not ring else c[(i + 5) % len(c)]
+                v = 2 * math.atan2(b[1] - a[1], b[0] - a[0])
+                cv2.line(turn, tuple(int(t) for t in a.round()), tuple(int(t) for t in b.round()), (math.cos(v), math.sin(v)), max(int(round(2 * near)), 1))
+            out.append((c, ring))
     return out
 
 
@@ -266,15 +351,17 @@ def trace(rgba, colour=None):
             cut = np.flatnonzero(np.diff(np.concatenate([[1], border.astype(int), [1]])))
             curves += [(c[i:j], False) for i, j in zip(cut[::2], cut[1::2]) if j - i > 2]
     long_ = lambda c: float(np.hypot(*np.diff(c[0], axis=0).T).sum())
+    curves = _once(_bridged(curves, GAP * unit, max(int(6 * unit), 3)), (w, h), BESIDE * unit, 3 * LEAST * unit)
     curves = [c for c in curves if long_(c) >= LEAST * unit]
     known = (solid & (cv2.dilate(ink, _ell(3 * unit)) == 0)).astype(np.float32)
-    bare = sum(map(long_, curves)) < 0.35 * longer
+    bare = sum(map(long_, curves)) < 0.35 * longer                         # no drawing: a photo or flat colours
     rims = []
     if dark:
         found = _edges(rgb, solid, unit, None if bare else 70.0 / unit)
         if not bare:                                                       # beside a stroke it is the stroke's own side
             found &= cv2.dilate(ink, _ell(11 * unit)) == 0
-        rims = [c for c in _joined(_paths(found), max(int(9 * unit), 3)) if long_(c) >= (0.04 if bare else 0.06) * longer]
+        rims = [c for c in _once(_bridged(_joined(_paths(found), max(int(9 * unit), 3)), GAP * unit, max(int(6 * unit), 3)), (w, h), (1.7 if bare else 1.0) * BESIDE * unit, 3 * LEAST * unit) if long_(c)      # (a vein in a photo has two edges, and is one line)
+                 >= (0.04 if bare else 0.06) * longer]
     if not curves and not rims:
         raise ValueError("there are no lines or edges in this picture")
     field = _beside(rgb, known, unit) if dark else _beside(rgb, ink.astype(np.float32), unit)
@@ -284,7 +371,6 @@ def trace(rgba, colour=None):
     some = rgb[known > 0][::max(int(known.sum()) // 6000, 1)] if rims else None
     common = lambda q: float((np.abs(some - np.median(q, 0)).max(1) < 0.12).mean())      # how much of the picture has this colour
     for i, (p, closed) in enumerate(curves + rims):
-        closed = closed or (np.hypot(*(p[0] - p[-1])) < 12 * unit and long_((p, closed)) > 60 * unit)      # its ends nearly meet: a ring
         p = _smooth(_even(p, closed), closed, 3.2 * unit)
         if colour is not None:
             c = np.broadcast_to(np.asarray(colour, float) / max(max(colour), 1e-6), (len(p), 3)).copy()
@@ -294,7 +380,11 @@ def trace(rgba, colour=None):
             else:                                                          # between two flat colours: the rarer one, for that is the thing and not its ground
                 d = np.gradient(p, axis=0)
                 n = np.stack([-d[:, 1], d[:, 0]], 1) / np.maximum(np.hypot(*d.T), 1e-6)[:, None] * 7 * unit
-                c = min((look(flat, p + n), look(flat, p - n)), key=common)
+                a, b = look(flat, p + n), look(flat, p - n)
+                c, o = (a, b) if common(a) <= common(b) else (b, a)
+                sat = lambda q: q.max(1) - q.min(1)
+                grey = np.clip((0.16 - sat(c)) / 0.08, 0, 1) * np.clip((sat(o) - 0.16) / 0.08, 0, 1)      # but never the grey one where a colour is beside it
+                c = c + grey[:, None] * (o - c)
                 top = np.maximum(c.max(1, keepdims=True), 1e-3)
                 c = c / top - 0.72 * (c / top).min(1, keepdims=True) if float(np.median(1 - (c / top).min(1))) > 0.2 else np.broadcast_to(np.array(NEUTRAL), c.shape)
             c = np.clip(_smooth(c.astype(float), closed, 7 * unit), 0, None)
