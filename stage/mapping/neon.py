@@ -933,12 +933,25 @@ class Neon:
 
     @staticmethod
     def _put(prog, **values):
+        """Tells a program what it has and does not know yet. (`k in prog` would go through all its names each time; and most values are the same as in the last frame.) Whatever is told
+        this way must be told this way only."""
+        if prog.extra is None:
+            prog.extra = {k: prog[k] for k in prog}, {}
+        has, told = prog.extra
         for k, v in values.items():
-            if k in prog:
-                if isinstance(v, np.ndarray):
-                    prog[k].write(np.asarray(v, "f4").tobytes())
-                else:
-                    prog[k].value = v
+            u = has.get(k)
+            if u is None:
+                continue
+            if isinstance(v, np.ndarray):
+                raw = np.asarray(v, "f4").tobytes()
+                if told.get(k) != raw:
+                    told[k] = None
+                    u.write(raw)
+                    told[k] = raw
+            elif k not in told or told[k] != v:
+                told[k] = None
+                u.value = v
+                told[k] = tuple(v) if isinstance(v, list) else v
 
     def _through(self, vao, prog, space, size, reach, eye=None, **values):
         """Draws one thing by way of every wall it can be seen on. reach: (its middle, its radius) in the world."""
@@ -1114,12 +1127,7 @@ class Neon:
                           beat=s["beat"], from_=(x * out[0], y * out[1], s["one"], s["soft"]), fronts=tuple(s["fronts"]), steps=s["steps"])
             t = s.get("touches")
             values.update(murk=self.murk, clears=s.get("clears", 0.0), alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), **(t or dict(touches=0, duck=0.0, ball=(0.0,) * 4)))
-            for k, v in values.items():
-                if k in self.show:
-                    if isinstance(v, np.ndarray):
-                        self.show[k].write(v.tobytes())
-                    else:
-                        self.show[k].value = v
+            self._put(self.show, **values)
             self.target[1].use()
             ctx.viewport = (0, 0, *size)
             self.vao.render(self.mgl.TRIANGLES, vertices=3)

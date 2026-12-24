@@ -522,6 +522,23 @@ def test_a_sleeve_ends_before_the_next_arm_and_its_strands_do_not_cross_an_arm_t
     assert N.sleeves_of([hole(0.0)], [body((1.0, 0.0, -0.3))], space)[0, 1] > 0.95 and N.sleeves_of([hole(0.0)], [body((0.1, 0.9, -1.0))], space)[0, 1] < 0.05
 
 
+def test_a_program_is_told_only_what_is_new_and_never_keeps_an_old_value():
+    class U:
+        def __init__(self):
+            self.got = []
+        value = property(None, lambda self, v: self.got.append(v))
+
+        def write(self, raw):
+            self.got.append(raw)
+
+    class Prog(dict):
+        extra = None
+    p = Prog(a=U(), b=U())
+    for a, b in ((1.0, 1), (1.0, 2), (2.0, 2), (1.0, 2)):
+        N.Neon._put(p, a=a, b=np.array([b, 0.0]), nobody=3)
+    assert p["a"].got == [1.0, 2.0, 1.0] and len(p["b"].got) == 2
+
+
 # ------------------------------------------------------------------ which way things face
 
 def test_a_face_stays_readable_from_the_viewers_place_through_its_whole_swing():

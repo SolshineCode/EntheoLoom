@@ -722,9 +722,11 @@ class Blocks:
 
     @staticmethod
     def _set(prog, **values):
+        if prog.extra is None:
+            prog.extra = {k: prog[k] for k in prog}                      # (`k in prog` goes through all its names each time)
         for k, v in values.items():
-            if k in prog:
-                u = prog[k]
+            u = prog.extra.get(k)
+            if u is not None:
                 if isinstance(v, np.ndarray):
                     u.write(v.astype("f4").tobytes())
                 else:
