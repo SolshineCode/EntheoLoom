@@ -17,7 +17,7 @@ def made():
     form, truth = scene(0.0008)
     r = L.relief(form, [truth["wall"]])
     d = D.DepthNeon(ctx)
-    d.use(form, r, S.strokes(form, r))
+    d.use(D.DepthNeon.prepared(form, r, S.strokes(form, r)))
     yield d, form, truth, r
     d.release()
     ctx.release()
@@ -78,14 +78,14 @@ def test_twice_the_size_is_the_same_picture(made):
     import cv2
     a, b = shot(d), shot(d, size=(2 * W, 2 * H))
     b = cv2.resize(b, (W, H), interpolation=cv2.INTER_AREA)
-    assert np.abs(cv2.GaussianBlur(a, (0, 0), 4) - cv2.GaussianBlur(b, (0, 0), 4)).mean() < 0.02
+    assert a.max() > 0.5 and np.abs(cv2.GaussianBlur(a, (0, 0), 4) - cv2.GaussianBlur(b, (0, 0), 4)).mean() < 0.02
 
 
 def test_a_scan_without_lines_and_a_new_scan(made):
     d, form, truth, r = made
-    d.use(form, r, np.zeros((0, len(S.COLUMNS)), np.float32))
+    d.use(D.DepthNeon.prepared(form, r, np.zeros((0, len(S.COLUMNS)), np.float32)))
     few = shot(d).max(2).mean()
-    d.use(form, r, S.strokes(form, r))
+    d.use(D.DepthNeon.prepared(form, r, S.strokes(form, r)))
     assert few < 0.5 * shot(d).max(2).mean() and d.ctx.error == "GL_NO_ERROR"
 
 
@@ -101,7 +101,7 @@ def test_near_and_far_have_their_own_brightness(made):
 def test_without_the_wave_nothing_travels(made):
     d, form, truth, r = made
     a, b = shot(d, bar=0.0, room_pass=0.0), shot(d, bar=2.0, room_pass=0.0)
-    assert np.abs(a - b).max() < 0.01
+    assert a.max() > 0.3 and np.abs(a - b).max() < 0.01 < 0.05 < np.abs(shot(d, bar=0.0) - shot(d, bar=2.0)).max()
 
 
 def test_a_colour_that_was_chosen_is_used(made):
@@ -113,3 +113,21 @@ def test_a_colour_that_was_chosen_is_used(made):
         want = _colour(h) - np.mean(_colour(h))
         assert np.corrcoef(lit - lit.mean(), want)[0, 1] > 0.95, (h, lit, _colour(h))
         assert (lit.max() - lit.min()) > 0.45 * (_colour(h).max() - _colour(h).min()) * lit.max(), "and not washed out"
+
+
+def test_it_leaves_the_card_as_it_found_it(made):
+    d, form, truth, r = made
+    ctx = d.ctx
+    fbo = ctx.simple_framebuffer((32, 32))
+    fbo.use()
+    fbo.clear(0.2, 0.2, 0.2, 1.0)
+    shot(d)
+    ctx.enable(moderngl.BLEND)
+    prog = ctx.program(vertex_shader="#version 330\nvoid main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }",
+                       fragment_shader="#version 330\nout vec4 o; void main(){ o = vec4(1.0, 1.0, 1.0, 0.5); }")
+    ctx.viewport = (0, 0, 32, 32)
+    ctx.vertex_array(prog, []).render(moderngl.TRIANGLES, vertices=3)
+    got = np.frombuffer(fbo.read(components=3), np.uint8)
+    ctx.disable(moderngl.BLEND)
+    assert abs(int(got[0]) - 153) <= 2, "into the same frame, and blended in the usual way"
+    fbo.release()

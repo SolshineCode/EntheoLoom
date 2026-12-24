@@ -162,6 +162,7 @@ class State:
         self.drop, self._strength, self._dim = Drop(), DEFAULTS["room_strength"], None   # the wall goes dark and bursts open on a bar line (stage.mapping.drop); the brightness that is asked for
         self.mudras, self.bar = _mudras.Player(), 0.0                  # what the hands hold (stage.mapping.mudras); where the music is, in bars
         self.sweeps.hands.show = self.mudras.tell
+        self.depth_says = ""                                          # neon in depth: "working" while its lines are worked out, or why it cannot be shown; "" all is well or it is not wanted
         self.passed, self._bar_was = 0.0, 0.0                          # how many waves of light have gone from near to far (neon in depth)
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
@@ -237,6 +238,7 @@ class State:
         if self.values["room_on"] <= 0.002:
             self.gone, self.rise, self._rise, self._again = False, 1.0, None, False
         if frozen:
+            self._bar_was = self.bar
             return
         dt = min(max(float(dt), 0.0), 0.25)
         loud = min(max(float(loud), 0.0), 1.0)
@@ -267,7 +269,7 @@ class State:
             self.play.off()
         self.touches.frame(dt, self.things.now, limiter)
         gone, self._bar_was = self.bar - self._bar_was, self.bar
-        gone = (gone if 0.0 <= gone < 0.5 else 0.5 * dt) / max(self.values["room_pass_bars"], 1.0)      # the clock jumped, or stood still in a freeze: the wave does not
+        gone = (gone if 0.0 <= gone <= 2.0 * dt + 0.02 else 0.5 * dt) / max(self.values["room_pass_bars"], 1.0)      # the clock jumped, or stood still in a freeze: the wave does not
         self.passed = (self.passed + (min(gone, 0.25 * dt) if limiter else gone)) % 65536.0
         self._look(dt, loud)
         speed = self.values["room_speed"]
