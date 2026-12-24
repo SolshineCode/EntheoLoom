@@ -238,7 +238,7 @@ SHADOW_FS = "#version 330\nin float far_; in float plant; flat in float torn; ou
 LAMP_FS = "#version 330\n" + _ROOM + """
 out vec4 o;
 uniform sampler2D shadow0, shadow1, leaves_; uniform mat4 thrown[2]; uniform vec3 lamp[2], tint[2], beam[2]; uniform vec2 open_[2]; uniform vec2 power, size;
-uniform float reach, rows, rim, low, seed, shade, wide_, lantern, fall, turned, pulse; uniform vec3 both;
+uniform float reach, rows, rim, low, seed, shade, wide_, lantern, fall, turned, pulse, between; uniform vec2 least, power_; uniform vec3 both, bulb[2];
 float bent(float x){ return pow(1.0 + pow(x / 0.92, 3.0), -1.0 / 3.0); }        // straight up to about half of full light, then it bends and never burns out
 float map_(int k, vec2 uv){ return k == 0 ? textureLod(shadow0, uv, 0.0).r : textureLod(shadow1, uv, 0.0).r; }
 float free_(int k, vec3 P, vec3 N, vec2 at){                                     // how much of a lamp P sees
@@ -313,7 +313,7 @@ void main(){
   for (int k = 0; k < 2; k++) {
     if (power[k] <= 0.0) continue;
     vec3 to = lamp[k] - P; float far = length(to); to /= far;
-    float face = dot(N, to), near_ = pow(0.5 + 0.5 * dot(-to, beam[k]), lantern) / (far * far + 0.004) * power[k] * exp(-fall * far);
+    float face = dot(N, to), near_ = pow(0.5 + 0.5 * dot(-to, beam[k]), lantern) * power[k] * exp(-fall * max(far, least[k])) / (max(far, least[k]) * max(far, least[k]) + 0.004);
     if (near_ < 0.0006) continue;
     float see = face > 0.0 || thin > 0.0 ? free_(k, P, N, gl_FragCoord.xy) : 0.0;
     lit[k] = near_ * max(face, 0.0) * see * (1.0 - 0.25 * vein * leaf);
@@ -321,8 +321,14 @@ void main(){
     vec3 ahead = P + to * 0.02; vec2 way2 = ahead.xy / max(ahead.z, 0.05) * lens.x + lens.yz - px;
     if (thin > 0.0) sum += tint[k] * near_ * rim * thin * pow(max(dot(out_, way2 / max(length(way2), 1e-3)), 0.0), 1.5) * mix(0.3, 1.0, see);                      // a rim on the lamp's side
   }
-  vec2 w3 = lit * lit; w3 /= max(w3.x + w3.y, 1e-12); sum += mix(tint[0] * w3.x + tint[1] * w3.y, both, 0.85 * smoothstep(0.3, 1.0, 4.0 * w3.x * w3.y)) * max(lit.x, lit.y);      // each spot belongs to the stronger lamp, and where they are equal it is violet: gold and blue would make grey
-  sum *= make * here_ * beside; sum *= bent(max(sum.r, max(sum.g, sum.b)));
+  vec2 w3 = lit * lit; w3 *= lit; w3 /= max(w3.x + w3.y, 1e-12); sum += mix(tint[0] * w3.x + tint[1] * w3.y, both, between > 0.0 ? 0.0 : 0.85 * smoothstep(0.3, 1.0, 4.0 * w3.x * w3.y)) * (max(lit.x, lit.y) - between * min(lit.x, lit.y));      // each spot belongs to the stronger lamp, and where they are equal it is violet: gold and blue would make grey
+  sum *= make * here_ * beside;
+  for (int k = 0; k < 2; k++) if (bulb[k].z > 0.0 && dot(P, P) > dot(lamp[k], lamp[k])) {      // the little lamp itself, hanging in the air before what is behind it: a white heart, its colour round it
+    float e = length(px - bulb[k].xy) / bulb[k].z;
+    sum += here_ * power_[k] * (mix(tint[k], vec3(1.0), 0.25) * 0.85 * exp(-e / 1.9) + tint[k] * 0.30 * exp(-e / 6.0));
+    sum = mix(sum, here_ * power_[k] * mix(tint[k], vec3(1.0, 0.96, 0.90), 0.92) * 1.7, exp(-e * e * 0.7));                 // it is brighter than its own pool
+  }
+  sum *= bent(max(sum.r, max(sum.g, sum.b)));
   }
   vec3 e = pow(max(sum, 0.0), vec3(1.0 / 2.2));
   float d = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * seed, vec2(0.06711056, 0.00583715)))) - 0.5;
@@ -428,7 +434,7 @@ class Illusions:
         for k in (0, 1):
             self.shadows[k].use(4 + k)
         self._set(self.lamp, shadow0=4, shadow1=5, thrown=np.array(casts), open_=np.array(opens), reach=f.size[0] / size[0], rows=float(size[1]),
-                  **{k: np.array(s[k], float) for k in ("lamp", "tint", "beam")}, **{k: s[k] for k in ("power", "size", "rim", "low", "seed", "shade", "wide_", "lantern", "fall", "turned", "both", "pulse")}, **same)
+                  **{k: np.array(s[k], float) for k in ("lamp", "tint", "beam", "bulb")}, **{k: s[k] for k in ("power", "size", "rim", "low", "seed", "shade", "wide_", "lantern", "fall", "turned", "both", "pulse", "between", "least", "power_")}, **same)
         self.target[1].use()
         ctx.viewport = (0, 0, *size)
         self.lamp_vao.render(self.mgl.TRIANGLES, vertices=3)
@@ -472,37 +478,50 @@ def lamp_matrix(at, to, points=None, pad=0.03):
     return np.stack([row(r, 1 / half[0], mid[0]), row(u, 1 / half[1], mid[1]), depth, np.append(f, -(f @ at))]), half
 
 
-OPEN, ROUND = 16.0, 88.0       # seconds: how long the lamps take to leave the projector's place, and until they are back there
+ROUND = 48.0                   # seconds the two lamps take to come round
+APART = 0.17                   # half their least distance, in distances to the back wall
 
 
 def settings(sp, t, strength=0.7, speed=0.5, level=0.0, bass=0.0, hue=0.0, calm=False, lamp=None):
     """The numbers of one frame. t: seconds of this look's own clock (it runs with `speed`). level, bass: what the music does, already slow. lamp: one bare bulb there, for sums and tests.
 
-    Two lamps, gold and deep blue, begin at the projector's own place: there every shadow of theirs lies behind the thing that throws it, exactly on the real shadow the projector makes. Then they part
-    and wander round the plants, one one way and one the other, and out of each real shadow come a blue and a golden one. After a while they are back, and it begins again."""
+    Two small lamps, a warm and a cool one, are carried round in front of the plant and the wall beside it, always on opposite sides of their way. Each lights a pool round itself that falls off to black,
+    and what stands in it throws a crisp shadow that sweeps as the lamp goes by. They are never together: seen on a real wall, two lamps in one place were an even wash in a colour that was neither, and
+    every shadow hid behind its own thing."""
     k = 0.35 if calm else 1.0
     here, there = np.array(sp.heart[0]), np.array(sp.heart[1])
-    ease = lambda x: (lambda y: y * y * y * (y * (6 * y - 15) + 10))(min(max(x, 0.0), 1.0))
-    u = t % ROUND
-    go = ease(u / OPEN) * ease((ROUND - u) / OPEN)
-    a = t * 0.13
-    around = lambda b: here + np.array([0.36 * math.sin(b) + 0.03 * math.sin(2.7 * b), -0.08 + 0.15 * math.sin(1.31 * b + 0.6), -0.20 - 0.09 * math.cos(b * 0.83)])
-    lamps = [np.asarray(lamp, float)] * 2 if lamp is not None else [go * around(a + 0.5), go * around(-0.87 * a - 0.9)]
-    aims = [here + (there - here) * (0.36 - 0.30 * math.cos(0.41 * a + q)) for q in (0.0, 2.0)]
-    beams, near = [], []
-    for p, q in zip(lamps, aims):
-        w = q - p
-        beams.append(w / max(np.linalg.norm(w), 1e-6))
-        d = np.sort(np.linalg.norm(sp.some - p, axis=1))
-        near.append(float(d[len(d) // 50]) if len(d) else 0.3)                      # the nearest things set how strong it is, as an eye would: it is never blinding
-    gold, blue = np.array([1.0, 0.47, 0.07]), np.array([0.02, 0.12, 1.0])
+    gold, blue = np.array([1.0, 0.42, 0.05]), np.array([0.05, 0.36, 1.0])
     if hue > 0.004:
         from .blocks import _colour
         gold, blue = 0.18 + 0.82 * _colour(hue), 0.06 + 0.94 * _colour(hue + 0.5)
-    power = [(n * n + 0.004) * (0.12 + 0.44 * strength) * (0.22 + 0.78 * go) * q * (1 + 0.30 * k * level) for n, q in zip(near, (2.4, 3.2))]      # faint while they stand together
+    same = dict(tint=[gold, blue], rim=1.1 * strength, low=0.0, turned=0.0, pulse=0.0, both=(0.48, 0.07, 0.50), seed=float(int(t * 60) % 64))
     if lamp is not None:
-        power[1] = 0.0
-    return dict(lamp=lamps, aim=aims, beam=beams, tint=[gold, blue], power=tuple(power), size=(0.030 + 0.012 * k * bass, 0.036), rim=1.1 * strength, low=0.0012, shade=0.72, wide_=46.0, lantern=9.0 if lamp is None else 0.0, fall=1.1 if lamp is None else 0.0, turned=0.0, pulse=0.0, both=(0.48, 0.07, 0.50), seed=float(int(t * 60) % 64))
+        p = np.asarray(lamp, float)
+        w = here - p
+        d = np.sort(np.linalg.norm(sp.some - p, axis=1))
+        near = float(d[len(d) // 50]) if len(d) else 0.3
+        return dict(same, lamp=[p, p], aim=[here, here], beam=[w / max(np.linalg.norm(w), 1e-6)] * 2, power=((near * near + 0.004) * (0.29 + 1.06 * strength), 0.0), size=(0.030, 0.036), shade=0.72, wide_=46.0,
+                    lantern=0.0, fall=0.0, between=0.0, least=(0.0, 0.0), power_=(0.0, 0.0), bulb=[(0.0, 0.0, 0.0)] * 2)
+    wall, f = there[2], sp.form
+    wide = min(max(0.5 * abs(there[0] - here[0]) + 0.12, 0.26), 0.42)                      # their way: an oval over the plant and the side where there is most wall
+    mid = 0.5 * (here + there)
+    lamps, power, bulbs, least = [], [], [], []
+    for q in (0.0, math.pi):
+        a = 2 * math.pi * (t / ROUND) + q
+        x, y = mid[0] + wide * math.cos(a), mid[1] + (APART + 0.02) * math.sin(a) + 0.02 * math.sin(3 * a)
+        by = min(abs(x - here[0]) / 0.30, 1.0)                                               # at the plant they pass in front of it, over the wall they hang close to it
+        z = (here[2] - 0.13) + (wall - 0.24 - here[2] + 0.13) * by * by * (3 - 2 * by)
+        p = np.array([x, y, min(z, wall - 0.20)])
+        w = np.exp(-((sp.some[:, 0] - x) ** 2 + (sp.some[:, 1] - y) ** 2) / (2 * 0.12 ** 2)) * np.clip((sp.some[:, 2] - p[2] - 0.12) / 0.06, 0, 1)
+        h = min(max(((w * sp.some[:, 2]).sum() + 0.05 * wall) / (w.sum() + 0.05) - p[2], 0.15), 0.6)          # to the wall behind it: its pool is as bright everywhere, however far that is
+        least.append(0.92 * h)                                                                  # what is nearer to a lamp than its wall is not lit more: a leaf beside it would burn out
+        lamps.append(p)
+        power.append((h * h + 0.004) * math.exp(FALL * h) * 1.0 * strength * (1 + 0.30 * k * level))
+        bulbs.append((p[0] / p[2] * f.focal + f.centre[0], p[1] / p[2] * f.focal + f.centre[1], 0.0085 * f.focal * (1 + 0.35 * k * bass)))
+    return dict(same, lamp=lamps, aim=[p + np.array([0.0, 0.0, 1.0]) for p in lamps], beam=[(0.0, 0.0, 1.0)] * 2, power=tuple(power), size=(0.006, 0.006), shade=0.25, wide_=30.0, lantern=0.0, fall=FALL, between=1.0, least=tuple(least), power_=(min(strength / 0.7, 1.2),) * 2, bulb=bulbs)
+
+
+FALL = 19.0                     # how fast a pool ends, beyond what distance does by itself
 
 
 WAY = 96.0                     # seconds until the plants of light are back behind the real ones

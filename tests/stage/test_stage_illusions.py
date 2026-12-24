@@ -24,8 +24,14 @@ def ctx():
     c.release()
 
 
+@pytest.fixture
+def draw(drawer):
+    drawer.over = {}                                                       # what one test sets is not the next one's
+    return drawer
+
+
 @pytest.fixture(scope="module")
-def draw(ctx):
+def drawer(ctx):
     d = I.Illusions(ctx)
 
     def go(sp, size=IR.SIZE, t=0.0, **k):
@@ -35,6 +41,7 @@ def draw(ctx):
         for a in ("size", "power"):
             if a in go.over:
                 s[a] = (go.over[a], s[a][1])
+        s["tint"] = go.over.get("tint", s["tint"])
         tex = d.draw(sp, size, s)
         return np.frombuffer(tex.read(), np.uint8).reshape(size[1], size[0], 4)[::-1, :, :3]
     go.over = {}
@@ -110,7 +117,7 @@ def edge(r, sign):
 
 def test_our_light_and_the_projectors_own_make_the_light_of_the_lamp(draw):
     f, what = IR.room(("side",))
-    draw.over = dict(size=0.004, rim=0.0, low=0.0, power=0.10, shade=0.0)
+    draw.over = dict(size=0.004, rim=0.0, low=0.0, power=0.10, shade=0.0, tint=[(1, 1, 1), (0, 0, 0)])      # white: a deep colour has channels so weak that their 256 steps would be measured
     lamp = np.array([0.05, -0.35, 0.55])
     a = L.light(draw(I.space(f), lamp=lamp))[::2, ::2]
     P = IR.rays() * f.data[..., :1]
@@ -122,13 +129,12 @@ def test_our_light_and_the_projectors_own_make_the_light_of_the_lamp(draw):
     m = (a > 0.02) & (a < 0.28) & (real > 0.24)                                    # neither too dark for 256 steps nor where it bends at the top
     m[:4], m[-4:], m[:, :4], m[:, -4:] = 0, 0, 0, 0
     k = a[m] * real[m] / want[m]
-    assert m.mean() > 0.2 and np.percentile(np.abs(k / np.median(k) - 1), 95) < 0.05
+    assert m.mean() > 0.2 and np.percentile(np.abs(k / np.median(k) - 1), 95) < 0.025
 
 
-def test_the_lamps_begin_where_the_projector_stands_and_no_painted_shadow_shows_there(draw):
+def test_a_lamp_where_the_projector_stands_paints_no_shadow_that_shows(draw):
     f, what = IR.room()
     sp = I.space(f)
-    assert np.allclose(I.settings(sp, 0.0)["lamp"], 0) and np.allclose(I.settings(sp, I.ROUND)["lamp"], 0) and np.linalg.norm(I.settings(sp, 30.0)["lamp"][0]) > 0.3
     empty, _ = IR.room(())
     draw.over = dict(rim=0.0, low=0.0, shade=0.0, size=0.004, power=0.09)
     lamp = np.array([1e-4, 0.0, 0.0])
@@ -233,3 +239,94 @@ def test_turned_round_it_begins_and_ends_behind_the_real_plant_and_only_plants_s
     assert shine(sp, 20.0).max() > 110
     none = I.space(f, plant=np.zeros_like(green(what)))
     assert shine(none, 20.0).max() <= 1, "the pot and the edge of the cloth throw no light"
+
+
+# ------------------------------------------------------------------ two lamps: what one sees at a glance, at every moment of the round
+
+def linear(a):
+    return (np.asarray(a, float) / 255) ** 2.2
+
+
+def pools(a):
+    """(warm, cool): where which lamp's light lies, as masks."""
+    e = linear(a)
+    lit = e.max(-1) > 0.10
+    return lit & (e[..., 0] > 1.6 * e[..., 2]), lit & (e[..., 2] > 1.6 * e[..., 0]), lit
+
+
+def middle(m, w):
+    ys, xs = np.nonzero(m)
+    k = w[m]
+    return np.array([(xs * k).sum(), (ys * k).sum()]) / k.sum()
+
+
+TIMES = [k * I.ROUND / 8 for k in range(8)]
+
+
+def test_at_every_moment_there_are_two_pools_of_light_and_darkness_between_and_round_them(draw):
+    f, _ = IR.room()
+    sp = I.space(f)
+    for t in TIMES:
+        a = draw(sp, t=t)
+        warm, cool, lit = pools(a)
+        e = linear(a).max(-1)
+        assert warm.mean() > 0.02 and cool.mean() > 0.02, (t, "one of them is missing", warm.mean(), cool.mean())
+        assert (lit & ~warm & ~cool).sum() < 0.12 * lit.sum(), (t, "a mixture that is neither")
+        assert L.darkness(a) > 0.45, (t, "an even wash")
+        assert np.percentile(e, 99) > 0.45, (t, "seen by daylight too")
+        gap = np.linalg.norm(middle(warm, e) - middle(cool, e))
+        assert gap > 0.22 * IR.SIZE[0], (t, "they stand together", gap)
+
+
+def test_they_wander_so_that_one_sees_it_and_nothing_jumps(draw):
+    f, _ = IR.room()
+    sp = I.space(f)
+    for t in TIMES[::2]:
+        a, b, c = draw(sp, t=t), draw(sp, t=t + 1 / 60), draw(sp, t=t + 2.0)
+        assert L.moving(a, b) < 0.12
+        for k in (0, 1):
+            one, two = pools(a)[k], pools(c)[k]
+            went = np.linalg.norm(middle(one, linear(a).max(-1)) - middle(two, linear(c).max(-1)))
+            assert went > 0.02 * IR.SIZE[0], (t, k, went)
+
+
+def test_the_round_closes_without_a_seam():
+    f, _ = IR.room()
+    sp = I.space(f)
+    a, b = I.settings(sp, 0.0), I.settings(sp, I.ROUND - 1e-6)
+    assert np.allclose(a["lamp"], b["lamp"], atol=1e-4) and np.allclose(a["power"], b["power"], rtol=1e-3)
+    apart = [np.linalg.norm(np.subtract(*I.settings(sp, t)["lamp"])) for t in np.linspace(0, I.ROUND, 200)]
+    assert min(apart) > 0.3, "never together: there both colours would lie everywhere and every shadow behind its own thing"
+
+
+def test_the_plant_throws_a_crisp_dark_shadow_in_a_pool_and_it_sweeps(draw):
+    import cv2
+    f, what = IR.room()
+    g = f._replace(data=np.where(green(what)[..., None], IR.room(())[0].data, f.data))
+    sp, bare = I.space(f), I.space(g)
+    real = cv2.dilate(np.repeat(np.repeat(green(what), 2, 0), 2, 1).astype(np.uint8), np.ones((25, 25), np.uint8)) > 0
+    seen, shades = 0, []
+    for t in np.arange(0, I.ROUND, I.ROUND / 12):
+        s = I.settings(sp, t)
+        a, b = linear(draw(sp, t=t)).max(-1), linear(draw(bare, t=t)).max(-1)
+        m = (b > 0.15) & (a < 0.45 * b) & ~real
+        shades.append(m)
+        seen += m.mean() > 0.004
+        assert s["size"][0] < 0.02 and s["size"][1] < 0.02, "small lamps: crisp edges"
+    assert seen >= 6, "most of the time a shadow of the plant stands in somebody's light"
+    both = [(p & q).sum() / max((p | q).sum(), 1) for p, q in zip(shades, shades[1:]) if p.any() and q.any()]
+    assert np.mean(both) < 0.5, "and it does not stand still"
+
+
+def test_each_lamp_can_be_seen_itself(draw):
+    f, _ = IR.room()
+    sp = I.space(f)
+    for t in TIMES[::2]:
+        s, e = I.settings(sp, t), linear(draw(sp, t=t))
+        for k in (0, 1):
+            x, y, z = s["lamp"][k]
+            px, py = (int(round(v / z * IR.FOCAL + c)) for v, c in zip((x, y), IR.CENTRE))
+            if not (30 < px < IR.SIZE[0] - 30 and 30 < py < IR.SIZE[1] - 30):
+                continue
+            spot, ring = e[py - 4:py + 5, px - 4:px + 5].min(-1).mean(), e[max(py - 60, 0):py + 60, max(px - 60, 0):px + 60].min(-1)
+            assert spot > 0.5 and spot > 2.5 * np.median(ring), (t, k, "a small white heart in its coloured light", spot, np.median(ring))

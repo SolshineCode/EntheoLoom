@@ -257,6 +257,17 @@ def test_with_the_flash_limiter_the_music_moves_it_less(ctx, made):  # noqa: F81
     d.release()
 
 
+def test_without_the_second_lamp_one_is_left(ctx, made):  # noqa: F811
+    p = Q.prepare(made[0], Q.outlines(store(made).output().set, IR.SIZE))
+    d = Q.Pictures(ctx, threaded=False)
+    beat, blue = dict(level=0.0, bass=0.0), []
+    for much in (0.4, 0.0):
+        a = np.frombuffer(d.draw("lamps", p, SIZE, dict(R.DEFAULTS, room_light2=much), 21.0, beat).read(), np.uint8).reshape(-1, 4).astype(int)
+        blue.append(((a[:, 2] > 90) & (a[:, 2] > 1.5 * a[:, 0])).mean())
+    d.release()
+    assert blue[0] > 0.02 and blue[1] == 0, "neither its light nor its bulb"
+
+
 def test_what_is_missing_is_said_and_the_film_goes_on(ctx, made, tmp_path):  # noqa: F811
     show = Show(ctx, store(made, cloth=False))
     a = show.frame(HALL)

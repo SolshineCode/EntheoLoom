@@ -233,7 +233,9 @@ class Pictures:
             if self.lamps is None:
                 self.lamps = I.Illusions(self.ctx)
             s = (I.turned if kind == "shadows" else I.settings)(place.space, t, strength=power, level=level, bass=bass, hue=v["room_hue"], calm=calm)
-            s["power"] = (s["power"][0], s["power"][1] * min(v["room_light2"] / 0.4, 2.0))
+            second = min(v["room_light2"] / 0.4, 2.0)
+            s["power"] = (s["power"][0], s["power"][1] * second)
+            s["power_"] = (s["power_"][0], s["power_"][1] * second)                 # its bulb with it
             return self.lamps.draw(place.space, size, s)
         if place.window is None:
             return None
