@@ -734,7 +734,7 @@ class Blocks:
             u = prog.extra.get(k)
             if u is not None:
                 if isinstance(v, np.ndarray):
-                    u.write(v.astype("f4").tobytes())
+                    u.write(v.astype("f4").tobytes()[:4 * u.dimension * u.array_length])      # (a driver may keep less of an array than was written down, when the rest is never read)
                 else:
                     u.value = v
 
