@@ -1,0 +1,56 @@
+"""Room looks in the grid (stage.mapping.room_layers): what each playing cell remembers from frame to frame: its clock, its fronts, its hands. Nothing here draws."""
+from . import room_layers as _over
+from .room import DEFAULTS, PLACE, State
+
+KEEP = 120                     # frames a cell is remembered after it was drawn last: a clip that comes back soon goes on where it was
+
+
+class Cell(State):
+    """One cell's look. The room itself, where people sit and what the hands are told come from the show's own (`main`)."""
+
+    def __init__(self, main, kind):
+        super().__init__()
+        self.main, self.kind, self.seen = main, kind, 0
+        self.values = dict(DEFAULTS)
+
+    def geometry(self, size):
+        return self.main.geometry(size)
+
+    def space(self, size):
+        return self.main.space(size)
+
+
+class Cells:
+    def __init__(self, main):
+        self.main, self.all, self.tick = main, {}, 0
+
+    def frame(self, items, dt, **how):
+        """Gives the items back, the looks among them with their `cell`. how: what room.State.frame wants besides the values."""
+        self.tick += 1
+        out, main = [], self.main
+        place = {k: main.values[k] for k in PLACE}
+        for x in items:
+            if x.kind not in _over.DRAWN:
+                out.append(x)
+                continue
+            c = self.all.get(x.uid)
+            if c is None or c.kind != x.kind:
+                c = self.all[x.uid] = Cell(main, x.kind)
+            if c.seen != self.tick:                                      # the same clip twice in a transition is one look
+                c.seen, c.bar, c.model, c.lean = self.tick, main.bar, main.model, main.lean
+                if x.kind == "hands":
+                    hands = c.sweeps.hands
+                    hands.live, hands.show = main.sweeps.hands.live, main.mudras.tell
+                    if not main.on:                                      # else the show's own look has taken the step already
+                        main.mudras.frame(0.0 if how.get("frozen") else dt, main.bar, how.get("limiter", False))
+                c.frame(_over.values(x.kind, x.source.get("gen"), place), dt, **how)
+            out.append(x._replace(source=dict(x.source, cell=c)))
+        for k in [k for k, c in self.all.items() if self.tick - c.seen > KEEP]:
+            del self.all[k]
+        return tuple(out)
+
+    def after(self):
+        """This frame's picture is drawn: time for the next one's hands."""
+        for c in self.all.values():
+            if c.seen == self.tick:
+                c.after()

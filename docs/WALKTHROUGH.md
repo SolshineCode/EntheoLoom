@@ -982,6 +982,15 @@ mapped, the better it looks: it draws what is really there.
 - **A 3D shape and hands**: switching the hands on switches a 3D shape off, because it would hide them. If you want both, switch the shape on afterwards; it is then kept small and between the hands.
 - They can hold **mudras**, one or several in turn, and poses of your own: [what they are, where they come from and how to use them](MUDRAS.md).
 
+### Room looks as layers
+
+Neon, the wall of blocks and the hands are also generators: **Room: neon lines**, **Room: wall of blocks** and **Room: hands**. Put one into a cell and launch it like a clip. Each has its own controls in the clip panel, and several can play at once, one over the other.
+
+- A picture to try: a film in layer 1, **neon lines** in layer 2, the **wall of blocks** in layer 3, the **hands** in layer 4. The film and the lines shine through the joints between the blocks, and the hands stand before everything. **Gap** makes the joints wider.
+- The layer's opacity, transitions and the blends **alpha**, **add**, **screen** and **multiply** work on them; other blends cover. Effects and masks do not yet.
+- They are drawn onto the real walls after the films. So a film in a layer **above** a look still lies below it on the wall. The cell then says **! under a look**, and the strip of its layer says which one.
+- They are on the main output only, not in the preview and not in recordings, and not in Lean Mode. At most 4 at once. The **Room look** card is separate: it lies underneath them.
+
 ### Send the picture to another program (Spout)
 
 Other programs on the same Windows PC, such as OBS, Resolume, MadMapper or TouchDesigner, can take Stage's picture live.

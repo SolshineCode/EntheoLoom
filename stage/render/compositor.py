@@ -1456,6 +1456,8 @@ class Compositor:
                 return 0                              # nothing typed, or its letters are still being made
             s(prog, "masks", 0)
             textures = ((0, masks),)
+        if gname in ("room_neon", "room_blocks", "room_hands"):      # looks on the real room: the output pass draws them on the wall; preview and recordings do not have them
+            return 0
         if gname == "room_scene":                     # figures in the room: drawn at the projector's own places, so nothing moves them but the room
             spec = d.get("figures")
             if not isinstance(spec, dict) or spec["mapped"] and fs["name"] != "preview":

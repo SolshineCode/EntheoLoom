@@ -1121,7 +1121,7 @@ shows what the model cannot explain. It raises `TooLittle` for one view, one fla
 and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
 picture at the projector pixel's own place.
 
-### Room looks as layers (2026-12-23; built so far: step 1, the one list with the figures in it; no room look is a source yet)
+### Room looks as layers (2026-12-23; built so far: steps 1 and 2)
 
 **What a person gets.** Lines, eyes, the block wall, neon and the hands are also sources in the grid, beside films, models and scenes of figures: `gen:room_lines`, `gen:room_eyes`, `gen:room_blocks`, `gen:room_neon`, `gen:room_hands`. A cell holds one look with its own controls
 (`clip/.../gen/<name>`, the names of the Room look without `room_`), so launching, columns, NEXT, drivers, MIDI, undo and saving work as for any clip, and several looks can be on at once. The hands are a source of their own, or they could never stand before a wall of blocks that hides the neon. The Room look
@@ -1138,12 +1138,12 @@ the film does anything but add, the picture is another one than the grid shows. 
 
 **Touches.** When a figure touches a real thing, one look answers with its light: the uppermost block wall or neon in the grid, else the Room look underneath, else none, and then the figures keep their own marks (`room_layers.answers`).
 
-**Film and blocks.** The joints between blocks have alpha 0; with `multiply` the film lights the blocks. **Target** `on`: 0 everything, 1 the walls, 2 the things, 3 and more one surface.
+**Film and blocks.** The Room look's own wall hides everything. In a cell it is drawn with open joints (`joints` in `blocks.py`): they end at the wall, let through what lies below with a little shade, and the blocks are cut to the walls, so that things before them keep their picture. With `multiply` what lies below lights the blocks. **Target** `on`: 0 everything, 1 the walls, 2 the things, 3 and more one surface.
 
 **In steps, each a commit of its own:**
 
 1. The list, figures move into it with nothing changed for them, the mark in the panel.
-2. `gen:room_neon`, `gen:room_blocks`, `gen:room_hands`: every playing cell has a state of its own (clock, sweeps, hands), is drawn into one texture and laid over with opacity and the blends alpha, add, screen, multiply. The picture above.
+2. `gen:room_neon`, `gen:room_blocks`, `gen:room_hands` (`room_cells.py`: every playing cell has a state of its own: clock, sweeps, hands; the room, the viewer's place, the 3D model and the held gesture are the show's), each drawn into one texture and laid over (`laying.py`) with opacity and the blends alpha, add, screen, multiply. Master dims the light of a look and not what it hides. The picture above: `test_the_owners_picture...`.
 3. `gen:room_lines`, `gen:room_eyes`, and `on`.
 4. One depth: everything solid says how far it stands out from the wall on the way to the viewer (`facing.Space.nearness`: 1 the wall, 0 the viewer), so that a hand passes before one block and behind another. Figures are drawn into a target of several samples whose depth nobody can read afterwards; they would need
    it resolved. To be measured first.
@@ -1153,7 +1153,7 @@ the film does anything but add, the picture is another one than the grid shows. 
    only the lowest. Effect layers then work on their group and what lies below. One extra group a frame is probably what a small card can carry. The mark in the panel goes away where the order is kept.
 
 **Limits.** At most 4 room looks a frame; the upper ones stay and the panel is told which are left out. Looks and figures are on the main output only; preview and recordings do not have them. When a frame takes too long, the rays per pixel of the blocks go down first. Without such a cell nothing of this is computed, compiled or
-drawn. **Cost is not known yet**: neon with two hands took about 3 ms of the graphics card at 1920 x 1080 on a loaded machine, the block wall 7 ms alone; the sum has to be measured before step 2 is called usable.
+drawn. **Cost** on the graphics card at 1920 x 1080 (GTX 1650 Ti Max-Q, off screen, a measured room): film alone 0.9 ms, with neon 2.2, with the wall of blocks 3.9, with the hands 5.1. The frame time in the running program is not measured yet.
 
 ### Neon contours (`stage/mapping/neon.py`, `facing.py`, built 2026-12-23)
 

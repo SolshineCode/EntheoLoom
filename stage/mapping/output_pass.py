@@ -59,6 +59,7 @@ from . import nearfield as _near
 from .. import walltrans as _wt
 from . import outputs as _out
 from . import room as _room
+from . import room_layers as _layers
 from . import surfaces as S
 from . import warp as _warp
 from .surface_render import SurfaceRenderer
@@ -273,6 +274,7 @@ class OutputView:
         self._blocks, self.block_rays = None, 2            # the living wall: made when it is first shown; samples a pixel
         self._neon = None                                  # neon contours, made when first shown
         self._figures = None                               # scenes of figures (stage.play.draw), made when first shown
+        self._cell_walls, self._lay = {}, None             # block walls of cells in the grid, by clip; what lays looks over the picture (stage.mapping.laying)
         self._fairy, self._fairy_said = None, ""           # (what hides them, their painter), made when the first one is seen
         self._forms, self._form_said = None, ""            # the looks on the measured form: made when one is first shown
         self._ways_tex = None                              # ... and of the insides of the things
@@ -318,7 +320,7 @@ class OutputView:
             return "skip"
         sset = o.set
         blend_on = _out.blend_active(o.blend)
-        if sset.surfaces or blend_on or self._room_on() or self._fairies_on():
+        if sset.surfaces or blend_on or self._room_on() or self._fairies_on() or self._looks_on():
             mode = self._draw_mapped(o, target, fw, fh, blend_on, self._now())
         else:
             self._blend(self.program_tex, target, fw, fh, ((0.0,) * 4, (1.0,) * 4, (0.0,) * 4))
@@ -344,6 +346,12 @@ class OutputView:
         if self._neon is not None:
             self._neon.release()
             self._neon = None
+        for w in self._cell_walls.values():
+            w.release()
+        self._cell_walls = {}
+        if self._lay is not None:
+            self._lay.release()
+            self._lay = None
         if self._forms is not None:
             self._forms.release()
             self._forms = None
@@ -379,6 +387,10 @@ class OutputView:
     def _room_on(self):
         r = getattr(self.store, "room", None)
         return r is not None and (r.on or (r.soon == "room" and not r.lean))
+
+    def _looks_on(self):
+        """Room looks in the grid: they need the mapped picture to lie on, also where nothing was drawn."""
+        return self.owner is self and any(x.kind != "figures" for x in self.store.room.over)
 
     def _fairies_on(self):
         s = getattr(self.store, "fairies", None)
@@ -608,6 +620,8 @@ class OutputView:
         mode = self._draw_surfaces(o, target, fw, fh, blend_on, now)
         if self.owner is self and self.store.room.over and mode == "mapped":
             self._over_all(target, (int(fw), int(fh)))
+        if self._cell_walls:
+            self._tidy_walls()
         return mode
 
     def _over_all(self, target, size):
@@ -616,8 +630,46 @@ class OutputView:
             try:
                 if x.kind == "figures":
                     self._lay_figures(x, target, size)
+                elif x.kind in _layers.DRAWN:
+                    self._lay_look(x, target, size)
             except Exception as ex:
                 self._say_once(f"{x.kind}: {type(ex).__name__}: {ex}")
+
+    def _lay_look(self, x, target, size):
+        """A room look of the grid: drawn for the projector's own pixels, then laid over what is there with its layer's blend."""
+        cell, o, main = x.source["cell"], self.output(), self.store.room
+        sset = self._draw_set(o)
+        from . import neon as N
+        if self._neon is None:                                     # one painter serves them all, one after the other: the shapes are on the card once
+            self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))
+        if not self._neon.known(sset):
+            return                                                 # still being worked out
+        if x.kind == "blocks":
+            from . import blocks as B
+            wall = self._cell_walls.get(x.uid)
+            if wall is None:
+                wall = self._cell_walls[x.uid] = self._new_blocks()
+            g = main.geometry(tuple(o.size))
+            s = B.settings(cell.values, g, cell.t, cell.dt, cell.beat, calm=bool(getattr(self.store, "limited", False)), model=main.model, rays=self.block_rays)
+            tex = wall.draw(g, size, dict(s, joints=1.0), self.program_tex)
+        else:
+            hands = cell.sweeps.hands if x.kind == "hands" else None
+            s = N.settings(cell.values, cell.sweeps, cell.t, main.space(tuple(o.size)), cell.watch, "", hands)
+            if x.kind == "hands":
+                s.update(alone=True)
+            tex = self._neon.draw(sset, size, s, None)
+        if tex is None:
+            return
+        if self._lay is None:
+            from .laying import Laying
+            self._lay = Laying(self.ctx)
+        self._lay.over(tex, target, size, x.much, self.owner.master, x.blend, self._neon.field if x.kind == "blocks" else None)
+
+    def _tidy_walls(self):
+        """The block walls of cells that have not been drawn for a while go."""
+        cells = self.store.room.cells
+        for uid in [u for u in self._cell_walls if cells is None or u not in cells.all]:
+            self._cell_walls.pop(uid).release()
 
     def _lay_figures(self, x, target, size):
         if self._figures is None:
@@ -834,7 +886,7 @@ class MappingOutput(OutputView):
         sset = o.set
         blend_on = _out.blend_active(o.blend)
         now = self._now()
-        path = self.gate.plan((fw, fh), bool(sset.surfaces) or blend_on or self._room_on() or self._fairies_on(), True, now)
+        path = self.gate.plan((fw, fh), bool(sset.surfaces) or blend_on or self._room_on() or self._fairies_on() or self._looks_on(), True, now)
         if path == "skip":
             return "skip"
         if path == "mapped":

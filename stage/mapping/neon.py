@@ -652,8 +652,10 @@ void main(){
   bool body = g.z > 0.5;
   if (alone > 0.5 && !body) {                                          // for the block wall: what stands before it, its shadow, a ball of light
     float sh = solids > 0 ? textureLod(shade, gl_FragCoord.xy / vec2(textureSize(solid, 0)), 1.0).r : 0.0, l = ball.w > 0.0 ? answer(px, -1, 1e4, line.x, false).y : 0.0;
-    vec3 c = 1.0 - exp(-1.7 * tone.z * mix(hue(tone.x), vec3(1.0), 0.6) * l);
-    o = vec4(c, max(0.6 * sh, min(max(c.r, max(c.g, c.b)), 1.0))); return; }
+    vec3 light = mix(hue(tone.x), vec3(1.0), 0.6) * l, its = hue(tone.x + tone.y * hash(vec2(float(steps % 4096), 3.0))); float hides = 0.6 * sh;
+    for (int k = 0; k < 2; k++) if (holeC[k].w > 0.0) { vec2 more = sleeve(k, line.y, false, 0.0); hides = max(hides, 1.0 - hid_); light = light * hid_ + (mix(its, vec3(1.0), 0.45) * more.x * 1.1 + its * more.y * 0.30); }      // the sleeve the arm comes out of
+    vec3 c = 1.0 - exp(-1.7 * tone.z * light);
+    o = vec4(c, max(hides, min(max(c.r, max(c.g, c.b)), 1.0))); return; }
   float own, w = line.y, on_form = 0.0, relief = 0.0; vec2 mid, out_ = vec2(0.0); float kind = 0.0, big = 1.0, rim_ = 0.0; bool sliced = false; float risen = 1.0;
   vec4 fm = vec4(0.0);
   if (!body && formK.z > 0.5) { fm = texture(form, px * formK.xy); on_form = smoothstep(0.45, 0.55, fm.b); if (formK.w < 1.5) { relief = formK.w > 0.5 ? on_form * texture(round_, px * formK.xy).r : 0.0; on_form = 0.0; } }
@@ -750,7 +752,7 @@ void main(){
   // the state this spot is in: the fronts that have passed it, one after the other
   float W = view_.z, r = length(px - mix(mid, from_.xy, from_.z)) / W, palm = min(length(px - palms.xy), length(px - palms.zw)) / W;
   if (cast.y > 0.5) r = palm;
-  float beside = body && id > 0 ? texelFetch(parts, ivec2(0, id - 1), 0).w : own; vec3 col_ = vec3(0.0);      // the wall's colour, for what the sleeve draws on an arm
+  float beside = body && id > 0 && alone < 0.5 ? texelFetch(parts, ivec2(0, id - 1), 0).w : own; vec3 col_ = vec3(0.0);      // the wall's colour, for what the sleeve draws on an arm
   vec3 col = vec3(0.0); float lit = 1.0, fill = 0.0, ride = 0.0;
   for (int i = 0; i <= 4; i++) {
     float k = i == 0 ? 1.0 : smoothstep(0.0, from_.w, fronts[i - 1] - r);
@@ -765,6 +767,7 @@ void main(){
     col = mix(col, now, k); lit = mix(lit, off, k); fill = mix(fill, full, k);
     if (i > 0) ride += k * (1.0 - k) * 4.0;
   }
+  if (alone > 0.5) col_ = col;                                          // there is no wall whose colour the sleeve could take
   float loud = 0.72 + 0.40 * beat.y + 0.25 * beat.z;
   vec3 core = mix(col, vec3(1.0), (body ? 0.60 : 0.42) + (body ? 0.35 : 0.25) * dark) * (1.05 + 0.5 * min(ride, 1.0)), c = core * sum.x * loud * (1.0 + (body ? 2.4 : 0.8) * dark) + col * sum.y * (0.30 + 0.12 * beat.z + 0.10 * dark) * loud;
   if (sliced && cast.y > 0.5) c *= 1.0 + 1.6 * cast.x * exp(-palm / 0.11);      // the light in the palms falls on the fingers
@@ -1035,13 +1038,17 @@ class Neon:
             ctx.disable(self.mgl.DEPTH_TEST)
         return 1
 
-    def draw(self, sset, size, s, form=None):
-        """The picture for a window of `size`; None until the shapes are worked out. s: what `settings` gives. form: what `measured_form` gives."""
+    def known(self, sset):
+        """Asks for the mapping's shapes; whether there are some on the graphics card by now."""
         self.fields.want(sset)
         f = self.fields.ready()
         if f is not None:
             self.load(f)
-        if self.field is None:
+        return self.field is not None
+
+    def draw(self, sset, size, s, form=None):
+        """The picture for a window of `size`; None until the shapes are worked out. s: what `settings` gives. form: what `measured_form` gives."""
+        if not self.known(sset):
             return None
         ctx, back = self.ctx, _bound(self.ctx)
         ctx.disable(self.mgl.BLEND)

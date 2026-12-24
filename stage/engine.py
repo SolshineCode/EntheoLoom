@@ -1160,14 +1160,14 @@ class Engine(TimelineMixin, LooksMixin):
         except Exception as ex:
             self._err(0, "frame", f"{type(ex).__name__}: {ex}")
         self._guard("room look", self._room_frame, dt, sig)
-        self._guard("figures", self._figures_out)
+        self._guard("figures", self._figures_out, dt, sig)
         self._guard("fairies", self._fairy_frame, dt, sig)
         if self.lights is not None:
             self._guard("lights", self._lights_frame)
         self._guard("frame", self._frame_tail, t)        # publishing: a failure there costs a packet, never the picture
         return self._plan
 
-    def _figures_out(self):
+    def _figures_out(self, dt=0.0, sig=None):
         """What of the grid is drawn over the mapped picture (stage.mapping.room_layers): the scenes that play now, with their layers. Master and blackout are the output pass's."""
         from .mapping import room_layers as _over
         from .mapping.touches import ANSWERS, Touch
@@ -1183,6 +1183,12 @@ class Engine(TimelineMixin, LooksMixin):
                         room.touches.touched(Touch(t.thing, t.x, t.y, t.how if t.how in ("knock", "drum", "land", "pluck", "brush") else "knock", t.much, t.who), t.answer)
                 x = x._replace(source=dict(x.source, show=show._replace(marks=())))
             out.append(x)
+        if any(x.kind in _over.DRAWN for x in out) or room.cells is not None:
+            if room.cells is None:
+                from .mapping.room_cells import Cells
+                room.cells = Cells(room)
+            safe, sig = self.safety_state(), sig or {}
+            out = room.cells.frame(out, dt, dark=safe["blackout"], frozen=safe["frozen"], limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
         room.over, room.left_out = tuple(out), got.left_out
         kinds = {x.layer: x.kind for x in reversed(out)}
         room.below = tuple((i, k, kinds.get(k, "look")) for i, k in sorted(_over.below(layers).items()))

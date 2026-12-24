@@ -358,6 +358,7 @@ uniform vec4 lens;             // focal, centre, projector px per pixel of this 
 uniform float rows;            // of this picture
 uniform vec3 eye_;
 uniform float depth, gap, metal, amb;
+uniform float joints;          // 1: one sees through the joints between the blocks, onto what the picture shows below; they end at the wall then, and not deep in it
 uniform vec3 lamp[2], light[2]; uniform vec3 tone; uniform vec4 aim;      // the middle of the light and how far it reaches
 uniform float around;          // 1 when there is a shape that the rest must make room for
 const float NONE = -1.0;
@@ -400,7 +401,7 @@ float walk(int w, vec3 p, vec3 d, float high, int most, out ivec2 cell_, out int
       if (z0 < h) { if (in0 > t || i > 0) { side = lo.x > lo.y ? 1 : 2; return in0; } }
       else if (d.z < 0.0) { float tt = (h - p.z) / d.z; if (tt <= in1) { side = 0; return tt; } }
     }
-    if (d.z < 0.0) { float g = (-0.35 - p.z) / d.z; if (g < out_) { side = 3; return g; } }
+    if (d.z < 0.0) { float g = ((joints > 0.5 ? 0.0 : -0.35) - p.z) / d.z; if (g < out_) { side = 3; return g; } }
     }
     t = out_;
     if (d.z > 0.0 && p.z + d.z * t > high) return NONE;
@@ -512,6 +513,7 @@ vec4 shade(vec2 px, out float ends){
   }
   deep = reach(w);
   vec3 h = p + v * t;
+  if (joints > 0.5 && side == 3) return vec4(0.0, 0.0, 0.0, 0.12);             // a little of the blocks' shade lies in them
 #ifdef TRANS
   if (side == 4) {                                                             // the scene, in the shadow of the blocks that are still there and of those in flight
     float dark = 0.0, all = dot(light[0] + light[1], vec3(1.0)) + 1e-6;
@@ -772,7 +774,7 @@ class Blocks:
         self.tops.use(4)
         self.grits.use(10)
         same = dict(heights=0, painted=1, tops=4, first=5, grits=10, stand=s["stand"], around=push if s["shape"] in (1, 2) else 0.0, lens=(g.focal, *g.centre, g.size[0] / size[0]), rows=float(size[1]), eye_=tuple(eye), depth=s["depth"], gap=s["gap"], metal=s["metal"],
-                    amb=s["amb"], lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], aim=s["aim"], rays=s["rays"], **walls)
+                    amb=s["amb"], lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], aim=s["aim"], rays=s["rays"], joints=s.get("joints", 0.0), **walls)
         if run is None:
             self.twice(self.show, self.show_vao, self.target[1], size, same)
         else:

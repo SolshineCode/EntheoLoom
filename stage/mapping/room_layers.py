@@ -11,6 +11,15 @@ from typing import NamedTuple
 
 LOOKS = {"gen:room_lines": "lines", "gen:room_eyes": "eyes", "gen:room_blocks": "blocks", "gen:room_neon": "neon", "gen:room_hands": "hands"}
 FIGURES = "gen:room_scene"
+DRAWN = ("neon", "blocks", "hands")                  # the looks a cell can hold so far
+KIND = dict(lines=0, eyes=1, blocks=2, neon=6, hands=6)      # their room_kind
+_ALL = ("strength", "hue", "range", "music", "speed")
+CONTROLS = dict(                                     # a cell's controls: the Room look's, without `room_`; a number is this cell's own default
+    neon=dict.fromkeys(_ALL + ("size", "width", "fine", "dash", "pattern", "act", "sweep", "sweep_at", "lift")),
+    blocks=dict(dict.fromkeys(_ALL + ("depth", "shape", "big", "px", "py", "front", "across", "stand", "colours", "metal", "turn", "ripple", "watch", "x", "y", "light_x", "light_y", "light2")), block=0.05, gap=0.2),
+    hands=dict(dict.fromkeys(_ALL + ("size", "width", "act", "sweep", "hand_big", "hand_reach", "hand_apart", "hand_y", "hand_turn", "hand_life", "hand_skin")), hands=2))
+WHOLE = ("hands", "hand_skin", "pattern", "shape")   # these count in whole steps
+LABELS = dict(neon="Room: neon lines", blocks="Room: wall of blocks", hands="Room: hands")
 BLENDS = ("alpha", "add", "screen", "multiply")      # what can be done over the finished picture; any other covers, as alpha does
 ANSWER = ("blocks", "neon")                          # looks that answer a touch with a light of their own (stage.mapping.touches)
 UNDERNEATH = "underneath"                            # the Room look of the whole show, which lies below them all
@@ -64,6 +73,22 @@ def _kind(d):
     if d.get("clip_id") == FIGURES:
         return "figures" if _part(d, "figures", "mapped", False) else None      # without a mapping they are in the film's picture
     return LOOKS.get(d.get("clip_id"))
+
+
+def controls(kind, room_controls):
+    """[(name, least, most, default, whole)] of a cell's controls, from the Room look's own table (stage.mapping.room.CONTROLS)."""
+    has = {c[0]: c for c in room_controls}
+    out = []
+    for name, own in CONTROLS[kind].items():
+        _, lo, hi, default = has["room_" + name][:4]
+        out.append((name, 1.0 if (kind, name) == ("hands", "hands") else lo, hi, default if own is None else own, name in WHOLE))
+    return out
+
+
+def values(kind, gen, place):
+    """What the look is drawn with: a cell's controls as the Room look's values. place: where people sit (room_seen, room_v...); it belongs to the room, not to a look."""
+    out = {"room_" + k: v for k, v in (gen if isinstance(gen, dict) else {}).items() if k in CONTROLS[kind]}
+    return dict(out, **place, room_on=1.0, room_kind=float(KIND[kind]), **({} if kind == "hands" else {"room_hands": 0.0}))
 
 
 def items(layers, lean=False):

@@ -1258,14 +1258,17 @@ def build_manual():
     add("")
     add("## EFFECTS (fx_add type=<name>; target layer/<i> or clip/<d>/<l>/<c>; at most "
         f"{_md.MAX_EFFECTS} per owner)")
-    add("Every effect also has mix (=1): how much of it is shown. A control with no range runs 0..1. rgb = three controls "
+    add("Every effect also has mix (=1): how much it shows. A control with no range runs 0..1. rgb = three controls "
         "r g b 0..1 (with a prefix or number: dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
     L.extend(_fmt_group(_fx.EFFECTS, lambda k: k, effect_meaning, compact=True))
     gens = getattr(_fx, "GENERATORS", None)
     if isinstance(gens, dict) and "slot_from_generator" in h:
         add("")
-        add("## GENERATORS (slot_from_generator generator=<name> puts one in a cell like a clip; controls at "
+        add("## GENERATORS (slot_from_generator generator=<name> puts one in a cell; controls at "
             "clip/<deck>/<layer>/<column>/gen/<ctl>; speed = cycles per 4 beats)")
+        from .mapping.room_layers import LOOKS as _LOOKS
+        looks = [k for k in gens if "gen:" + k in _LOOKS]           # their controls are the Room look's: told there
+        gens = {k: v for k, v in gens.items() if k not in looks}
         scene_keys = [k for k, v in gens.items() if len(v["params"]) >= 12 and v["params"][0].name == "zoom" and not _fx.is_isf(k)]
         if len(scene_keys) > 1:
             base_gens = {k: v for k, v in gens.items() if k not in scene_keys}
@@ -1276,19 +1279,21 @@ def build_manual():
             add("scenes: " + "; ".join(f"{k} ({_GEN_WHAT.get(k, '')})" for k in scene_keys))
         else:
             L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
+        if looks:
+            add(", ".join(looks) + ": a Room look as a clip, controls without room_")
     if "slot_from_model" in h:
         add("model looks 0..1: " + "; ".join(f"{k} {v}" for k, v in _MODEL_MEAN.items()))
-        add("own_colors 1 shows a model's file colours and its photo texture (museum scans); a skin replaces them")
+        add("own_colors 1 shows a model's file colours and its photo texture; a skin replaces them")
     mo = getattr(_fx, "MOTIONS", None)
     if isinstance(mo, dict) and "slot_motion" in h:
         add("")
-        add("## MOTIONS (slot_motion kind=<name> makes a clip travel through the picture; controls at clip/<deck>/<layer>/<column>/motion/<ctl>)")
+        add("## MOTIONS (slot_motion kind=<name> moves a clip about; controls at clip/<deck>/<layer>/<column>/motion/<ctl>)")
         for k, v in mo.items():
             add(f"- {k}: {v.get('label', '')}. " + "; ".join(_fmt_param(p, "x").split(":")[0] for p in v["params"]))
         names = {p.name for v in mo.values() for p in v["params"]}
         add("motion controls: " + "; ".join(f"{n} = {meaning(n, 'motion:x')}" for n in sorted(names) if meaning(n, "motion:x")))
     add("")
-    add("## SELECTIONS (limit an effect or key a layer to part of the picture: fx_select / layer_select kind=<name>; controls under .../sel/)")
+    add("## SELECTIONS (an effect or key on a part of the picture: fx_select / layer_select kind=<name>; controls under .../sel/)")
     L.extend(_fmt_group(_fx.SELECTIONS, lambda k: f"sel:{k}", lambda k: _SEL_WHAT.get(k, "")))
     add("")
     if any(n.startswith("tl_") for n in h):

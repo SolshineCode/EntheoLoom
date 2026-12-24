@@ -143,6 +143,7 @@ class State:
         self.play, self.touches = handplay.Player(self), touches.Answers()      # hands that play with the room; what the light on a touched thing does, whoever touched it
         self.things = things.Finder()                                        # the real things: `things.want(sset)` gives the newest, or None (stage.mapping.things)
         self.over, self.left_out = (), ()                             # what of the grid is drawn over the mapped picture, from the bottom up (room_layers.Item), and the looks there was no room for; set by the engine each frame
+        self.cells = None                                             # what the looks in the grid remember (room_cells.Cells), made with the first one
         self.below = ()                                               # ((a layer, the look or the figures it lies under although the grid shows it above, what that is), ...)
         self.mudras, self.bar = _mudras.Player(), 0.0                  # what the hands hold (stage.mapping.mudras); where the music is, in bars
         self.sweeps.hands.show = self.mudras.tell
@@ -197,6 +198,8 @@ class State:
         """This frame's picture is drawn: time for what the next one needs."""
         if self.on:
             self.sweeps.hands.prepare()
+        if self.cells is not None:
+            self.cells.after()
 
     def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0, sig=None, wall=None):
         """values: comp values by name (missing ones keep their default); loud: 0..1, the music's level."""

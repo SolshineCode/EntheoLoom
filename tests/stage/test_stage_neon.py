@@ -485,7 +485,7 @@ def test_whoever_steers_the_show_reads_which_way_things_face_and_can_set_it():
     assert "along the wall, goes round, so its face is lost" in st.packet()["facing"]
     for path in ("room_front", "room_across", "room_hand_turn", "room_seen", "room_vx"):
         A.check_command(dict(cmd="set", path=f"comp/{path}", value=0.1))
-    assert "Faces and hands look at the audience" in A.build_manual()
+    assert "hands look at the audience (room_seen" in A.build_manual()
 
 
 @pytest.mark.parametrize("room", ["flat", "corner"])
