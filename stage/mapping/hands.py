@@ -77,15 +77,14 @@ THUMB_FLESH = 0.52             # cm: so far the thumb's end reaches beyond its b
 def skin():
     """(points, triangles): float32 rows of place, direction, way along, how far from a nail's rim (cm, - upon it), four bones, how much of each."""
     with np.load(Path(__file__).with_name("hand.npz"), allow_pickle=False) as d:
-        p, n, way, b, w, tri = (d[k] for k in ("pos", "nrm", "way", "bones", "weights", "tri"))
+        p, n, way, b, w, tri, nail = (d[k] for k in ("pos", "nrm", "way", "bones", "weights", "tri", "nails"))
     p, way = p.astype(np.float32), way.astype(np.float32)
-    nail = _nails(p.astype(float)).astype(np.float32)
     far = np.clip((p[:, 1] + 14.0) / (ARM_END + 14.0), 0, 1) ** 2 * (ARM_FAR - ARM_END)      # the arm's last part is drawn out: it leaves the picture
     p[:, 1] += far
     way += far
     n = n.astype(np.float32)
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
-    return np.concatenate([p, n, way[:, None], nail[:, None], b.astype(np.float32), w.astype(np.float32) / 255], 1).astype(np.float32), tri.astype(np.uint32)
+    return np.concatenate([p, n, way[:, None], nail[:, None].astype(np.float32), b.astype(np.float32), w.astype(np.float32) / 255], 1).astype(np.float32), tri.astype(np.uint32)
 
 
 def _chains():
@@ -111,7 +110,7 @@ def _round(p, i):
     return u, np.arctan2(off @ side, off @ b), np.linalg.norm(off, axis=1)
 
 
-def _nails(p):
+def lay_nails(p):
     """How far every point lies from the rim of a nail, cm, - upon it; 5 far from any."""
     out = np.full(len(p), 5.0)
     for i, (c, _, thick) in enumerate(_chains()):
@@ -127,17 +126,23 @@ def _nails(p):
 
 @functools.lru_cache(maxsize=1)
 def arcs():
-    """The lines on the skin: (float32 (points, 2), float32 (regions, CUTS)). For every point: 32 times its region + 16 + where it lies in it, and how strongly lines are drawn there; for every region:
-    where its lines lie. The card finds the lines at every pixel, so they stay clean on a coarse mesh. They are laid out once on the straight hand and bend with the skin. Long threads run up the
-    forearm, gather at the wrist, fan out over the tendons and go on along the fingers, one over each and one to either side, and fade before the nails: they show what the hand does, and no joint is
-    ringed. The four over the tendons lead; between them lie finer ones of different lengths that lean to the one and to the other. The palm has a crease and a fine line towards each finger. Our own drawing."""
+    """The lines on the skin as `lay_lines` gives them: tools/sculpt_hand.py lays them out once and keeps them in hand.npz, for that takes a while."""
     with np.load(Path(__file__).with_name("hand.npz"), allow_pickle=False) as d:
-        p, n, tri = d["pos"].astype(float), d["nrm"].astype(float), d["tri"].astype(int)
-    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
-    x, y, z = p.T
-    ease = lambda v: np.clip(v, 0, 1) ** 2 * (3 - 2 * np.clip(v, 0, 1))
+        on = d["lines"].astype(np.float32)
     cuts = np.zeros((7, CUTS), np.float32)
     cuts[:] = np.arange(CUTS)
+    return on, cuts
+
+
+def lay_lines(p, n, tri):
+    """The lines on the skin, float32 (points, 2). For every point: 32 times its region + 16 + where it lies in it, and how strongly lines are drawn there; in every region
+    they lie at the whole numbers. The card finds the lines at every pixel, so they stay clean on a coarse mesh. They are laid out once on the straight hand and bend with the skin. Long threads run up the
+    forearm, gather at the wrist, fan out over the tendons and go on along the fingers, one over each and one to either side, and fade before the nails: they show what the hand does, and no joint is
+    ringed. The four over the tendons lead; between them lie finer ones of different lengths that lean to the one and to the other. The palm has a crease and a fine line towards each finger. Our own drawing."""
+    p, tri = p.astype(float), tri.astype(int)
+    n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
+    x, y, z = p.T
+    ease = lambda v: np.clip(v, 0, 1) ** 2 * (3 - 2 * np.clip(v, 0, 1))
     # region 0, the back and the four fingers in one piece: 1, 3, 5, 7 lie on the middle of a finger and on its tendon, the even numbers between two
     wide = np.interp(y, (-26.0, -14.0, -6.0, -1.0, 4.0, 8.5), (3.9, 3.7, 3.0, 2.8, 3.9, 4.3))
     high = np.interp(y, (-26.0, -14.0, -6.0, -1.0, 4.0, 8.5), (3.5, 3.4, 2.5, 2.0, 1.7, 1.2))
@@ -212,7 +217,7 @@ def arcs():
         np.minimum.at(low, pairs[:, 1], keep[pairs[:, 0]] + 0.3)
         keep = np.minimum(low, 1.0)
     much = much * ease(keep)
-    return np.stack([32.0 * region + 16.0 + s, much], 1).astype(np.float32), cuts
+    return np.stack([32.0 * region + 16.0 + s, much], 1).astype(np.float32)
 
 
 _BACK_OF_THUMB = np.array([-0.70, 0.0, 0.72])
@@ -262,26 +267,38 @@ def bones(poses):
 
 
 _PARENT = (0, 0, 0, 2, 3, 0, 5, 6, 0, 8, 9, 0, 11, 12, 0, 14, 15)
+_UP, _ALL17, _YZX, _ZXY = np.array(_PARENT), np.arange(17), [1, 2, 0], [2, 0, 1]
+_ONES = np.eye(4).ravel()
+
+
+def _ways():
+    """(9, 16): what `duals` makes of the nine numbers of a turn: 4 x 4 products of the parts of its quaternion, x y z w, times four."""
+    out = np.zeros((9, 4, 4))
+    for k in range(3):
+        for i in range(4):
+            out[4 * k, i, i] = 1.0 if i in (k, 3) else -1.0
+    for a, c, i, j, way in ((2, 1, 0, 3, 1), (0, 2, 1, 3, 1), (1, 0, 2, 3, 1), (0, 1, 0, 1, 0), (0, 2, 0, 2, 0), (1, 2, 1, 2, 0)):
+        for u, v in ((i, j), (j, i)):
+            out[3 * a + c, u, v], out[3 * c + a, u, v] = 1.0, -1.0 if way else 1.0
+    return out.reshape(9, 16)
+
+
+_WAYS = _ways()
 
 
 def duals(b):
     """float32 (17, 2, 4): the matrices of one hand as dual quaternions (x, y, z, w; the turn, then the way), as the skin is bent by them: a finger keeps its thickness at its joints, which it does
     not when matrices are mixed. From bone to bone the sign goes with the turn, or a finger that is closed by more than half a turn altogether would tear."""
     m, p = b[:, :3, :3], b[:, :3, 3]
-    t = np.stack([m[:, 0, 0] - m[:, 1, 1] - m[:, 2, 2], m[:, 1, 1] - m[:, 0, 0] - m[:, 2, 2], m[:, 2, 2] - m[:, 0, 0] - m[:, 1, 1], m[:, 0, 0] + m[:, 1, 1] + m[:, 2, 2]], 1) + 1.0
-    q = np.empty((len(b), 4, 4))
-    x, y, z = m[:, 2, 1] - m[:, 1, 2], m[:, 0, 2] - m[:, 2, 0], m[:, 1, 0] - m[:, 0, 1]
-    c, d, e = m[:, 0, 1] + m[:, 1, 0], m[:, 0, 2] + m[:, 2, 0], m[:, 1, 2] + m[:, 2, 1]
-    for k, row in enumerate(((t[:, 0], c, d, x), (c, t[:, 1], e, y), (d, e, t[:, 2], z), (x, y, z, t[:, 3]))):
-        for i, v in enumerate(row):
-            q[:, k, i] = v
-    q = q[np.arange(len(b)), t.argmax(1)]                              # the largest of four ways to write it is the exact one
-    q /= np.linalg.norm(q, axis=1, keepdims=True)
+    q = (m.reshape(-1, 9) @ _WAYS + _ONES).reshape(-1, 4, 4)            # four ways to write each turn
+    q = q[_ALL17, q.reshape(-1, 16)[:, ::5].argmax(1)]                 # the one with the largest number is the exact one
+    q /= np.sqrt((q * q).sum(1, keepdims=True))
+    sign, near = [1.0] * len(b), (q * q[_UP]).sum(1).tolist()
     for k, up in enumerate(_PARENT):
-        if q[k] @ q[up] < 0:
-            q[k] = -q[k]
+        sign[k] = sign[up] if near[k] >= 0 else -sign[up]
+    q *= np.array(sign)[:, None]
     v, w = q[:, :3], q[:, 3:]
-    return np.stack([q, 0.5 * np.concatenate([w * p + np.cross(p, v), -(p * v).sum(1, keepdims=True)], 1)], 1).astype(np.float32)
+    return np.stack([q, 0.5 * np.concatenate([w * p + p[:, _YZX] * v[:, _ZXY] - p[:, _ZXY] * v[:, _YZX], -(p * v).sum(1, keepdims=True)], 1)], 1).astype(np.float32)
 
 
 # the places on a hand that must stay in the picture: (bone, where, how thick it is there), in cm
