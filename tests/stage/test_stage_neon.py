@@ -433,6 +433,96 @@ def test_hands_hide_what_is_behind_them_and_only_the_wanted_one_is_there(ctx):  
     n.release()
 
 
+def test_a_hand_is_one_form_whatever_it_lies_on(ctx):  # noqa: F811
+    """Its lines and its light must not change where the wall below it ends and a dark cloth begins."""
+    pytest.importorskip("cv2")
+    n = N.Neon(ctx)
+    n.fields = N.Fields(threaded=False)
+    s, _ = moving(5, room_hand_life=0.0)
+    v, got = dict(R.DEFAULTS, room_hands=2.0, room_size=40.0, room_lift=1.0), []
+    for st in (store(WALL), store(WALL, dict(corners=box(W * 0.3, 0, W * 0.7, H), role="object"))):
+        sset = st.output().set
+        n.fields.want(sset)
+        n.load(n.fields.ready())
+        n.murk = 0.4
+        n.draw(sset, SIZE, N.settings(v, s, 0.0, R.State().space(SIZE), hands=s.hands))
+        solid = np.frombuffer(n.space[0].read(), np.float32).reshape(H, W, 4)[..., 2] > 0.5
+        got.append(np.frombuffer(n.target[0].read(), np.uint8).reshape(H, W, 4)[..., :3].astype(int))
+    assert solid[:, int(W * 0.3):int(W * 0.7)].sum() > 300 and (solid[:, :int(W * 0.3)].sum() > 100 or solid[:, int(W * 0.7):].sum() > 100)
+    assert np.abs(got[0] - got[1])[solid].max() <= 1
+    n.release()
+
+
+def test_a_sleeve_goes_on_beyond_the_corner_of_the_room(ctx):  # noqa: F811
+    from stage.mapping import blocks as B
+    n, st = N.Neon(ctx), store(WALL)
+    n.fields = N.Fields(threaded=False)
+    flat = B.flat(SIZE)
+    a, z = 0.7, float(flat.walls[0][1][2])
+    left = (np.array([np.cos(a), 0.0, -np.sin(a)]), np.array([-0.1 * z, 0.0, z]), np.array([np.sin(a), 0.0, np.cos(a)]), np.array([0, -1.0, 0]))      # comes forward left of the middle
+    g = flat._replace(walls=(*flat.walls, left))
+    y, x = np.mgrid[0:H, 0:W] + 0.5
+    who = B.on_walls(g, np.stack([x.ravel(), y.ravel()], 1))[1].reshape(H, W)
+    assert 0.2 < (who == 1).mean() < 0.7
+    edge = int((who[H // 2] == 1).sum())
+    pics = []
+    for eye in ((0.0, 0.0, 0.0), (0.1, 0.05, 0.0)):
+        s = N.settings(dict(R.DEFAULTS, room_size=40.0), N.Sweeps(), 0.0, F.Space(g, eye))
+        size = 0.12 * z
+        s.update(alone=True, holes=[(np.array([0.06 * z, 0.0, z, 1.0]), np.array([size, 0, 0]), np.array([0, size, 0]), 0)])
+        n.draw(st.output().set, SIZE, s)
+        pics.append(np.frombuffer(n.target[0].read(), np.uint8).reshape(H, W, 4)[::-1].astype(int))
+    for p in pics:
+        on = p[..., 3] > 100
+        assert on[:, edge - 25:edge - 2].sum() > 200 and on[:, edge + 2:edge + 25].sum() > 200, "it lies on both walls"
+        assert abs(on[:, edge - 2].sum() - on[:, edge + 1].sum()) <= 4, "and has no step at the corner"
+    n.release()
+
+
+def test_the_lines_of_a_hand_run_on_over_the_corner_of_the_room(ctx):  # noqa: F811
+    """How close they lie is measured between neighbouring pixels: also there, where the next wall begins."""
+    from stage.mapping import blocks as B
+    pytest.importorskip("cv2")
+    n, st = N.Neon(ctx), store(WALL)
+    n.fields = N.Fields(threaded=False)
+    s, _ = moving(5, room_hand_life=0.0, room_sweep=0.0)
+    flat, seen = B.flat(SIZE), 0
+    z, y, x = float(flat.walls[0][1][2]), *(np.mgrid[0:H, 0:W] + 0.5)
+    for at in (-0.35, -0.25, -0.15):
+        left = (np.array([np.cos(0.7), 0.0, -np.sin(0.7)]), np.array([at * z, 0.0, z]), np.array([np.sin(0.7), 0.0, np.cos(0.7)]), np.array([0, -1.0, 0]))
+        g = flat._replace(walls=(*flat.walls, left))
+        edge = int((B.on_walls(g, np.stack([x.ravel(), y.ravel()], 1))[1].reshape(H, W)[H // 2] == 1).sum())
+        n.draw(st.output().set, SIZE, N.settings(dict(R.DEFAULTS, room_hands=2.0, room_size=40.0), s, 0.0, F.Space(g, (0.0, 0.0, 0.0)), hands=s.hands))
+        a = np.frombuffer(n.space[0].read(), np.float32).reshape(H, W, 4)
+        for row in a[:, edge - 6:edge + 6]:
+            if (row[:, 2] > 0.5).all() and np.ptp(row[:, 3]) < 0.05:
+                seen += 1
+                assert row[4:8, 1].max() < 4 * max(row[:3, 1].max(), row[9:, 1].max())
+    assert seen > 15, "hands do lie across the corner here"
+    n.release()
+
+
+def test_a_sleeve_ends_before_the_next_arm_and_its_strands_do_not_cross_an_arm_that_stands_out():
+    space = R.State().space((1920, 1080))
+    z = float(space.g.walls[0][1][2])
+    r = 0.05 * z
+    hole = lambda x, y=0.0, open_=1.0: (np.array([x * z, y * z, z, open_]), np.array([r, 0, 0]), np.array([0, r, 0]), 0)
+    long_ = lambda *h: N.sleeves_of(h, [], space)[:, 0].tolist()
+    assert long_(hole(0.0)) == [4.0, 4.0] and long_(hole(0.0), hole(0.6)) == [4.0, 4.0]
+    a = long_(hole(0.15), hole(0.0))
+    assert 1.0 <= a[0] < 2.0 and a[1] == 4.0, "only the one that lies in the way of the other is shorter"
+    assert long_(hole(0.15), hole(0.0, 0.3)) == [4.0, 4.0] and long_(hole(0.15), hole(0.0, open_=0.0)) == [4.0, 4.0]
+    steps = [long_(hole(0.15), hole(0.0, y))[0] for y in np.linspace(0, 0.3, 300)]
+    assert np.abs(np.diff(steps)).max() < 0.08, "and never at once"
+
+    def body(way):
+        m = np.eye(4)
+        m[:3, 1] = np.array(way) / np.linalg.norm(way) * 0.01 * z
+        m[:3, 3] = np.array([0.0, 0.0, z]) + m[:3, 1] * 20
+        return None, m
+    assert N.sleeves_of([hole(0.0)], [body((1.0, 0.0, -0.3))], space)[0, 1] > 0.95 and N.sleeves_of([hole(0.0)], [body((0.1, 0.9, -1.0))], space)[0, 1] < 0.05
+
+
 # ------------------------------------------------------------------ which way things face
 
 def test_a_face_stays_readable_from_the_viewers_place_through_its_whole_swing():
