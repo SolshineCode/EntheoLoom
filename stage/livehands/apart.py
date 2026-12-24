@@ -54,6 +54,7 @@ class Apart:
     def __init__(self, path, threads=THREADS, low=True, engine=""):
         """engine: "opencv", or "" for the quicker one that is there."""
         self.shared = shared_memory.SharedMemory(create=True, size=LARGEST)
+        self.parts = (0.0, 0.0)
         self.told, self.busy, self.pid, self.engine = None, None, None, ""      # busy: since when it works on a picture
         try:
             self.p = subprocess.Popen([sys.executable, "-m", "stage.livehands.apart", str(path), self.shared.name, str(int(threads)), engine or "any", str(os.getpid())], cwd=str(Path(__file__).resolve().parents[2]), stdin=subprocess.PIPE,
@@ -89,6 +90,7 @@ class Apart:
         self.busy = None
         if isinstance(got, str):
             raise RuntimeError(got)
+        got, self.parts = got[:-1], got[-1]                           # and how long it took over there, in ms: (all of it, finding the hands)
         return got
 
     def forget(self):
@@ -155,7 +157,9 @@ def main(argv=None):
                 reach = now["reach"]
                 desk.tune(people, now["smoothing"], now["references"])
             bgr = np.array(np.ndarray(shape, np.uint8, shared.buf))     # its own copy: the next picture may come while the palms are still searched for
-            _send(out, desk.look(tracker, people, reach, bgr, t))
+            begin, tracker.took = time.perf_counter(), 0.0
+            answer = desk.look(tracker, people, reach, bgr, t)
+            _send(out, (*answer, ((time.perf_counter() - begin) * 1000, tracker.took)))
         except Exception as ex:   # noqa: BLE001  one bad picture
             _send(out, f"{type(ex).__name__}: {ex}"[:300])
 

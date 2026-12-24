@@ -46,6 +46,7 @@ ZERO = dict.fromkeys(SOURCES, 0.0)
 LOST, LOST_MOST = 0.28, 0.9    # seconds without a reading that a hand rides out before it lets go: at least; and at most, where a slow computer gives few readings
 GONE = 1.0                     # seconds: after that it comes back as a new hand, and what it shows counts as shown anew
 TAKE, GIVE = 0.45, 1.1         # seconds: how long a hand takes to come under control, and to find back into its own movement
+READINGS = 0                   # the most readings a second; 0: as many as it can
 TRIGGERS_MAX, ASK_S, NO_S = 12, 60.0, 600.0      # a question stands for a minute; after a No an AI does not ask again for ten
 HOME = np.r_[np.repeat([.3, .16, .2, .27, .36], 3), 0.4, 0.2]
 ENGINES = dict(mediapipe="Google's MediaPipe reads your hands: the quicker of the two ways.",
@@ -245,7 +246,9 @@ def tune(people, smoothing, references):
 def look(tracker, people, reach, bgr, t):
     """All the work on one picture: ({side: Seen}, [sides that pushed], {side: (signs, points, flat)} for the check, how bright it was, the side that only waited its turn). Done by
     stage.livehands.apart in a process of its own; here only in tests."""
+    begin = time.perf_counter()
     hands = tracker.see(bgr, t)
+    tracker.took = (time.perf_counter() - begin) * 1000
     pushed = [h.side for h in hands if people[h.side].take(h, t, reach)]
     return ({h.side: people[h.side].seen for h in hands}, pushed, {h.side: (people[h.side].judge.signs, h.points, h.flat) for h in hands}, getattr(tracker, "bright", 255.0),
             getattr(tracker, "waiting", None))
@@ -298,7 +301,7 @@ class LiveHands:
         self.recent, self.pushes = collections.deque(maxlen=6), collections.deque(maxlen=32)
         self._showing, self._fired = {}, {}
         self._box, self._wake, self._thread, self._over = None, threading.Event(), None, False
-        self._tracker, self._died = None, -math.inf
+        self._tracker, self._died, self._due = None, -math.inf, -math.inf
         self.rate, self.readings, self._drawn_n, self._read_t, self.work_ms = 0.0, 0, 0, None, 0.0
         self._delays = collections.deque(maxlen=300)
         self.light, self._wanted, self._small = "", -math.inf, None
@@ -338,11 +341,18 @@ class LiveHands:
                 box = None                                             # that took a while: the next picture is fresher
             if box is None:
                 continue
+            early = self._due - time.monotonic()
+            if early > 0:                                              # not more readings than wanted; then the newest picture
+                time.sleep(min(early, 0.2))
+                box, self._box = self._box or box, None
+            self._due = time.monotonic() + (1.0 / READINGS if READINGS else 0.0)
             try:
                 self.read(tracker, *box)
             except (EOFError, OSError):   # its process has gone: a new one, unless that happens again at once
                 self._tracker = tracker = _ended(tracker)
-                if self.on and time.monotonic() - self._died < 10:
+                if not self.on:                                       # switched off: it was meant to go
+                    continue
+                if time.monotonic() - self._died < 10:
                     self.error, self.on = "The hands' recognition stopped twice in a row. Switch the camera on again to try once more", False
                     self.camera.stop()
                 self._died = time.monotonic()

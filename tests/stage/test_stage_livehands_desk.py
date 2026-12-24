@@ -399,3 +399,29 @@ def test_a_camera_that_does_not_open_is_said_and_tried_again():
         wait(lambda: c.state == "ready")
     finally:
         c.close()
+
+
+def test_the_readings_can_be_capped_and_the_newest_picture_is_taken(tmp_path, monkeypatch):
+    monkeypatch.setattr(D, "READINGS", 10.0)
+    seen, sent = [], []
+
+    class Tr:
+        bright = 200.0
+
+        def see(self, bgr, t):
+            seen.append((t, time.monotonic()))
+            return []
+
+        def forget(self):
+            pass
+    d = D.LiveHands(tmp_path, tracker=Tr, camera=NoCamera())
+    try:
+        d.command(dict(on=True), "panel")
+        end = time.monotonic() + 2.0
+        while time.monotonic() < end:
+            sent.append(time.monotonic())
+            d._picture(np.zeros((4, 4, 3), np.uint8), sent[-1])
+            time.sleep(0.01)
+    finally:
+        d.close()
+    assert 10 <= len(seen) <= 21 and np.median([at - t for t, at in seen]) < 0.05

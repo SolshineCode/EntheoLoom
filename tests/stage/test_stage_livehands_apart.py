@@ -245,10 +245,11 @@ def test_the_desk_works_with_it_lives_through_its_end_and_closes_it(tmp_path, pi
         first = d._tracker.p
         first.kill()                                                   # it falls over: a new one takes its place
         wait(lambda: d._tracker is not None and d._tracker.p is not first and d.packet()["hands"]["left"]["seen"], 60)
-        second = d._tracker.p
+        second, died = d._tracker.p, d._died
         d.command(dict(on=False), "panel")
         wait(lambda: second.poll() is not None, 10)
-        assert d._tracker is None
+        wait(lambda: d._tracker is None, 5)
+        assert d._died == died                                         # that was no accident
     finally:
         stop.set()
         d.close()

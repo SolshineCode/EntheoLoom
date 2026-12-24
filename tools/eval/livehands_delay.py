@@ -49,6 +49,8 @@ def main(argv=None):
     ap.add_argument("--model")
     ap.add_argument("--size", default="1920x1080")
     ap.add_argument("--threads", type=int, help="processor threads for each hand's network")
+    ap.add_argument("--readings", type=float, default=0, help="the most readings a second")
+    ap.add_argument("--hands", type=int, default=2, choices=(1, 2))
     ap.add_argument("--inside", action="store_true", help="the recognition in Stage's own process, as it was until 2026-12-23, to compare")
     a = ap.parse_args(argv)
     import hand_pictures as P
@@ -56,13 +58,14 @@ def main(argv=None):
     from stage.livehands import model
     from stage.livehands import apart, desk as D, track as T
     from stage.sources import camera
+    D.READINGS = a.readings
     if a.threads:
         apart.Apart.__init__.__defaults__ = (a.threads, True, "opencv")
     if a.inside:
         D.LiveHands._load = lambda self: T.Tracker(model.read(a.model or model.find()))
     if a.model:
         model.HERE = Path(a.model)
-    pics = [[P.picture([(P.POSES[k], "right", P.PALM, (0.3, 0.85), 0.55), (P.POSES[k], "left", P.PALM, (0.7, 0.85), 0.55)], size=(640, 480), seed=i) for i in range(6)] for k in ("open", "fist")]
+    pics = [[P.picture([(P.POSES[k], "right", P.PALM, (0.3, 0.85), 0.55), (P.POSES[k], "left", P.PALM, (0.7, 0.85), 0.55)][:a.hands], size=(640, 480), seed=i) for i in range(6)] for k in ("open", "fist")]
     changes, drawn, box = [], [], {}
     camera.cv2_opener = lambda *x: Cap(pics, changes)
 
@@ -101,6 +104,7 @@ def main(argv=None):
             begin = time.monotonic()
             read(tracker, bgr, t)
             steps.append([t, begin, time.monotonic(), None])
+            box.setdefault("parts", []).append((*getattr(tracker, "parts", (0.0, 0.0)), (time.monotonic() - begin) * 1000))
 
         def shown(*x, **k):
             now, last = time.monotonic(), steps[-1] if steps else None
@@ -145,6 +149,9 @@ def main(argv=None):
     if len(st):
         part = lambda a, b: f"{np.median((st[:, b] - st[:, a]) * 1000):.0f} / {np.percentile((st[:, b] - st[:, a]) * 1000, 95):.0f}"
         print(f"one picture, median / worst twentieth in ms ({len(st)}): waits until the last one is done {part(0, 1)}, worked on {part(1, 2)}, waits for the next frame {part(2, 3)}, in all {part(0, 3)}")
+    if box.get("parts"):
+        whole, find, trip = np.median(np.array(box["parts"][10:]), 0)
+        print(f"work on a picture, medians: finding the hands {find:.0f} ms, pose and gestures {whole - find:.0f} ms, there and back and Stage's own part {trip - whole:.0f} ms")
     print("the drawn fingers begin to move after:", row(begun))
     print("the drawn fingers are half way after: ", row(half))
     print("engine:", box.get("engine_name"))
