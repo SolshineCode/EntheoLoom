@@ -429,7 +429,7 @@ class Hands:
         one = 0.6 * v["room_hand_apart"]
         apart = fit[2] * (one + (v["room_hand_apart"] - one) * self.pair)
         if self.shown == 2 or self.pair > 0.01:
-            apart += (max(apart, 0.24 * scale * v["room_hand_big"], self.beside) - apart) * self.pair      # two arms beside each other, not one across the other, and both clear of a 3D shape
+            apart += (max(apart, 0.62 * scale * v["room_hand_big"], self.beside) - apart) * self.pair      # two arms beside each other, not one across the other, and both clear of a 3D shape
         key = (space.number, round(middle[0], 3), round(middle[1], 3), round(side * apart, 3), v["room_hand_y"])
         if self._wall.get(o.n, (None,))[0] != key:                        # it keeps its wall, however it drifts
             at, wall = space.wall_at(middle[0] + side * apart, middle[1] + v["room_hand_y"])

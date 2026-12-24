@@ -516,6 +516,16 @@ def test_two_hands_look_the_same_size_whichever_wall_each_lies_on():
     assert len(size[0]) > 20 and 0.82 < a / b < 1.22, (a, b)
 
 
+@pytest.mark.parametrize("room", ["flat", "corner"])
+def test_the_fingers_of_two_hands_do_not_tangle(room):
+    free = []
+    for v, s, space, (bodies, _, _) in sixteen_bars(room, every=12):
+        if len(bodies) == 2 and min(o.x[18] for o in s.hands.each) > 0.95:
+            a, b = (F.pixels(space, (np.einsum("kij,kj->ki", b[Hd._KB], Hd._KP) @ m.T)[:, :3])[:, 0] for b, m in bodies)
+            free.append(b.min() - a.max())
+    assert len(free) > 60 and (np.array(free) < 0).mean() < 0.03 and min(free) > -0.02, (min(free), np.median(free))
+
+
 def test_no_end_of_an_arm_is_seen(ctx):  # noqa: F811
     """Where the arm meets the wall it has dissolved: along its outline there the picture hardly changes from inside to outside."""
     cv2 = pytest.importorskip("cv2")
