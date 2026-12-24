@@ -225,3 +225,14 @@ def test_the_leaf_is_the_lamp_and_the_hand_gives_first():
     assert gift[(t > -1.1) & (t < -0.2)].min() > 0.9 and gift[t > 0.55].max() == 0.0 and (np.diff(way[(t > -1.6) & (t < 0)]) <= 1e-9).all() and way[np.argmin(np.abs(t))] < 0.5, "it is at the fingertip when that touches"
     assert near[np.argmin(np.abs(t - 1.0))] < 12, "the lamp hangs where the leaf is"
     assert np.abs(np.diff(lamp)).max() < 0.08 and np.abs(np.diff(gift)).max() < 0.14
+
+
+def test_the_leaf_wakes_golden_where_the_finger_lies_and_the_drop_cools_on_its_way():
+    s, rows = told("leaf")
+    light = [r[1] for r in rows if r[1] is not None and r[1].level > 0]
+    gold = np.array([q.gold for q in light])
+    size = math.dist(s.r.play.log[0][3:5], (0, 0)) and max(gold[:, 2])
+    assert gold[0, 3] < 0.1 and gold[30:80, 3].min() > 0.95 and gold[-1, 3] == 0.0 and np.abs(np.diff(gold[:, 3])).max() < 0.14
+    assert math.dist(gold[2, :2], s.r.play.log[0][3:5]) < 3 and gold[60, 2] > 1.8 * gold[2, 2] and size > 20, "it begins under the finger and spreads"
+    hot = [(q.runs[0].head / q.runs[0].long, q.runs[0].hot) for q in light if q.runs and q.runs[0].bright > 0.05]
+    assert hot[0][1] == 1.0 and hot[-1][1] < 0.05 and all(b[1] <= a[1] + 1e-9 for a, b in zip(hot, hot[1:]))
