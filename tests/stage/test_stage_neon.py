@@ -481,7 +481,7 @@ def test_a_sleeve_goes_on_beyond_the_corner_of_the_room(ctx):  # noqa: F811
 
 def sixteen_bars(room="flat", every=6, **v):
     """(the hands' numbers, the room) through all they do with music in sixteen bars, casts and all."""
-    space, s = F.Space(rooms()[room], (0.0, 0.0, 0.0)), N.Sweeps()
+    space, s = F.Space(rooms()[room] if isinstance(room, str) else room, (0.0, 0.0, 0.0)), N.Sweeps()
     v = dict(R.DEFAULTS, **{**dict(room_hands=2.0, room_hand_big=0.62, room_hand_apart=0.22), **v})
     for k in range(60 * 34):
         s.frame(v, dict(level=0.6, low=math.exp(-5 * (k % 30) / 30), kick=float(k % 30 < 3)), 1 / 60, bar=k / 120)
@@ -521,8 +521,9 @@ def test_no_end_of_an_arm_is_seen(ctx):  # noqa: F811
     cv2 = pytest.importorskip("cv2")
     n, st = N.Neon(ctx), store(WALL)
     n.fields, checked = N.Fields(threaded=False), 0
+    from stage.mapping import blocks as B
     from stage.mapping.facing import pixels
-    for v, s, space, got in sixteen_bars(every=120):
+    for v, s, space, got in sixteen_bars(B.flat(SIZE), every=120):      # (the room in the picture's own px, as in the show)
         n.draw(st.output().set, SIZE, dict(N.settings(v, s, 0.0, space, hands=s.hands), alone=True))
         a = np.frombuffer(n.target[0].read(), np.uint8).reshape(H, W, 4)[::-1, :, 3].astype(float) / 255
         solid = np.frombuffer(n.space[0].read(), np.float32).reshape(H, W, 4)[::-1]
