@@ -45,7 +45,7 @@ STILLS = ("large", "small")
 NEED_AGREE = ("check", "scan", "drift")
 FILLS = ("straight", "face", "shape")
 SAME = 0.4                     # overlap over union: a new proposal is the thing an older surface was made for
-STEPS = dict(scan=46, check=36, drift=4)     # pictures each shows, for the progress bar
+STEPS = dict(scan=46, check=36, drift=8)     # pictures each shows, for the progress bar
 
 
 def validate_cmd(c):
@@ -715,17 +715,18 @@ class AutoMap:
                 self._preview_on()
 
     def _job_drift(self, size, camera):
-        from ..rig import drift, scan as SC
+        from ..rig import drift, picture, scan as SC
         old = SC.load(self.folder / "scan")
 
         def use(cam):
             cam.camera.lock()
             cam.measure_delay()
             cam.expose()
-            return drift.check(cam, old)
+            d = picture.check(cam, old)                          # by the room's own marks: right whoever was moved
+            return d if d["moved"] is not None else drift.check(cam, old)      # a bare wall: by the dots alone
         d = self._session(size, camera, "drift", use)
         with self.lock:
-            self.drift = {k: v for k, v in d.items() if k != "dots"}
+            self.drift = {k: v for k, v in d.items() if k not in ("dots", "view")}
         self._over("drift", d["words"])
 
     def _job_refresh(self, turn, words):

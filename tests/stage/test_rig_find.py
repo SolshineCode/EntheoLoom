@@ -180,14 +180,13 @@ def test_a_shoved_projector_is_told_and_the_correction_puts_the_picture_back(sce
 
 def test_a_moved_webcam_is_not_corrected():
     _, d = moved("knock")
-    assert d["who"] == "camera" and d["turn"] is None and "Only the webcam" in d["words"]
+    assert d["who"] in ("camera", "unknown") and d["turn"] is None and "webcam" in d["words"] and "still fits" not in d["words"]
 
 
 def test_when_both_have_moved_it_never_says_that_the_mapping_fits():
     """What really happened: laptop and projector were both carried a little, and the webcam's own movement hid the projector's."""
     _, d = moved("knock shove")
-    assert d["who"] == "both" and d["turn"] is None and d["moved"]
-    assert "Both" in d["words"] and "can no longer be trusted" in d["words"] and "Scan again" in d["words"] and "fits" not in d["words"]
+    assert d["who"] == "unknown" and d["turn"] is None and d["moved"] and "perhaps the projector" in d["words"] and "Scan again" in d["words"] and "fits" not in d["words"]
 
 
 @pytest.mark.parametrize("kind", ["knock", "shove"])

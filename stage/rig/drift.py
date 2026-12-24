@@ -7,7 +7,8 @@ projector's picture (a perspective), so it corrects every surface at once, also 
 
 If the CAMERA moved, the dots seem to have moved too, though the picture on the wall is where it was. The room's own look
 (what the camera sees with the projector dark, and stains or posters in the white picture) tells the two apart: it moves with
-the camera only. What the camera's movement does not explain is the projector's: then `who` is "both". When there is too little to see, `who` is "unknown" and the words say what to look at."""
+the camera only. What the camera's movement does not explain may be the projector's, or only near things that shift more than far ones. Then, and when there is too little to see, `who` is
+"unknown" and the words say what to look at. stage.rig.picture answers it properly wherever the room has marks of its own; this is for bare walls."""
 import numpy as np
 
 from . import light as L
@@ -145,7 +146,7 @@ def check(cam, scan, average=None):
     rest = float(np.nanmedian(np.linalg.norm(seen[ok] - want[ok] - (dx, dy), axis=1)))
     out["rest"] = round(rest, 2)
     if sure > ALIKE and shift > 0.3 * dots and rest > max(0.3 * dots, 0.6):
-        return dict(out, who="both", turn=None, words="Both the webcam and the projector's picture seem to have moved. The mapping can no longer be trusted. Look at the wall. Scan again if the picture is beside its places.")
+        return dict(out, who="unknown", turn=None, words="The webcam has moved, and perhaps the projector's picture as well: the webcam cannot tell. Look at the wall. Scan again if the picture is beside its places.")
     if sure > ALIKE and shift > 0.5 * dots:
         return dict(out, who="camera", turn=None, words=f"Only the webcam seems to have moved ({by} as the webcam sees it), which does not change the picture on the wall. "
                                                         "Scan again before the next automatic change.")
