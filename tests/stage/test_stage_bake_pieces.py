@@ -33,3 +33,15 @@ def test_pieces(name, tmp_path, monkeypatch):
     assert turns == 4 and drawn == list(range(n)) and len(got) == n
     assert got[5].shape == (8, 16, 4 if rec.alpha else 3) and tuple(got[5][0, 0]) == ((5, 3, 7, 200) if rec.alpha else (5, 3, 7))
     assert not list((tmp_path / "keep").iterdir())
+
+
+def test_a_film_is_not_begun_when_little_of_the_time_is_left(tmp_path, monkeypatch):
+    from dataclasses import replace
+    monkeypatch.setattr(Scene, "frames", lambda self, size, fps, models_dir=None, start=0, **kw: (np.zeros((size[1], size[0], 4), np.uint8) for _ in range(start, self.count(fps))))
+    now = [0.0]
+    monkeypatch.setattr(runner.time, "monotonic", lambda: now.__setitem__(0, now[0] + 1.0) or now[0])
+    rec = replace(H.recipes("bricks-plain", "small")[0][1], size=(16, 8), beats=4)
+    n = rec.frames()
+    with pytest.raises(runner.Unfinished, match="not packed yet"):
+        list(runner.render_scene(tmp_path, keep=tmp_path / "keep", seconds=n + 5)(rec, rec.size, rec.fps, n))
+    assert len(list(runner.render_scene(tmp_path, keep=tmp_path / "keep", seconds=n + 5)(rec, rec.size, rec.fps, n))) == n
