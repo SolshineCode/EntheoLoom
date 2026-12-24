@@ -43,10 +43,10 @@ MAX_PHOTOS, MAX_SCANS = 8, 6
 ROOM = -1                      # the view number of what `room` found: drawn on the projector's own picture
 STILLS = ("large", "small")
 NEED_AGREE = ("check", "scan", "drift")
-ON_THE_WALL = (*NEED_AGREE, "picture", "aim")      # the last two: stage.picturecheck
+ON_THE_WALL = (*NEED_AGREE, "picture", "aim", "rescan")      # the last two: stage.picturecheck
 FILLS = ("straight", "face", "shape")
 SAME = 0.4                     # overlap over union: a new proposal is the thing an older surface was made for
-STEPS = dict(scan=46, check=36, drift=8, picture=12, aim=3)     # pictures each shows, for the progress bar
+STEPS = dict(scan=46, check=36, drift=8, picture=12, aim=3, rescan=46)     # pictures each shows, for the progress bar
 
 
 def validate_cmd(c):

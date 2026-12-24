@@ -19,9 +19,10 @@ from pathlib import Path
 import numpy as np
 
 PERSON = ("panel", "keyboard")
-DO = ("run", "aim", "stop", "fix", "undo", "ask", "allow", "auto", "anyway", "later")
+WORK = ("picture", "aim", "rescan")
+DO = ("run", "rescan", "aim", "stop", "fix", "undo", "ask", "allow", "auto", "anyway", "later")
 AI_DO = ("run", "stop", "ask")
-KEYS = ("do", "on", "camera", "during_show")
+KEYS = ("do", "on", "camera", "during_show", "agree")
 SECONDS = 15                   # what one check takes, the webcam's settings included
 AIM_S, AIM_GOOD = 180.0, 4     # the help with aiming ends by itself; after so many good looks in a row
 ASK_S, NO_S = 60.0, 600.0
@@ -38,7 +39,7 @@ def clean(c):
     v = dict(do=c.get("do", "run"))
     if v["do"] not in DO:
         raise ValueError(f"check_picture: do must be one of {', '.join(DO)}")
-    for k in ("on", "during_show"):
+    for k in ("on", "during_show", "agree"):
         if k in c:
             if not isinstance(c[k], bool):
                 raise ValueError(f"check_picture: {k} must be true or false")
@@ -47,6 +48,8 @@ def clean(c):
         if isinstance(c["camera"], bool) or not isinstance(c["camera"], (int, str)) or len(str(c["camera"])) > 120:
             raise ValueError("check_picture: camera must be a number or a name")
         v["camera"] = c["camera"]
+    if v["do"] == "rescan" and v.get("agree") is not True:
+        raise ValueError("check_picture: rescan shows changing stripes for about 70 seconds: it needs agree: true from the person in charge")
     if v["do"] in ("allow", "auto", "anyway") and "on" not in v:
         raise ValueError(f"check_picture: {v['do']} needs on: true or false")
     return v
@@ -100,8 +103,11 @@ class PictureCheck:
         self.lights, self.arrows, self.at, self.words = [], [], None, ""
         self.allowed, self.asked, self._no = False, None, -1e9
         self.anyway = False                                          # a person wants to play whatever the lights say
+        self._scan_now, self._then_fix = None, False                 # a scan made just now to put the picture back by, and that it shall be done
         self._turn, self._fixed = None, None                         # the correction that was found; (surfaces before, after, files) once it was made
+        self._vague = []                                             # surfaces that lie where the correction is not sure
         self._images = {}
+        self._off = False
         self.offer, self._seen_output, self._since = False, None, None
         self.aiming = False
 
@@ -136,7 +142,7 @@ class PictureCheck:
                 self._fix()
             elif do == "undo":
                 self._undo()
-            elif do in ("run", "aim"):
+            elif do in ("run", "aim", "rescan"):
                 self._start(do, v.get("camera", self.kept["camera"]), v.get("during_show", False) and person)
                 if "camera" in v:
                     self._remember(camera=v["camera"])
@@ -146,7 +152,7 @@ class PictureCheck:
         self._keep(dict(self.kept))
 
     def stop(self):
-        if self.am.running in ("picture", "aim"):
+        if self.am.running in WORK:
             self.am.stop.set()
 
     def _start(self, do, camera, during_show):
@@ -161,7 +167,11 @@ class PictureCheck:
         finally:
             am.busy = keep
         self.asked, self.offer, self.anyway = None, False, False
-        if do == "run":
+        if do == "rescan" and not am.have_scan:
+            raise ValueError("there is no scan of this room yet: make the first one with Automatic... in the Mapping tab")
+        if do == "rescan":
+            am._start("rescan", lambda: self._rescan(size, camera), "Scanning, to put the picture back", keep=True)
+        elif do == "run":
             self._images = {}
             am._start("picture", lambda: self._job(size, camera), "Checking the picture", keep=True)
         else:
@@ -211,9 +221,53 @@ class PictureCheck:
             images["map"] = map_picture(fit["view"], self.am.store.output())
         with self.lock:
             self.lights, self.arrows, self.at, self._images = out["lights"], out["arrows"], self._now(), images
-            self._turn = fit["turn"] if fit is not None else None
+            self._turn, self._scan_now = fit["turn"] if fit is not None else None, None
+            self._vague = []
+            if self._turn is not None and self._unsure(fit, size):        # three stills do not show it well enough where the map is: no guess, a scan
+                self._turn = None
+                self.lights = [dict(x, words=x["words"].replace('"Fix it" puts it back.', 'How exactly to put it back only a scan can tell: press "Scan and put back".')) if x["name"] == "fits" else x for x in self.lights]
+            self._off = bool(fit is not None and fit["moved"] is not False and self.am.have_scan)      # moved, or not to be told: then a scan can settle it
             self._fixed = None
             self.words = summary(self.lights)
+        self.am._over(self.am.phase, "")
+
+    def _rescan(self, size, camera):
+        """A whole scan, laid beside the stored one: exact, whatever was moved. When it shows how to put the picture back, that is done at once (`tick`): it is what was asked for."""
+        from .rig import indicators as I, picture as P, scan as SC
+        old = self._scan(size)
+        if old is None:
+            raise ValueError("the stored scan was made at another resolution: scan anew with Automatic... in the Mapping tab")
+
+        def use(cam):
+            cam.camera.lock()
+            cam.measure_delay()
+            cam.expose()
+            return SC.scan(cam)
+        try:
+            new = self.am._session(size, camera, "rescan", use)
+            fit = P.told(P.compare(old, new), size, new["ok"].shape[1], rough=False)
+        except Exception as ex:                                      # noqa: BLE001  whatever a camera driver does
+            with self.lock:
+                self.words = f"The scan could not be made: {ex}"
+            raise
+        with self.lock:
+            self.at, self._images = self._now(), dict(map=map_picture(new, self.am.store.output()))
+            if fit["moved"] is None:
+                x = I.light("fits", "stop", "Even a scan does not show how the picture must be put back: the room or the projector's place has changed too much. Map the room anew with Automatic...")
+                self._turn = None
+            elif not fit["moved"]:
+                x, self._turn = I.light("fits", "good", fit["words"], typical=fit["typical"], agree=fit["agree"], of=fit["of"]), None
+            else:
+                x = I.light("fits", "look", fit["words"], typical=fit["typical"], worst=fit["worst"], way=fit["way"])
+                self._vague = self._unsure(fit, size)
+                self._turn, self._scan_now, self._then_fix = fit["turn"], new, not self._vague
+                if self._vague:                                       # a guess is not made by itself: the person sees which ones and decides
+                    x["words"] += f" Not sure for: {', '.join(self._vague[:4])}{' and more' if len(self._vague) > 4 else ''}. Nothing was changed yet. \"Put back all the same\" does it, then look at those on the wall."
+            if self.lights:
+                self.lights = [x if q["name"] == "fits" else q for q in self.lights]
+            else:
+                self.lights = [x if n == "fits" else I.light(n, "none", "Not checked.") for n in I.NAMES]
+            self.words = x["words"]
         self.am._over(self.am.phase, "")
 
     def _aim(self, size, camera):
@@ -260,6 +314,20 @@ class PictureCheck:
         self.am._over(self.am.phase, "")
 
     # ---------------------------------------------------------------- putting it back
+    def _unsure(self, fit, size):
+        """Names of the surfaces with a corner or an edge where the correction may be off by more than picture.EXACT. What ends in a corner of the picture ends there afterwards too."""
+        from .rig import picture as P
+        if fit.get("doubt") is None:
+            return []
+        out = []
+        for s in self.am.store.output().set.surfaces:
+            rings = [s["corners"], *((s.get("cut") or {}).get("rings") or [])]
+            p = np.concatenate([np.asarray(r, float).reshape(-1, 2) for r in rings])
+            inside = ((p > 1) & (p < np.array(size) - 1)).any(1)
+            if inside.any() and P.doubt_at(fit["doubt"], p[inside], size).max() > P.EXACT:
+                out.append(str(s["name"]))
+        return out
+
     def _fix(self):
         from .mapping import putback as PB
         am = self.am
@@ -270,10 +338,13 @@ class PictureCheck:
         before = json.loads(json.dumps(o.set.surfaces))
         if before:
             am._replace(o, PB.surfaces(o.set.surfaces, self._turn, o.size), o.set.sel)
-        files, say = PB.files(self.state_dir, am.folder / "scan", self._turn)
+        new, self._scan_now, self._then_fix = self._scan_now, None, False
+        files, say = PB.files(self.state_dir, am.folder / "scan", self._turn, None if new is None else lambda folder: _saved(new, folder))
         am.scan = None
         self._fixed = (before, json.loads(json.dumps(o.set.surfaces)), files)
-        self._turn = None
+        self._turn, vague, self._vague = None, self._vague, []
+        if vague:
+            say = [f"Look at {', '.join(vague[:4])} on the wall: there it was not sure.", *say]
         self.lights = [dict(x, state="none", words="Put back just now. Check again to be sure.", numbers={}) if x["name"] == "fits" else x for x in self.lights]
         self.words = " ".join(["The picture was put back: the mapping and what was measured of the room went together. Undo takes it all back. Check again to be sure.", *say])
         self._images.pop("map", None)
@@ -299,6 +370,13 @@ class PictureCheck:
     def tick(self, output=None, performing="", dark=False):
         """output: anything that changes when another output is open, None while none is; performing: what is playing."""
         now = self._now()
+        if self._then_fix and not self.am.running:
+            with self.lock:
+                self._then_fix = False
+                try:
+                    self._fix()
+                except ValueError as ex:
+                    self.words = f"The picture could not be put back: {ex}"
         if self.asked is not None and now - self.asked[1] > ASK_S:
             self.asked = None
         if self._fixed is not None and self._fixed[0] and self.am.store.output().set.surfaces is not self._fixed[1]:
@@ -336,14 +414,19 @@ class PictureCheck:
     def packet(self):
         with self.lock:
             ago = None if self.at is None else round(self._now() - self.at)
-            return dict(state=self.state(), ago=ago, old=ago is not None and ago > OLD_S, running=self.am.running if self.am.running in ("picture", "aim") else None, seconds=SECONDS,
-                        lights=[dict(x) for x in self.lights], arrows=list(self.arrows), words=self.words, can_fix=self._turn is not None, can_undo=self._fixed is not None, offer=self.offer,
+            return dict(state=self.state(), ago=ago, old=ago is not None and ago > OLD_S, running=self.am.running if self.am.running in WORK else None, seconds=SECONDS,
+                        lights=[dict(x) for x in self.lights], arrows=list(self.arrows), words=self.words, can_fix=self._turn is not None, can_rescan=self._off and self._turn is None, can_undo=self._fixed is not None, vague=list(self._vague), offer=self.offer,
                         auto=self.kept["auto"], allowed=self.allowed, asked=dict(by=self.asked[0]) if self.asked else None, anyway=self.anyway, holds=self.holds(), images=sorted(self._images),
-                        camera_on=self.am.running in ("picture", "aim"), busy=self.am.busy())
+                        camera_on=self.am.running in WORK, busy=self.am.busy())
 
     def image(self, what):
         with self.lock:
             return self._images.get(what)
+
+
+def _saved(r, folder):
+    from .rig import scan as SC
+    SC.save(r, folder)
 
 
 def summary(lights):

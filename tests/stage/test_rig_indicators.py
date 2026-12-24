@@ -17,7 +17,7 @@ def lights(r, cam, scan, stirred=False):
     size = tuple(cam.light.size)
     a = [cam.photo(p, 4) for p in (L.flat(size, 0), L.flat(size, MK.LEVEL), MK.pattern(size, "large"))]
     out = I.read(*a, size, scan, stirred)
-    assert [x["name"] for x in out["lights"]] == list(I.NAMES) and all(x["words"].endswith(".") and x["state"] in I.WORST for x in out["lights"])
+    assert [x["name"] for x in out["lights"]] == list(I.NAMES) and all(x["words"][-1] in ".?" and x["state"] in I.WORST for x in out["lights"]), out["lights"]
     return out, {x["name"]: x for x in out["lights"]}
 
 
@@ -74,9 +74,15 @@ def test_room_light_and_blur():
     assert lights(r, cam, s)[1]["dark"]["state"] == "look"
     r, cam, s = room(ambient=0.5)
     assert lights(r, cam, s)[1]["dark"]["state"] == "stop"
-    r, cam, s = room(blur=1.4)
-    d = lights(r, cam, s)[1]
-    assert d["sharp"]["state"] in ("look", "stop") and "focus ring" in d["sharp"]["words"], d["sharp"]
+
+
+def test_blur_is_measured_on_the_squares_themselves():
+    import cv2
+    size, lay = (1920, 1080), MK.layout((1920, 1080))
+    sharp, ids = MK.pattern(size).astype(np.float32), np.arange(lay.count)
+    got = MK.Reading(lay, ids, lay.corners(ids), size, size, 0)
+    keeps = [I._crisp(got, cv2.GaussianBlur(sharp, (0, 0), b), np.zeros_like(sharp)) for b in (0.8, 3.0, 8.0, 14.0)]
+    assert keeps[0] > 0.9 and keeps == sorted(keeps, reverse=True) and keeps[1] > I.SOFT > keeps[2] and keeps[3] < I.BLURRED, keeps
 
 
 def test_a_moved_picture_and_a_moved_webcam_are_two_lights():

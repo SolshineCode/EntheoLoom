@@ -13,7 +13,7 @@ NAMES = tuple(TITLES)
 WORST = ("none", "good", "look", "stop")
 SCAN_S = 70                    # a scan from one place, measured on a real wall
 LIT = 12.0                     # grey levels the even grey must bring
-SOFT, BLURRED = 0.72, 0.50     # of the contrast that the finest part of the squares keeps
+SOFT, BLURRED = 0.45, 0.30     # of the contrast that the finest part of the squares keeps. A sharp picture on a real wall, by a laptop's webcam: 0.59
 CHANGED = 0.13                 # on the logarithmic scale of a projector's view: about twice or half the light
 TILT = dict(top=("up", "tilt the laptop's screen back a little"), bottom=("down", "tilt the laptop's screen forward a little"),
             left=("left", "turn the laptop a little to the left"), right=("right", "turn the laptop a little to the right"))
@@ -94,7 +94,10 @@ def _new_things(scan, fit, size):
         return 0.0, ""
     d = np.where(both, b - a - np.median((b - a)[both]), 0)
     changed = cv2.morphologyEx((np.abs(d) > CHANGED).astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
-    gone = cv2.morphologyEx((ka & ~cv2.dilate(kb.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    # squares that cannot be read say something only where they should be easy: on what was plain and bright. On leaves, wood and dark things they are often lost
+    s = cv2.GaussianBlur(a, (0, 0), 1.5)
+    plain = cv2.erode(((np.hypot(cv2.Sobel(s, cv2.CV_32F, 1, 0, scale=1 / 8), cv2.Sobel(s, cv2.CV_32F, 0, 1, scale=1 / 8)) < 0.012) & (s > 0.55) & ka).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    gone = cv2.morphologyEx((plain & ~cv2.dilate(kb.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
     n, _, stats, mid = cv2.connectedComponentsWithStats(cv2.morphologyEx(changed | gone, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)))
     if n < 2:
         return 0.0, ""
@@ -131,11 +134,11 @@ def read(dark, even, coded, size, scan=None, stirred=False):
     whole, arrows = _whole(got)
     lights.append(whole)
 
-    much, where = _new_things(scan, fit, size) if scan is not None and fit["moved"] is not None else (0.0, "")
+    much, where = _new_things(scan, fit, size) if scan is not None and (fit["moved"] is False or fit["turn"] is not None) else (0.0, "")
     if stirred:
         lights.append(light("way", "look", "Something moves in the picture. Step aside, or wait until it is still, then check again."))
-    elif scan is None or fit["moved"] is None:
-        lights.append(light("way", "none", "Nothing moves. Whether something new stands in the light cannot be told without a scan to compare with." if scan is None else "Not checked: too little was recognised."))
+    elif scan is None or fit["moved"] is None or (fit["moved"] and fit["turn"] is None):
+        lights.append(light("way", "none", "Nothing moves. Whether something new stands in the light cannot be told without a scan to compare with." if scan is None else "Not checked: first it must be known where the picture lies."))
     elif much > 0.02:
         lights.append(light("way", "look", f"Something in the {where} of the picture is not as it was at the scan. Take it away, or step aside; if it stays there, scan again.", share=round(much, 3)))
     else:
@@ -157,13 +160,15 @@ def read(dark, even, coded, size, scan=None, stirred=False):
     if scan is None:
         lights.append(light("fits", "none", f"Not checked: there is no scan of this room yet. To have one, scan: about {SCAN_S} seconds, with slowly changing stripes."))
     elif fit["moved"] is None:
-        lights.append(light("fits", "none", f"Cannot be told: too little of the room was recognised. Look at the wall, or {again}.", agree=fit["agree"]))
+        lights.append(light("fits", "none", f"Cannot be told: too little of the room was found again. Look at the wall, or {again}. The lights for the projector, the view, the darkness and the sharpness "
+                                            "do not depend on it and count.", agree=fit["agree"], of=fit["of"]))
     elif not fit["moved"]:
-        lights.append(light("fits", "good", fit["words"].split(" The webcam")[0], typical=d, worst=fit["worst"], agree=fit["agree"]))
-    elif fit["worst"] > 0.12 * size[0]:
-        lights.append(light("fits", "stop", f"The projector has moved too far to put the picture back exactly: {again}.", typical=d, worst=fit["worst"], way=fit["way"], agree=fit["agree"]))
+        lights.append(light("fits", "good", fit["words"], typical=d, agree=fit["agree"], of=fit["of"]))
+    elif fit["turn"] is None:
+        lights.append(light("fits", "stop" if d > 8 else "look", f"The picture lies about {d:.0f} projector pixels too far {fit['way'] or 'aside'}. How exactly to put it back only a scan can tell: press \"Scan and put back\", about {SCAN_S} seconds, "
+                            "with slowly changing stripes.", typical=d, worst=fit["worst"], way=fit["way"], agree=fit["agree"], of=fit["of"], unsure=fit["unsure"]))
     else:
-        lights.append(light("fits", "stop" if d > 8 else "look", f"The picture lies {d:.0f} projector pixels too far {fit['way'] or 'aside'}. \"Fix it\" puts it back.", typical=d, worst=fit["worst"], way=fit["way"], agree=fit["agree"]))
+        lights.append(light("fits", "stop" if d > 8 else "look", f"The picture lies {d:.0f} projector pixels too far {fit['way'] or 'aside'}. \"Fix it\" puts it back.", typical=d, worst=fit["worst"], way=fit["way"], agree=fit["agree"], of=fit["of"]))
     if fit["moved"] is None:
         lights.append(light("webcam", "none", "Not checked: there is nothing to compare with."))
     elif fit["who"] in ("camera", "both"):

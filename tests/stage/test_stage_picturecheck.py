@@ -93,6 +93,45 @@ def test_a_bumped_projector_is_put_back_together_with_everything_and_undone_toge
     assert (tmp_path / "auto" / "scan" / "decode.npz").read_bytes() != scan and json.dumps(desk.store.output().set.surfaces) != before
 
 
+def test_scan_and_put_back_when_three_stills_are_not_enough(desk, tmp_path, monkeypatch):
+    from stage.rig import picture as P
+    monkeypatch.setattr(P, "EXACT", -1.0)                             # as if the stills were never sure
+    desk.kw["events"] = [dict([("kind", "shove"), ("from", 0.0)])]
+    p = desk.do()
+    assert states(p)["fits"] == "stop" and not p["can_fix"] and p["can_rescan"] and "Scan and put back" in p["words"]
+    with pytest.raises(ValueError, match="agree"):
+        desk.do("rescan")
+    monkeypatch.undo()
+    before = json.loads(json.dumps(desk.store.output().set.surfaces))
+    was = (tmp_path / "auto" / "scan" / "decode.npz").read_bytes()
+    desk.do("rescan", agree=True)
+    desk.pc.tick()
+    now = np.array(desk.store.output().set.surfaces[0]["cut"]["rings"][0])
+    want = desk.room.proj_pixel(desk.room.wall_at(np.array(RING)), True)
+    p = desk.pc.packet()
+    assert np.abs(now - want).max() < 1.5 and p["can_undo"] and "was put back" in p["words"]
+    assert states(desk.do())["fits"] == "good"
+    desk.pc._fixed = desk.pc._fixed or None
+    assert (tmp_path / "auto" / "scan" / "decode.npz").read_bytes() != was and before != desk.store.output().set.surfaces
+
+
+def test_a_guess_is_not_made_by_itself(desk):
+    turn = [[1, 0, 4.0], [0, 1, 0], [0, 0, 1]]
+    doubt = np.full((4, 6), 1.0)
+    fit = dict(turn=turn, doubt=doubt.tolist())
+    assert desk.pc._unsure(fit, SIZE) == []
+    doubt[1, 1] = 30.0                                                # just where the cut-out lies
+    names = desk.pc._unsure(dict(fit, doubt=doubt.tolist()), SIZE)
+    assert len(names) == 1
+    desk.pc._turn, desk.pc._vague = turn, names
+    before = json.loads(json.dumps(desk.store.output().set.surfaces))
+    desk.pc.tick()
+    assert desk.store.output().set.surfaces == before and desk.pc.packet()["vague"] == names
+    desk.do("fix")
+    p = desk.pc.packet()
+    assert p["can_undo"] and p["vague"] == [] and names[0] in p["words"] and desk.store.output().set.surfaces != before
+
+
 @pytest.mark.parametrize("way", ["undo", "mapping"])
 def test_undo_takes_the_files_back_too_also_the_mappings_own_undo(desk, tmp_path, way):
     desk.kw["events"] = [dict([("kind", "shove"), ("from", 0.0)])]
@@ -154,9 +193,9 @@ def test_help_me_aim_shows_arrows_and_leaves_no_picture_behind(desk):
 def test_an_ai_only_asks_until_a_person_allows_it(desk, who):
     with pytest.raises(ValueError, match="switched on by a person"):
         desk.do(who=who)
-    for do in ("fix", "aim", "undo", "allow", "auto", "anyway", "later"):
+    for do in ("fix", "rescan", "aim", "undo", "allow", "auto", "anyway", "later"):
         with pytest.raises(ValueError, match="for a person"):
-            desk.do(do, who=who, on=True)
+            desk.do(do, who=who, on=True, agree=True)
     assert desk.opened == 0
     assert desk.do("ask", who=who)["asked"]
     desk.do("allow", on=False)

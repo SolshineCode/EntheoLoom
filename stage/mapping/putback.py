@@ -4,6 +4,7 @@ A projector that is TURNED (knocked, tilted) changes its picture by one exact 3 
 the surfaces can still be fitted, but the room model and the form are then wrong by what is left over, and a new scan is due. `turning` tells the two apart."""
 import json
 import os
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -80,6 +81,18 @@ def scan(folder, turn):
     _written(path, lambda f: np.savez_compressed(f, **d))
 
 
+def new_scan(folder, save):
+    """Another scan in place of the stored one, which is kept beside it for undo. save(folder) writes it; what it does not write (the webcam's lens) is taken over."""
+    folder = Path(folder)
+    part, old = folder.with_name(folder.name + ".part"), folder.with_name(folder.name + KEEP)
+    for p in (part, old):
+        shutil.rmtree(p, ignore_errors=True)
+    shutil.copytree(folder, part)
+    save(part)
+    os.replace(folder, old)
+    os.replace(part, folder)
+
+
 def surfaces(surfs, turn, size):
     """All of them moved, or ValueError with the name of the one that cannot be."""
     from ..rig.drift import turned
@@ -92,7 +105,7 @@ def surfaces(surfs, turn, size):
     return out
 
 
-def files(state, scans, turn):
+def files(state, scans, turn, save=None):
     """The files that go along. (paths that were changed, words). A file that cannot be read is left alone and named; nothing is half written."""
     done, say = [], []
     for path, fn in ((Path(state) / "room3d.json", room), (Path(state) / "form.npz", form)):
@@ -106,7 +119,10 @@ def files(state, scans, turn):
             say.append(words)
         else:
             done.append(path)
-    if (Path(scans) / "decode.npz").exists():
+    if save is not None:                                       # a scan was made just now: it is the truth, the old one need not be carried
+        new_scan(scans, save)
+        done.append(Path(scans))
+    elif (Path(scans) / "decode.npz").exists():
         scan(scans, turn)
         done.append(Path(scans) / "decode.npz")
     return done, say
@@ -116,4 +132,6 @@ def undo(paths):
     for p in paths:
         old = p.with_name(p.name + KEEP)
         if old.exists():
+            if p.is_dir():
+                shutil.rmtree(p)
             os.replace(old, p)

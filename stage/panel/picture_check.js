@@ -25,6 +25,10 @@ export function pictureCard() {
   v.aim = btn('Help me aim', () => { const p = packet(); send('aim', p && p.busy ? { during_show: true } : {}); }, '', { 'data-ui': 'picture.aim', title: 'Squares stand still on the wall, and arrows here say which way to turn the laptop until its webcam sees the whole picture.' });
   v.stop = btn('Stop', () => send('stop'), 'danger', { 'data-ui': 'picture.stop' });
   v.fix = btn('Fix it', () => send('fix'), 'primary', { 'data-ui': 'picture.fix', title: 'Moves the whole mapping and what was measured of the room back onto their places. Undo takes it back.' });
+  v.scan = btn('Scan and put back...', () => { v.sure.hidden = false; }, 'primary', { 'data-ui': 'picture.rescan', title: 'A scan of about 70 seconds shows exactly how to put the picture back, and then it is done. Undo takes it back.' });
+  v.go = btn('Nobody here is sensitive: start', () => { const p = packet(); v.sure.hidden = true; send('rescan', p && p.busy ? { agree: true, during_show: true } : { agree: true }); }, 'primary');
+  v.sure = h('div', { class: 'pc-offer', role: 'note', hidden: true }, h('span', { text: 'For about 70 seconds the projector shows slowly changing stripes. Nobody who is sensitive to flashing light or stripes should look. Stand still, and do not touch the laptop.' }),
+    v.go, btn('Not now', () => { v.sure.hidden = true; }));
   v.undo = btn('Undo', () => send('undo'), '', { 'data-ui': 'picture.undo', title: 'Takes the last Fix it back: the mapping and what was measured of the room.' });
   v.anyway = btn('Play anyway', () => send('anyway', { on: true }), '', { title: 'The pilots start mapping scenes although the check is red. You decide.' });
   v.auto = h('input', { type: 'checkbox', id: 'pc-auto' });
@@ -45,7 +49,7 @@ export function pictureCard() {
   v.deny = btn('No', () => send('allow', { on: false }));
   v.offer.append(v.yes, v.no, v.allow, v.deny);
   v.root = h('section', { class: 'mcard pc', 'aria-label': 'Picture check', 'data-ui': 'mapping.picture' }, h('h3', { class: 'mcard-h', text: 'Picture check' }), v.offer,
-    h('div', { class: 'row-inline' }, v.run, v.aim, v.stop, v.fix, v.undo, v.anyway), v.words, v.list, v.fig,
+    h('div', { class: 'row-inline' }, v.run, v.aim, v.stop, v.fix, v.scan, v.undo, v.anyway), v.sure, v.words, v.list, v.fig,
     h('label', { class: 'pc-tick' }, v.auto, ' Check by itself when an output opens (off until you choose it)'),
     h('label', { class: 'pc-tick' }, v.ai, ' AI helpers may start the check until Stage closes'),
     h('p', { class: 'dim hint', text: 'A webcam looks at three dim, still pictures. It is on only while it checks. Its pictures stay in this computer\'s memory, are never sent, and are gone at the next check. No AI and no internet are needed.' }));
@@ -71,10 +75,10 @@ function paint() {
   const p = packet(), v = V;
   if (!v || !p) return;
   const aiming = p.running === 'aim', on = !!p.running;
-  show(v.run, !on); show(v.aim, !on); show(v.stop, on); show(v.fix, !on && p.can_fix); show(v.undo, !on && p.can_undo); show(v.anyway, !!p.holds && !p.anyway);
+  show(v.run, !on); show(v.aim, !on); show(v.stop, on); show(v.fix, !on && p.can_fix); setText(v.fix, (p.vague || []).length ? 'Put back all the same' : 'Fix it'); show(v.scan, !on && p.can_rescan); if (on || !p.can_rescan) v.sure.hidden = true; show(v.undo, !on && p.can_undo); show(v.anyway, !!p.holds && !p.anyway);
   setText(v.run, p.busy ? 'Interrupt the show and check' : 'Check now');
   v.run.title = (p.busy ? 'Now ' + p.busy + '. ' : '') + 'About ' + p.seconds + ' seconds. The show is off the wall meanwhile and comes back by itself.';
-  setText(v.words, (p.running === 'picture' ? 'Checking: about ' + p.seconds + ' seconds. Stand still and out of the light.' : p.words) + (p.lights.length && !on ? ' (' + agoWords(p.ago) + (p.old ? ': check again' : '') + ')' : ''));
+  setText(v.words, (p.running === 'rescan' ? 'Scanning: about 70 seconds. Stand still and out of the light.' : p.running === 'picture' ? 'Checking: about ' + p.seconds + ' seconds. Stand still and out of the light.' : p.words) + (p.lights.length && !on ? ' (' + agoWords(p.ago) + (p.old ? ': check again' : '') + ')' : ''));
   if (v.auto.checked !== p.auto && document.activeElement !== v.auto) v.auto.checked = p.auto;
   if (v.ai.checked !== p.allowed && document.activeElement !== v.ai) v.ai.checked = p.allowed;
   const asks = !!p.asked && !p.allowed;
