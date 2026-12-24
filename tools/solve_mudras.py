@@ -194,14 +194,14 @@ def dhyana(seed=3):
     rng = np.random.default_rng(seed)
     rest = np.tile((0.10, 0.12, 0.10), 5)
     best = (np.inf, None)
-    mean = np.array([0.1, 0.2, 0.1, 0.4, 0.1, 0.2, 0.1, 0.4, 11.0, 3.3])   # each thumb's three joints and opposition; the wrists' distance from the middle; how high the upper hand lies
-    width = np.array([0.4] * 8 + [1.5, 0.7])
-    top = np.array([1.0] * 8 + [14.0, 4.5])
-    for start in range(5):
-        mean = np.concatenate([rng.uniform(-0.2, 0.7, 8), [rng.uniform(9.0, 13.0), 3.2]])
-        width = np.array([0.35] * 8 + [1.5, 0.3])
+    # what is searched: each thumb's three joints and opposition; the wrists' distance from the middle; how high the upper hand lies, how far back, towards the body, and how far each hand turns forwards
+    low, top = np.array(([0] * 3 + [-0.45]) * 2 + [8.0, 2.9, -1.0, -0.30, -0.30]), np.array([1.0, 1.0, 1.0, 1.2] * 2 + [14.0, 4.5, 4.0, 0.45, 0.45])
+    for start in range(6):
+        up = np.array(((0.95, 0.85, 0.20, 0.40), (0.05, 0.05, 0.10, 1.10), (0.60, 0.60, 0.15, 0.60))[start % 3])      # thumbs that rise straight from the palm; from anywhere else the search ends with thumbs that reach forwards
+        mean = np.concatenate([up, up, [rng.uniform(9.5, 12.5), 3.2, rng.uniform(0.5, 2.5), 0.1, 0.1]])
+        width = np.array([0.25] * 8 + [1.2, 0.3, 1.0, 0.15, 0.15])
         for turn in range(70):
-            x = np.clip(mean + rng.normal(size=(110, 10)) * width, ([0] * 3 + [-0.45]) * 2 + [8.0, 2.9], top)
+            x = np.clip(mean + rng.normal(size=(110, 13)) * width, low, top)
             n = len(x)
             q = np.zeros((2, n, 19))
             q[:, :, :15], q[:, :, 15] = rest, 0.05
@@ -209,14 +209,15 @@ def dhyana(seed=3):
                 q[h, :, :3], q[h, :, 18] = x[:, 4 * h:4 * h + 3], x[:, 4 * h + 3]
             m = np.zeros((2, n, 4, 4))
             for i in range(n):
-                m[0, i] = MU._frame((1.0, 0.0, 0.10), (0.0, -1.0, 0.0), False, (-x[i, 8], x[i, 9], 0.0))
-                m[1, i] = MU._frame((-1.0, 0.0, 0.10), (0.0, -1.0, 0.0), True, (x[i, 8], 0.0, 0.0))
+                m[0, i] = MU._frame((1.0, 0.0, x[i, 11]), (0.0, -1.0, 0.0), False, (-x[i, 8], x[i, 9], -x[i, 10]))
+                m[1, i] = MU._frame((-1.0, 0.0, x[i, 12]), (0.0, -1.0, 0.0), True, (x[i, 8], 0.0, 0.0))
             one, two = both(q[0], m[0]), both(q[1], m[1])
             t0, t1 = one[1][:, T, 2], two[1][:, T, 2]
             d = np.linalg.norm(t0 - t1, axis=1)
-            v = (t1 - t0) / d[:, None]
             c = 60 * ((d - 2 * 0.95 * TIP[T]) / 0.5) ** 2 + 40 * overlap(one, two) + 6 * np.maximum(4.6 - (0.5 * (t0 + t1)[:, 1] - x[:, 9]), 0) ** 2
-            c += 0.15 * (x[:, 9] - 3.1) ** 2 + 0.3 * (np.abs(x[:, :3] - x[:, 4:7]).sum(1)) + 4 * np.maximum(x[:, [2, 6]] - 0.45, 0).sum(1) + 0.02 * np.abs(t0[:, 0] + t1[:, 0]) + 0.0 * v[:, 0]
+            c += 0.15 * (x[:, 9] - 3.1) ** 2 + 0.3 * (np.abs(x[:, :3] - x[:, 4:7]).sum(1)) + 4 * np.maximum(x[:, [2, 6]] - 0.45, 0).sum(1) + 0.02 * np.abs(t0[:, 0] + t1[:, 0])
+            for s in (one, two):                                             # the oval stands upright and is seen from the front: the thumbs rise over their roots, not towards the viewer
+                c += 3.0 * np.maximum(s[1][:, T, 2, 2] - s[0][:, T, 0, 2] - 0.5, 0) ** 2
             for h, s in ((q[0], one), (q[1], two)):                          # nor do the thumbs sink into their own hands
                 for u in (1, 2):
                     for k in range(1, 5):
@@ -268,7 +269,7 @@ def dharmachakra(ring, seed=5):
     for a in (right, left):
         a = a.copy()
         a[:3, 3] -= middle
-        out.append(a)
+        out.append(MU._turned(a, pitch=0.40, yaw=-0.58))                  # to the side and leaning towards the viewer: from straight ahead both rings are seen edge on
     return {}, tuple(out)
 
 
