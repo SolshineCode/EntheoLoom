@@ -106,7 +106,7 @@ vec3 lb_rings(LightBody b, float count, float age) {
     float fine = (1. - smoothstep(.0, 1.3 * w, .5 - x)) * (1. - smoothstep(.12, .34, w));
     float big = (1. - smoothstep(.0, 1.6 * w, 4. - many)) * (1. - smoothstep(.3, .8, w));
     float run = lb_surge(age - b.along * 1.25);
-    float e = 1. - abs(dot(normalize(b.n), normalize(b.v))), where = clamp(smoothstep(.35, .85, e) + .8 * b.heart + smoothstep(.9, 1., b.along) + .8 * clamp(-b.bend * .05, 0., 1.), 0., 1.);  // at rims, at the root and in the folds; not over open places
+    float e = 1. - abs(dot(normalize(b.n), normalize(b.v))), where = clamp(smoothstep(.35, .85, e) + .8 * b.heart + smoothstep(.9, 1., b.along) + .8 * clamp(-b.bend * .05, 0., 1.), 0., 1.) * (1. - smoothstep(.97, .995, b.along));  // at rims, at the root and in the folds; not over open places
     return where * min((mix(lb_hue(b.along * b.span), LB_BLUE, .4) * fine * (.004 + .20 * run) + LB_GOLD * big * (.012 + .42 * run)) * (.25 + .75 * b.shade), vec3(1.));
 }
 

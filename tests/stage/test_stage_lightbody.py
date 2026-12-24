@@ -65,3 +65,9 @@ def test_what_is_finer_than_two_pixels_is_gone_and_does_not_flicker(draw):
 
 def test_the_dither_leaves_black_black(draw):
     assert (draw("lb_dither(vec3(0.),gl_FragCoord.xy)") == 0).all()
+
+
+def test_the_rings_do_not_fill_the_place_where_the_way_ends(draw):
+    """Beyond the last tip `along` stays at 1: there a ring would be as wide as the whole place."""
+    flat = "(b.along=1., b.heart=0., lb_rings(b,110.,age))"
+    assert max(draw(flat, a).max() for a in (0.0, 0.25, 0.3, 0.6)) == 0
