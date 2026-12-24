@@ -134,14 +134,8 @@ export function mountTimeline(section) {
   T.pane = h('div', { class: 'gridpane', id: 'gridpane' });
   T.root = h('div', { class: 'tl', id: 'tlpane', hidden: true, 'aria-label': 'Timeline',
     title: 'Timeline: layers as tracks against bars and beats. Scroll sideways with the wheel, zoom with Ctrl and the wheel or the + and - buttons.' });
-  const sw = h('div', { class: 'viewsw', role: 'group', 'aria-label': 'Grid or timeline' },
-    h('button', { type: 'button', class: 'btn vbtn on', 'data-view': 'grid', 'aria-pressed': 'true', text: 'GRID', 'aria-label': 'Show the clip grid' }),
-    h('button', { type: 'button', class: 'btn vbtn', 'data-view': 'timeline', 'aria-pressed': 'false', text: 'TIMELINE', 'aria-label': 'Show the timeline' }),
-    h('button', { type: 'button', class: 'btn vbtn', 'data-view': 'mapping', 'aria-pressed': 'false', text: 'MAPPING', 'aria-label': 'Show projection mapping', title: 'Projection mapping: pin the picture onto the real surfaces of the room (key M).' }));
-  sw.addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
-  T.sw = sw;
   T.mapRoot = h('div', { class: 'mapview', id: 'mappane', hidden: true, 'aria-label': 'Projection mapping' });
-  section.append(sw, T.pane, T.root, T.mapRoot);
+  section.append(T.pane, T.root, T.mapRoot);
   mountMapping(T.mapRoot);
   on('live', ingest);
   on('structure', () => { if (T.shown) { T.need.rows = true; T.need.data = true; } });
@@ -155,7 +149,7 @@ export const timelineShowing = () => T.shown;
 
 export const currentView = () => T.mode;
 
-// grid | timeline | mapping. Mapping takes the room of the bottom row as well (a class on the body says so): its picture wants to be large.
+// grid | timeline | mapping: what the big region shows. The tabs along the top choose it (tabs.js), and the keys G and M; tabs.js follows them.
 export function setView(name) {
   if (name !== 'timeline' && name !== 'mapping') name = 'grid';
   if (name === T.mode) return;
@@ -163,7 +157,6 @@ export function setView(name) {
   T.mode = name;
   const show = name === 'timeline';
   T.shown = show;
-  for (const b of T.sw.querySelectorAll('[data-view]')) { const on_ = b.dataset.view === name; b.classList.toggle('on', on_); b.setAttribute('aria-pressed', String(on_)); }
   T.pane.hidden = name !== 'grid';
   T.root.hidden = !show;
   T.mapRoot.hidden = name !== 'mapping';

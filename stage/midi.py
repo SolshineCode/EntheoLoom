@@ -632,7 +632,7 @@ _N = r"(?:0|[1-9][0-9]?)"
 _ACTIONS = ("go", "cancel", "tap", "resync", "nudge+", "nudge-", "blackout", "undo", "redo", "rec", "adjust_toggle",
             "deck_next", "deck_prev", "copilot_skip", "copilot_next")
 _ACTION_RES = (re.compile(r"cue_column:" + _N), re.compile(r"launch_cell:" + _N + ":" + _N), re.compile(r"stop_layer:" + _N),
-               re.compile(r"select_layer:" + _N), re.compile(r"deck:" + _N), re.compile(r"grid_pad:(?:0|[1-9][0-9]{0,2})"))
+               re.compile(r"select_layer:" + _N), re.compile(r"deck:" + _N), re.compile(r"figures_key:[0-9]"), re.compile(r"grid_pad:(?:0|[1-9][0-9]{0,2})"))
 _MACRO = re.compile(r"macro:[0-7]")
 
 
@@ -656,6 +656,11 @@ def target_label(t):
         return "Master"
     if t == "comp/crossfade":
         return "Crossfader"
+    if t.startswith("comp/fairy_"):
+        from .mapping.fairies import CONTROLS
+        name = next((c[4] for c in CONTROLS if "comp/" + c[0] == t), None)
+        if name:
+            return name if t == "comp/fairy_on" else f"Fairies: {name.lower()}"
     if t.startswith("comp/room_"):
         from .mapping.room import CONTROLS
         name = next((c[4] for c in CONTROLS if "comp/" + c[0] == t), None)
@@ -673,6 +678,8 @@ def target_label(t):
     m = re.fullmatch(r"launch_cell:(\d+):(\d+)", t)
     if m:
         return f"Clip: layer {int(m.group(1)) + 1}, column {int(m.group(2)) + 1}"
+    if t.startswith("figures_key:"):                 # a rule of a scene of figures that waits for this key (stage.play.moments)
+        return f"Figures: key {t[-1]}"
     return {"go": "GO", "cancel": "CANCEL", "tap": "TAP", "blackout": "BLACKOUT", "copilot_skip": "Co-pilot: skip",
             "copilot_next": "Co-pilot: next idea"}.get(t, t)
 
@@ -1630,6 +1637,8 @@ class MidiControl:
             return self._emit(emit, dict(cmd="stop_layer", layer=n[0], **u))
         elif name == "select_layer" and n and n[0] < h.layer_count():
             return self._emit(emit, dict(cmd="select", layer=n[0]))
+        elif name == "figures_key" and args:
+            return self._emit(emit, dict(cmd="figures", op="key", key=args[0]))
         elif name == "deck" and n and n[0] < h.deck_count():
             return self._emit(emit, dict(cmd="deck_select", deck=n[0]))
         else:
@@ -2007,7 +2016,7 @@ class MidiControl:
                         global_bindings=[dict(b, id=binding_id(dict(b, port="any"))) for b in self.store.globals],
                         targets=dict(actions=list(_ACTIONS), action_forms=["cue_column:<n>", "launch_cell:<layer>:<column>",
                                                                            "stop_layer:<n>", "select_layer:<n>", "deck:<n>",
-                                                                           "macro:<0-7>", "grid_pad:<n>"],
+                                                                           "macro:<0-7>", "grid_pad:<n>", "figures_key:<0-9>"],
                                      paths=["comp/<control>", "layer/<i>/<control>", "clip/<d>/<l>/<c>/<control>",
                                             "selected_layer/<control>", "selected_clip/<control>",
                                             "selected_layer/fx/<j>/<control>", "selected_clip/fx/<j>/<control>"]),

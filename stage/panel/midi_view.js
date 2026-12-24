@@ -1,4 +1,4 @@
-// MIDI in the panel: the MIDI button in the middle bar, the full-height MIDI sheet (ports, touch to assign, the bindings table,
+// MIDI in the panel: the MIDI button in the footer, the MIDI screen of the Sound & MIDI tab (ports, touch to assign, the bindings table,
 // actions to learn, settings, the generic default), "Learn MIDI" from any control or button, the learn banner, and the warning
 // next to ADJUST when the controller's LIVE / NEXT is not the panel's.
 import { h, btn, makeSelect, popover, closePopover, isDirty } from './ui.js';
@@ -6,6 +6,7 @@ import { cmd, getJson } from './api.js';
 import { S, on, pushNotice } from './state.js';
 import { confirmDialog } from './dialog.js';
 import { onSoundSheet } from './sheet_hooks.js';
+import { setTab, backTab, onTab } from './tabs.js';
 import { sourceWords, targetWords, targetKind, modeChoices, modeWords, CURVE_WORDS, parseLast, lastMatches, portKey, ACTION_LIST } from './midi_text.js';
 
 const M = { live: null, api: null, apiErr: '', port: null, noticeId: null, filter: '', sheet: null };
@@ -37,11 +38,11 @@ export function learn(target) { cmd({ cmd: 'midi_learn', target }); }
 const cancelLearn = () => cmd({ cmd: 'midi_learn', target: null });
 
 // Elements that act, so they can be learned by right-click or a long press, and pulse while learning.
-const STAMPS = [['button.go', 'go'], ['.gorow .cancel', 'cancel'], ['#midbar [data-ui="midbar.tap"]', 'tap'], ['#midbar [data-ui="midbar.resync"]', 'resync'],
-  ['#midbar .btn.black', 'blackout'], ['#adjust .adj-mode', 'adjust_toggle']];
+const STAMPS = [['button.go', 'go'], ['.gorow .cancel', 'cancel'], ['[data-ui="midbar.tap"]', 'tap'], ['[data-ui="midbar.resync"]', 'resync'],
+  ['.btn.black', 'blackout'], ['#adjust .adj-mode', 'adjust_toggle']];
 function stamp() {
   for (const [sel, target] of STAMPS) for (const el of document.querySelectorAll(sel)) if (el.dataset.midi !== target) el.dataset.midi = target;
-  const ug = document.querySelectorAll('#midbar [data-ui="midbar.undo"] .btn');
+  const ug = document.querySelectorAll('[data-ui="midbar.undo"] .btn');
   if (ug[0]) ug[0].dataset.midi = 'undo';
   if (ug[1]) ug[1].dataset.midi = 'redo';
   for (const el of document.querySelectorAll('.colhead[data-c]')) el.dataset.midi = 'cue_column:' + el.dataset.c;
@@ -100,14 +101,13 @@ function wireContext() {
 }
 
 // ---------------------------------------------------------------- the button, the banner, the warning
-function buildButton(midbar) {
+function buildButton(host) {
   dotEl = h('span', { class: 'midi-dot', 'aria-hidden': 'true' });
   lastEl = h('span', { class: 'midi-last', hidden: true, 'aria-hidden': 'true' });
   button = h('button', { type: 'button', class: 'btn midi-btn', 'aria-label': 'MIDI', 'data-ui': 'midbar.midi',
     title: 'MIDI controllers: see what is connected, set up knobs and pads, and learn controls. The dot is lit when a controller is connected.' }, dotEl, 'MIDI', lastEl);
   button.addEventListener('click', () => (midiSheetOpen() ? closeMidi() : openMidi()));
-  const brk = midbar.querySelector('.brk');
-  if (brk) midbar.insertBefore(button, brk); else midbar.appendChild(button);
+  host.prepend(button);
 }
 
 function buildBanner() {
@@ -196,10 +196,12 @@ const liveConnected = (p) => {
   return lp ? !!lp.connected : !!p.connected;
 };
 
-export function openMidi() {
+export const openMidi = () => setTab('sound');
+export const closeMidi = () => { if (M.sheet) { backTab(); if (button && button.isConnected) button.focus(); } };
+
+function mount() {
   if (M.sheet) return;
-  closePopover();
-  const done = btn('Done', closeMidi, 'primary', { 'aria-label': 'Done', title: 'Close the MIDI screen. Everything is already saved.' });
+  const done = btn('Done', closeMidi, 'primary', { 'aria-label': 'Done', title: 'Go back to the page you came from. Everything is already saved.' });
   zones = {
     adj: h('p', { class: 'midi-adj dim' }),
     missing: h('div', { class: 'midi-missing', hidden: true, role: 'alert' }),
@@ -210,29 +212,27 @@ export function openMidi() {
     settings: h('div', { class: 'midi-settings' }),
     generic: h('div', { class: 'midi-generic' }),
   };
-  const sheet = h('div', { class: 'midi-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'MIDI controllers' },
+  const sheet = h('div', { class: 'midi-sheet', role: 'region', 'aria-label': 'MIDI controllers' },
     h('div', { class: 'midi-head' }, h('h2', { text: 'MIDI controllers' }), done),
     h('div', { class: 'midi-body' }, zones.adj, zones.missing, zones.ports, zones.setup, zones.bindings, zones.actions, zones.settings, zones.generic));
   const overlay = h('div', { class: 'midi-overlay' }, sheet);
-  overlay.addEventListener('pointerdown', (e) => { if (e.target === overlay) closeMidi(); });
   overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMidi(); } });
   M.sheet = overlay;
   portSig = tableSig = setupSig = '';
-  document.body.appendChild(overlay);
+  host.appendChild(overlay);
   sheet.tabIndex = -1;
-  sheet.focus();                              // not on a button: a stray Space must not press Done
+  sheet.focus({ preventScroll: true });                              // not on a button: a stray Space must not press Done
   renderSheet();
   fetchApi();
   M.poll = setInterval(fetchApi, 2000);
 }
 
-export function closeMidi() {
+function unmount() {
   if (!M.sheet) return;
   clearInterval(M.poll);
   M.sheet.remove();
   M.sheet = null;
   zones = null; rowRefs = [];
-  if (button && button.isConnected) button.focus();
 }
 
 function installText() {
@@ -424,7 +424,7 @@ function renderGeneric() {
   zones.generic.replaceChildren(
     h('h3', { text: 'A controller Stage does not know' }),
     h('p', { text: 'With no setup: knobs 1 to 8 are layer opacities, knob 7 is master, pads launch clips row by row.' }),
-    order ? h('p', { class: 'dim', text: 'Set up by touching goes in this order. Knobs and faders: ' + order + '. Pads and buttons: ' + pads + (pads ? ', then' : '') + ' the clips row by row.' }) : null);
+    order ? h('p', { class: 'dim', text: 'Set up by touching goes in this order. Knobs and faders: ' + order + '. Pads and buttons: ' + pads + (pads ? ', then' : '') + ' the clips row by row.' }) : '');
 }
 
 // ---- what changes on every packet
@@ -449,8 +449,12 @@ function paintSheetLive() {
 }
 
 // ---------------------------------------------------------------- start
-export function initMidi(midbar) {
-  buildButton(midbar);
+// buttonHost: where the MIDI button (a lamp and the way to the page) goes; page: where the screen is shown while its tab is open.
+let host = null;
+export function initMidi(buttonHost, page) {
+  host = page;
+  buildButton(buttonHost);
+  onTab('sound', (v) => (v ? mount() : unmount()));
   buildBanner();
   wireContext();
   on('live', onLive);

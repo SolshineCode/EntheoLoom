@@ -13,6 +13,7 @@ import { darkNote, paintDark } from './dark_note.js';
 import { statusText as showpilotStatusText } from './showpilot.js';
 import { createFlyControl } from './fly.js';
 import { wallPhotoCard } from './mapping_photo.js';
+import { focusRow } from './focus_chart.js';
 import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
 let active = false;
@@ -141,8 +142,11 @@ function buildPhoneUi(root) {
     'aria-label': 'Switch to desktop panel',
     title: 'Switch to the full desktop layout (?phone=0)',
   });
+  const figuresBtn = btn('Figures', () => { window.location.hash = '#figures'; setPhoneMode(false, true); }, 'phone-mode-btn', {
+    'aria-label': 'Open the Figures tab', title: 'Figures that play with the room: opens that tab of the full panel, which also fits a phone',
+  });
   const topBar = h('header', { class: 'phone-top', 'data-ui': 'phone.status' },
-    connDot, h('div', { class: 'phone-stat-main' }, statLine, statSub), desktopBtn);
+    connDot, h('div', { class: 'phone-stat-main' }, statLine, statSub), figuresBtn, desktopBtn);
 
   const leanSummary = h('span');
   const leanDetails = h('span', { class: 'phone-lean-details', hidden: true });
@@ -526,6 +530,7 @@ function buildPhoneUi(root) {
       pairInfo,
       snapBtn,
       snapImg));
+  sysAcc.querySelector('summary')?.after(h('div', { class: 'phone-acc-body' }, focusRow('phone')));       // held in the hand while standing at the lens
   sysAcc.addEventListener('toggle', () => {
     if (sysAcc.open) {
       refreshPairing();

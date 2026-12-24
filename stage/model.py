@@ -25,7 +25,9 @@ import re
 from . import drivers as _dr
 from . import effects as _fx
 from . import text as _text
+from .play import desk as _figures
 from .clock import LAUNCH_UNITS
+from .mapping.fairies import CONTROLS as FAIRY_CONTROLS
 from .mapping.room import CONTROLS as ROOM_CONTROLS, clean_look as _clean_room_look
 from .params import Param, ParamBank
 
@@ -61,7 +63,7 @@ CLIP_PARAMS = (Param("speed", -4, 4, 1.0), Param("scrub", 0, 1, 0.0, wrap=True),
                Param("scale", 0.1, 4, 1.0), Param("x", -1, 1, 0.0), Param("y", -1, 1, 0.0),
                Param("rotate", 0, 1, 0.0, wrap=True))
 COMP_PARAMS = (Param("master", 0, 1, 1.0), Param("crossfade", 0, 1, 0.0)) + tuple(Param(f"macro{i}", 0, 1, 0.0) for i in range(8)) \
-    + tuple(Param(c[0], c[1], c[2], c[3]) for c in ROOM_CONTROLS)          # the look that flows round the mapped shapes (stage.mapping.room)
+    + tuple(Param(c[0], c[1], c[2], c[3]) for c in ROOM_CONTROLS + FAIRY_CONTROLS)          # the look that flows round the mapped shapes (stage.mapping.room), and who lives behind them (stage.mapping.fairies)
 
 
 def _bank(params):
@@ -71,7 +73,7 @@ def _bank(params):
 def _perf_path(path):
     """A performance value (master, crossfader, macros): a plain `set` of it is never an undo step. The composition's
     effect controls (comp/fx/...) and its room look (comp/room_...) are ordinary edits."""
-    return path.startswith("comp/") and not path.startswith(("comp/fx/", "comp/room_"))
+    return path.startswith("comp/") and not path.startswith(("comp/fx/", "comp/room_", "comp/fairy_"))
 
 
 _INDEX = re.compile(r"[0-9]{1,3}\Z")        # one spelling per number in a control path (ASCII digits only)
@@ -300,11 +302,11 @@ def _clean_protect(v, slot=None):
 
 
 SLOT_OPTS = dict(play="loop", launch_unit=None, transition=None, loop_in=0.0, loop_out=1.0, rate=1.0, trigger="normal",
-                 autopilot=None, skin=None, scene=None, morph=None, protect=None, text=None)
+                 autopilot=None, skin=None, scene=None, morph=None, protect=None, text=None, figures=None)
 _SLOT_CLEAN = dict(play=_clean_play, launch_unit=_clean_unit, transition=_clean_slot_transition,
                    loop_in=_clean_point("loop_in"), loop_out=_clean_point("loop_out"), rate=_clean_rate,
                    trigger=_clean_trigger, autopilot=_clean_slot_autopilot, skin=_clean_skin, scene=_clean_scene, morph=_clean_morph,
-                   protect=_clean_protect, text=_text.clean_slot)
+                   protect=_clean_protect, text=_text.clean_slot, figures=_figures.clean_slot)
 # Options of a layer (Arena's Ignore Column Trigger and Fader Start). Set with `layer_set`; NEXT stages them with the
 # rest of the layer's settings. ignore_column: a column launch skips this layer. fader_start: raising the layer's
 # opacity from 0 restarts its clip.
@@ -1481,6 +1483,29 @@ class Composition:
             slot.gen.set_base("y", -0.8)
         d.slots[(i, col)] = slot
         return self.deck, i, col
+
+    def _c_slot_figures(self, c):
+        """{scene, deck?, layer?, column?}: a scene of figures (stage.play) into that cell, or into a free one of the layer "Figures", which is made on top the
+        first time. ONE undo step. Returns (deck, layer, column)."""
+        slot = ClipSlot(_fx.gen_clip(_figures.GEN))
+        slot.figures = _figures.clean_slot(c.get("scene"), slot)
+        slot.name = _name(slot.figures["name"])
+        if c.get("deck") is not None:
+            d, i, col = self._cell(c)
+        else:
+            d = self.decks[self.deck]
+            i = next((i for i in range(len(self.layers) - 1, -1, -1) if self.layers[i].name == _figures.LAYER_NAME and not self.layers[i].fx_layer), None)
+            col = next((k for k in range(d.columns) if i is None or (i, k) not in d.slots), None)
+            if i is None and len(self.layers) >= MAX_LAYERS:
+                raise ValueError(f"figures: a scene needs a layer of its own and there are {MAX_LAYERS} already; remove one, or keep the scene in a cell")
+            if col is None:
+                raise ValueError("figures: the Figures layer has no free cell in this deck; clear one")
+            if i is None:                                # everything is checked: from here on nothing fails
+                i = self._c_layer_add({})
+                self.layers[i].name, self.layers[i].blend, self.layers[i].ignore_column = _figures.LAYER_NAME, "alpha", True
+        slot.uid = self._alloc_slot_uid()
+        d.slots[(i, col)] = slot
+        return self.decks.index(d), i, col
 
     def _c_layer_remove(self, c):
         i = self._layer_i(c.get("layer"))

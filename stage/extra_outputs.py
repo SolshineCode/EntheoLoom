@@ -41,7 +41,7 @@ class Extra:
 
     def __init__(self, k, spec, gw, view, plan):
         self.k, self.spec, self.gw, self.view, self.plan = k, dict(spec), gw, view, plan
-        self.painter = None
+        self.painter = self.focus = None                      # the key list's and the focus chart's painters, made at first use
         self.parking = MO.Parking(plan.get("remembered"), spec.get("display") if spec.get("display") is not None else k,
                                   plan.get("parked")) if plan.get("fullscreen") else None
         self.path = "skip"
@@ -103,7 +103,7 @@ class GlfwOpener:
         g = self.glfw
         try:
             g.make_context_current(x.gw.win)
-            for part in (x.view, x.painter):
+            for part in (x.view, x.painter, getattr(x, "focus", None)):
                 if part is not None:
                     try:
                         part.release()
@@ -258,6 +258,9 @@ class ExtraOutputs:
                     x.path = x.view.draw(x.gw.ctx.screen, fw, fh, dt)
                     if x.gw.help.visible and not getattr(self.store, "dark", False):       # nothing is lit in a BLACKOUT
                         self._help(x, fw, fh)
+                    chart = getattr(self.store, "focus", None)
+                    if chart is not None and chart.kind(k) is not None and not getattr(self.store, "dark", False):
+                        self._focus(x, fw, fh, chart)
                     if getattr(self.store, "dark", False):       # the last word, as in the main window
                         x.gw.ctx.screen.use()
                         x.gw.ctx.screen.clear(0.0, 0.0, 0.0, 1.0)
@@ -276,6 +279,12 @@ class ExtraOutputs:
         if x.painter is None:
             x.painter = (self._painter or overlay_mod.OverlayPainter)(x.gw.ctx)
         x.painter.draw(fw, fh, tuple(HELP_LINES), lambda: overlay_mod.help_image(HELP_LINES))
+
+    def _focus(self, x, fw, fh, chart):
+        if x.focus is None:
+            from .focuschart import FocusPainter
+            x.focus = FocusPainter(x.gw.ctx, chart.charts)
+        x.focus.draw(x.gw.ctx.screen, fw, fh, chart.kind(x.k))
 
     # ---- displays
     def service(self):

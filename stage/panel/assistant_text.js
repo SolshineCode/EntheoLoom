@@ -111,7 +111,12 @@ const TABLE = {
   autopilot: (c) => (c.on === true ? 'Switch the clip autopilot on' : 'Switch the clip autopilot off'),
   copilot: (c) => (c.on === true ? 'Switch the co-pilot on' + (c.every_bars ? ', an idea every ' + num(c.every_bars) + ' bars' : '') : 'Switch the co-pilot off'),
   copilot_skip: () => 'Skip the idea the co-pilot cued',
+  mudra: (c) => (Array.isArray(c.names) && !c.names.length ? 'Neon hands: let go of the mudras' : 'Neon hands hold ' + (Array.isArray(c.names) ? c.names.join(', then ') : 'mudras')),
+  figures: (c) => (c.text ? 'Suggest for the figures scene: ' + c.text : 'Suggest a change to the figures scene') + ' (you take it or not, on the Figures tab)',
   copilot_next: () => 'Ask the co-pilot for another idea',
+  livehands: (c) => (c.ask ? 'Ask you to switch the hands\' camera on' : c.trigger ? (c.trigger.do === 'none' ? 'The gesture ' + c.trigger.gesture + ' does nothing any more' : 'When you show ' + c.trigger.gesture + ': ' + (c.trigger.do === 'column' ? 'column ' + (Number(c.trigger.column) + 1) : c.trigger.do === 'next' ? 'the next column' : c.trigger.do === 'cast' ? 'cast' : 'the look ' + c.trigger.look))
+    : c.mode ? 'Drawn hands: ' + ({ free: 'free', follow: 'follow yours', mudra: 'hold your mudra' }[c.mode] || c.mode) : c.mudra !== undefined ? (c.mudra ? 'Drawn hands hold the mudra ' + c.mudra : 'Let go of the mudra')
+      : c.play !== undefined ? (c.play ? 'Play the movement ' + c.play : 'Stop the movement') : c.record !== undefined ? (c.record ? 'Record your hands as ' + c.record : 'Stop recording your hands') : 'Switch the hands\' camera off'),
   humanfly: (c) => (c.on === false ? 'Switch flying by hand off' : c.stop ? 'Stop the hand flight where it is' : c.reset ? 'Put back what was flown by hand'
     : c.axes ? 'Fly the ' + (c.mode || 'camera or model') + ' by hand' + (c.for_s ? ' for ' + num(c.for_s) + ' seconds' : '') : 'Set up flying by hand' + (c.mode ? ' (' + c.mode + ')' : '')),
   mudra: (c) => {
@@ -126,6 +131,7 @@ const TABLE = {
     record: 'Record a video of the theme show, ' + num(c.seconds) + ' seconds long, with its credits beside it' }[c.op] || 'Change the theme show'),
   showpilot: (c) => (c.on === true ? 'Start the Full show' + (c.style ? ' (' + c.style + ')' : '') + (c.scene_bars ? ', a new scene every ' + num(c.scene_bars) + ' bars' : '') : 'Stop the Full show'),
   column_set: (c) => 'Make column ' + n1(c.column) + ' of deck ' + n1(c.deck) + (has(c, 'launch_unit') ? ' launch' + unitWords(c.launch_unit) : has(c, 'room') ? (c.room ? ' bring a Room look along' : ' leave the Room look as it is') : ' follow the launch unit of the whole show'),
+  fairy: (c) => ({ peek: 'A fairy looks out', cross: 'A fairy flies across', wave: 'A fairy waves', land: 'A fairy sits down', sleep: 'A fairy falls asleep', caught: 'A fairy is caught peeking', chase: 'Two fairies chase each other', hands: 'Two fairies take hands', whisper: 'Two fairies whisper', whirl: 'The fairies whirl', hide: 'The fairies hide' }[c.act] || 'A fairy does something') + (c.at ? ' at ' + q(c.at) : '') + (c.to ? ', then ' + q(c.to) : ''),
   room_go: () => 'Change the Room look, through a transition',
   hands_play: (c) => (c.do ? `Hands: ${c.do}${c.at ? ' on ' + c.at : ''}` : c.on === false ? 'Hands stop playing with the room' : 'Hands play with the room'),
   slot_from_generator: (c) => 'Put the generated picture ' + q(c.generator) + ' in ' + cellOf(c),

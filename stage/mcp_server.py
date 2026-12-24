@@ -73,6 +73,7 @@ SAFETY_ACTIONS = ("blackout_on", "blackout_off", "freeze_on", "freeze_off")
 FLY_ACTIONS = ("state", "on", "off", "mode", "move", "stop", "reset", "idle")     # stage_fly (stage.humanfly)
 ANCHOR_ACTIONS = ("state", "place", "find", "set", "clear")                       # stage_anchors (stage.anchors)
 THEME_ACTIONS = ("state", "plan", "set", "start", "stop", "skip", "back", "hold", "release", "reorder", "record")   # stage_theme (stage.themedesk)
+FIGURE_ACTIONS = ("state", "say", "change", "drop", "set")                       # stage_figures (stage.play.desk)
 THEME_PLAN_WAIT_S = 20.0             # how long stage_theme waits for a storyboard before it says "still planning"
 THEME_POLL_S = 0.25            # ...looking at the stage's theme state this often
 # Commands an agent may always send: they only touch the PREVIEW (the cue) or what the panel shows. `cancel` and
@@ -83,7 +84,7 @@ _CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_fr
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",
-         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_fly", "stage_hands_play", "stage_anchors", "stage_safety", "stage_broadcast")
+         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_figures", "stage_fly", "stage_hands", "stage_hands_play", "stage_anchors", "stage_safety", "stage_broadcast")
 MANUAL_SECTIONS = {"paths": "CONTROL PATHS", "commands": "COMMANDS", "effects": "EFFECTS", "generators": "GENERATORS",
                    "motions": "MOTIONS", "selections": "SELECTIONS", "timeline": "TIMELINE", "blends": "BLENDS",
                    "drivers": "DRIVERS", "examples": "EXAMPLES"}
@@ -94,6 +95,15 @@ INSTRUCTIONS = (
     "stage_state and stage_look, propose by cueing (stage_cue) and by editing NEXT (stage_set, stage_command), and let "
     "the human press GO unless this stage allows you to act live. Layers, columns and decks count from 0 (the panel "
     "shows them from 1). Change little at a time; never fight the human's own moves.")
+
+
+def _figure_words():
+    """The words of stage_figures, from the program itself (stage.play.words); without OpenCV or numpy the tool still says something true."""
+    try:
+        from .play.words import manual
+        return manual()
+    except Exception:                                                  # noqa: BLE001
+        return "Example: When the bass drops the fairy hides behind the biggest plant, and it trembles."
 
 
 class StageError(Exception):
@@ -165,6 +175,9 @@ def discover_local(state_dir, token, name="local"):
 
 
 # ------------------------------------------------------------------------------------------------ palette
+HANDS_ACTIONS = ("state", "ask", "off", "mode", "mudra", "gesture", "record", "stop_record", "play", "stop")      # stage_hands (stage.livehands)
+
+
 def palette_from_image(data, n=5):
     """Dominant colours of an image (bytes of a JPEG or PNG): {colors: [{hex, share}], brightness, warmth}, largest share
     first. Cheap (the picture is shrunk to 64 px first). None when Pillow is missing or the bytes are not an image."""
@@ -391,6 +404,11 @@ class Hub:
             if set(c) == {"cmd", "stop"} and c["stop"] is True:
                 return c                                                 # so is stopping a move where it is
             self._need_live(s, "humanfly (it moves the output at once and changes what the operator's keys do)")
+            return c
+        if name == "livehands":                                          # a person's own hands (stage.livehands): asking for the camera is always allowed
+            if set(c) == {"cmd", "ask"}:
+                return c
+            self._need_live(s, "livehands (it changes the drawn hands, and what a person's gestures do, at once)")
             return c
         if name == "slot_from_source":
             self._screen_source(s, c)
@@ -659,6 +677,10 @@ class Hub:
         hf = live.get("humanfly") or {}                # hands-on flying (stage.humanfly): while a human has the controls, leave that model's camera and pose alone
         out["fly_by_hand"] = dict(on=bool(hf.get("on")), mode=hf.get("mode") or "camera", human_has_controls=bool(hf.get("active")),
                                   target=hf.get("target"), idle_s=hf.get("idle_s"))
+        lh = live.get("livehands") or {}               # a person's hands seen by a camera (stage.livehands): words and numbers, never a picture
+        if lh.get("available"):
+            out["hands"] = dict(camera_on=bool(lh.get("on")), mode=lh.get("mode"), person_has_hands=bool(lh.get("person_has_hands")),
+                                **{k: (h.get("gesture") if (h := (lh.get("hands") or {}).get(k) or {}).get("seen") else None) for k in ("left", "right")})
         flying = (live.get("health") or {}).get("flying")
         if flying:                                   # models being flown through: where in the segment the camera is (0..1)
             out["flying"] = flying
@@ -893,7 +915,7 @@ class Hub:
             ("nobody is moving " + str(f.get("target")) if f.get("target") else "no 3D model is playing")
         return f"fly by hand: on ({f.get('mode')}); {who}"
 
-    def tool_hands(self, stage=None, on=None, things=None, do=None, at=None, when="bar", hand=None):
+    def tool_hands_play(self, stage=None, on=None, things=None, do=None, at=None, when="bar", hand=None):
         self.caller(tool="stage_hands_play")
         s = self.stage(stage)
         c = dict(cmd="hands_play", **{k: v for k, v in (("on", on), ("things", things), ("do", do), ("at", at), ("hand", hand)) if v is not None})
@@ -938,6 +960,51 @@ class Hub:
         return self._finish(text, failed)
 
     @staticmethod
+    def _hands_text(s, p):
+        """What Live hands sees and does, as text."""
+        if not p.get("available"):
+            return f"stage {s.name}: {p.get('status') or 'Live hands is not available'}"
+        out = [f"stage {s.name}: camera {'on' if p.get('on') else 'off (only a person switches it on; action ask asks for it)'}. {p.get('status')}",
+               f"mode {p.get('mode')}" + (f", mudra held: {p['mudra']}" if p.get("mudra") else "") + (f", plays the movement {p['playing']}" if p.get("playing") else "")
+               + (", A PERSON'S HANDS MOVE THE DRAWN ONES NOW: mode, mudra, play, stop and off are refused" if p.get("person_has_hands") else "")]
+        for k in ("left", "right"):
+            h = (p.get("hands") or {}).get(k) or {}
+            out.append(f"{k} hand: " + (f"{h['gesture']}; open {h['open']}, height {h['height']}, across {h['across']} (0 left .. 1 right), speed {h['speed']}, palm {h['palm']}; fingers "
+                                        + ", ".join(f"{f} {v}" for f, v in h["fingers"].items()) if h.get("seen") else "not seen"))
+        for r in p.get("recent") or ():
+            out.append(f"{r['ago']} s ago: {r['hand']} {r['gesture']}" + (f" -> {r['did']}" if r.get("did") else ""))
+        out.append("gestures that do something: " + ("; ".join(f"{t['gesture']} ({t['hand']} hand) -> {t['says']}" for t in p.get("triggers") or ()) or "none"))
+        out.append("recorded movements: " + (", ".join(p.get("moves") or ()) or "none") + (f"; recording {p['recording']['name']}, {p['recording']['seconds']} s" if p.get("recording") else ""))
+        return "\n".join(out)
+
+    def tool_hands(self, stage=None, action="state", mode=None, mudra=None, gesture=None, hand="any", do=None, column=None, transition=None, look=None, to=None, name=None):
+        self.caller(tool="stage_hands")
+        s = self.stage(stage)
+        if action not in HANDS_ACTIONS:
+            raise StageError("action must be one of " + ", ".join(HANDS_ACTIONS))
+        if action == "state":
+            return self._hands_text(s, self.live(s).get("livehands") or {})
+        need = dict(mode=("mode", mode), mudra=("mudra", mudra), gesture=("gesture and do", gesture and do), record=("name", name), play=("name", name)).get(action)
+        if need is not None and not need[1]:
+            raise StageError(f"action {action} needs {need[0]}")
+        c = dict(cmd="livehands")
+        if action == "ask":
+            c["ask"] = True
+        elif action == "off":
+            c["on"] = False
+        elif action == "gesture":
+            t = dict(gesture=gesture, hand=hand, do=do, column=column, transition=transition, look=look, to=to)
+            c["trigger"] = {k: v for k, v in t.items() if v is not None}
+        elif action == "stop_record":
+            c["record"] = False
+        elif action == "stop":
+            c.update(play="", mudra="")
+        else:
+            c[action] = dict(mode=mode, mudra=mudra, record=name, play=name)[action]
+        text, failed = self.run(s, [c])
+        return self._finish(text, failed)
+
+    @staticmethod
     def _theme_text(s, th):
         """The theme show of one stage as text: the storyboard, what runs, what is wrong."""
         th = th if isinstance(th, dict) else {}
@@ -970,6 +1037,62 @@ class Hub:
             lines.append(f"note: {n}")
         lines.append("local model for planning: " + ("available (planner model)" if th.get("model") else "not attached (planner rules)"))
         return f"stage {s.name}: " + "\n".join(lines)
+
+    def tool_figures(self, stage=None, action="state", text=None, rule=None, scene=None, why=None):
+        """What an agent sends becomes a suggestion in the panel, or the scene itself where the person allows it: the Stage decides (stage.play.desk). Never on the wall."""
+        self.caller(tool="stage_figures")
+        s = self.stage(stage)
+        if action not in FIGURE_ACTIONS:
+            raise StageError("action must be one of " + ", ".join(FIGURE_ACTIONS), category="invalid")
+        d = self._figures_doc(s)
+        if action == "state":
+            return self._figures_text(d)
+        c = dict(cmd="figures", op=action, base=d.get("rev"))
+        try:
+            if action in ("say", "change") and (not isinstance(text, str) or not text.strip()):
+                raise ValueError(f"action {action} needs text: a plain sentence, e.g. When the bass drops the fairy hides behind the biggest plant")
+            if action in ("change", "drop") and (isinstance(rule, bool) or not isinstance(rule, int)):
+                raise ValueError(f"action {action} needs rule: the rule's number, from 1")
+            if action == "set":
+                from .play.scene import clean
+                c["scene"] = clean(scene)
+        except ValueError as ex:
+            raise StageError(str(ex), category="invalid") from None
+        c.update({k: v for k, v in dict(text=text, rule=rule, why=why).items() if v is not None and k in dict(say=("text", "why"), change=("text", "rule", "why"), drop=("rule", "why"), set=("why",))[action]})
+        before = {i["n"] for i in d.get("ideas") or []}
+        answer, failed = self.run(s, [], extra=[c])
+        if failed:
+            raise StageError(answer)
+        d = self._figures_doc(s, not_rev=d.get("rev"))
+        new = [i for i in d.get("ideas") or [] if i["n"] not in before]
+        if new:
+            return "suggested; the person sees it in the Figures tab and takes it or not:\n" + "\n".join(f"{k}. " + "".join(w[1] for w in r["words"]) for k, r in enumerate(new[-1]["words"], 1))
+        return "done, the working scene is now:\n" + self._figures_text(d)
+
+    def _figures_doc(self, s, not_rev=None):
+        end = time.monotonic() + 3.0
+        while True:
+            d = self._http(s, "/api/figures")                          # the Stage makes it while somebody reads it: the first answer may be empty
+            if isinstance(d, dict) and d.get("scene") and d.get("rev") != not_rev or time.monotonic() > end:
+                return d if isinstance(d, dict) else {}
+            time.sleep(0.1)
+
+    @staticmethod
+    def _figures_text(d):
+        if not d.get("scene"):
+            raise StageError("this Stage gives no figures scene (an older version, or it is still starting)")
+        said = lambda words: ["".join(w[1] for w in r["words"]) for r in words]
+        room = d.get("room") or {}
+        things = {}
+        for t in room.get("things") or []:
+            things.setdefault(t["kind"], []).append(t["name"])
+        L = [f"scene \u201c{d['scene']['name']}\u201d, " + ("on the wall" if d.get("wall") and d.get("same") else "on the wall in an older version" if d.get("wall") else "not on the wall")] + [f"{i}. {x}" for i, x in enumerate(said(d["words"]), 1)]
+        L.append("things in the " + ("mapped room" if room.get("real") else "made-up test room") + ": " + ("; ".join(f"{k}: {', '.join(v)}" for k, v in things.items()) or "not known yet"))
+        L.append("your changes go " + ("straight into the working scene, unless the person changed it in the last seconds" if d.get("allow") else "to the person as a suggestion"))
+        for i in d.get("ideas") or []:
+            L.append(f"waiting suggestion {i['n']}: " + " ".join(said(i["words"])))
+        L.append("as data: " + json.dumps(d["scene"], separators=(",", ":")))
+        return "\n".join(L)
 
     def tool_theme(self, stage=None, action="state", theme=None, chapters=None, chapter_bars=None, advance=None, planner=None, plan=None,
                    order=None, seconds=None, music=None, loop=None):
@@ -1280,6 +1403,10 @@ def build_server(hub, name="entheoloom-stage"):
         except Exception as ex:                      # never crash the server: report it to the agent
             raise ToolError(f"{type(ex).__name__}: {str(ex)[:200]}") from None
 
+    try:
+        from .livehands.gesture import GESTURES, MUDRAS, TRANSITIONS, WORDS
+    except ImportError:                              # a program without Live hands: the tool is there and says so
+        GESTURES, MUDRAS, TRANSITIONS, WORDS = ("fist",), ("gyan",), ("fade",), {}
     StageName = Annotated[Optional[str], Field(description="Stage name from stage_list; default: the first stage.")]
     Target = Annotated[Literal["next", "live"], Field(description="next (default): edit what GO will launch, the output does not "
                                                                   "move. live: change the output now (only if this stage allows it).")]
@@ -1356,6 +1483,9 @@ def build_server(hub, name="entheoloom-stage"):
         same validators as the built-in assistant; edits go to NEXT unless target is live on a live-allowed stage.
         A clip that is not playing has no NEXT copy: filling, clearing or editing such a cell changes the show at once
         and needs a live-allowed stage, as do cancel, undo and deck changes. Cameras need the stage's camera flag.
+        Fairies live behind the mapped things, over any look: {"cmd": "set", "path": "comp/fairy_on", "value": 1}; one act now,
+        also while they are off: {"cmd": "fairy", "act": "peek", "at": "big leaf", "when": "bar"} (acts peek, cross with "to",
+        wave, land, sleep, whirl, hide, caught; for two: chase, hands, whisper; things by name or words). Seen on the projector, not in the preview.
         Show files, settings, recording, mapping, OSC, blackout and master are never accepted."""
         return guard(hub.tool_command, stage, commands, target, ctx=ctx)
 
@@ -1402,7 +1532,33 @@ def build_server(hub, name="entheoloom-stage"):
         """Two drawn hands come out of the wall and play with the real room: they touch its walls, leaves, pots and tables on the beat, and the light on what they touch answers.
         Once on they choose by themselves, with rests; `do` asks for one action, e.g. knock on the back wall on the next bar. With no argument but the stage it says what they do and
         which things there are. How lively and how often each action comes: stage_set comp/room_play_life and comp/room_play_<action>, 0..1. Changes the output at once, so it needs a live-allowed stage."""
-        return guard(hub.tool_hands, stage, on, things, do, at, when, hand, ctx=ctx)
+        return guard(hub.tool_hands_play, stage, on, things, do, at, when, hand, ctx=ctx)
+
+    @server.tool()
+    def stage_hands(action: Annotated[Literal[HANDS_ACTIONS], Field(description="state, ask, off, mode, mudra, gesture, record, stop_record, play or stop.")],
+                    stage: StageName = None,
+                    mode: Annotated[Optional[Literal["free", "follow", "mudra"]], Field(description="mode: free (the drawn hands move by themselves; gestures still count), follow (they do what the person's hands do) or mudra (they follow in place, and hold the clean form of the last mudra shown).")] = None,
+                    mudra: Annotated[Optional[Literal[tuple(MUDRAS)]], Field(description="mudra: the drawn hands hold this one, without a camera, until stop. " + "; ".join(f"{k}: {v}" for k, v in WORDS.items()) + ".")] = None,
+                    gesture: Annotated[Optional[Literal[GESTURES]], Field(description="gesture: what the person will show. push is a fast push of the open palm at the camera.")] = None,
+                    hand: Annotated[Literal["any", "left", "right"], Field(description="gesture: whose hand, the person's own left or right.")] = "any",
+                    do: Annotated[Optional[Literal["column", "next", "look", "cast", "none"]], Field(description="gesture: column launches `column`; next launches the next column that has clips; look puts a saved look on `to`; cast sends the hands' light wave out; none takes the gesture's action away.")] = None,
+                    column: Annotated[Optional[int], Field(ge=0, description="gesture, do column: the column, from 0.")] = None,
+                    transition: Annotated[Optional[Literal[TRANSITIONS]], Field(description="gesture, do column or next: how it comes on.")] = None,
+                    look: Annotated[Optional[str], Field(description="gesture, do look: the look's id.")] = None,
+                    to: Annotated[Optional[str], Field(description="gesture, do look: layer/<n> or clip/<deck>/<layer>/<column>.")] = None,
+                    name: Annotated[Optional[str], Field(description="record: a name for the movement; play: which one, as a loop.")] = None,
+                    ctx: Ctx = None):
+        """Live hands: a camera sees a person's two hands, and the hands drawn on the wall do the same. `state` tells you in
+        words and numbers what is seen (open, fist, point, two, horns, thumb up, pinch, a mudra, a push; height, speed), what
+        each gesture does and which movements are recorded; you never get a picture. You cannot switch the camera on: `ask`
+        puts a question on the panel, and the person presses the button (then read `state` again; do not ask repeatedly).
+        `gesture` sets what happens when the person shows a gesture; it stays set, is listed in the panel, and one gesture
+        does one thing. Set only what the person asked for, and tell them what you set. `record` ... `stop_record` keeps what
+        their hands do; `play` repeats it as a loop and `mudra` holds one, both without a camera; `stop` ends both. The
+        person's hands go first: while they move the drawn ones (person_has_hands), mode, mudra, play, stop and off are
+        refused; do not retry, wait. The drawn hands are only visible with comp/room_on 1, comp/room_kind 6 and
+        comp/room_hands 1 or 2. state and ask are always allowed; the rest needs a live-allowed stage."""
+        return guard(hub.tool_hands, stage, action, mode, mudra, gesture, hand, do, column, transition, look, to, name, ctx=ctx)
 
     @server.tool()
     def stage_theme(action: Annotated[Literal[THEME_ACTIONS], Field(description="state, plan, set, start, stop, skip, back, hold, release, reorder or record.")],
@@ -1426,6 +1582,19 @@ def build_server(hub, name="entheoloom-stage"):
         credits file beside it. `state` shows the storyboard and where the show is. plan, set and state change nothing
         that is shown; every other action needs a live-allowed stage."""
         return guard(hub.tool_theme, stage, action, theme, chapters, chapter_bars, advance, planner, plan, order, seconds, music, loop, ctx=ctx)
+
+    @server.tool()
+    def stage_figures(action: Annotated[Literal[FIGURE_ACTIONS], Field(description="state: read the scene and the room's things; say: add rules; change: say one rule anew; drop: remove one; set: a whole scene as data.")],
+                      stage: StageName = None,
+                      text: Annotated[Optional[str], Field(description="say, change: plain sentences, one rule each. " + _figure_words())] = None,
+                      rule: Annotated[Optional[int], Field(description="change, drop: the rule's number, from 1, as state shows it.")] = None,
+                      scene: Annotated[Optional[dict], Field(description="set: the whole scene in the form that state shows as data; for sizes, colours and looks, which sentences do not say.")] = None,
+                      why: Annotated[Optional[str], Field(description="One short sentence for the person: why you suggest this.")] = None,
+                      ctx: Ctx = None):
+        """Figures that play with the really mapped room: a fairy that hides behind a leaf, a light that knocks on the wall, a 3D model that pushes out of it. Everything is made of plain
+        sentences, and the person sees exactly the same sentences. What you send becomes a suggestion in the panel's Figures tab until the person takes it (or goes straight into the working scene where
+        they allow that). A person's own change always wins. It never puts anything on the wall: the person does that, or keeps the scene in a cell, which you can then cue like any clip. Read `state` first."""
+        return guard(hub.tool_figures, stage, action, text, rule, scene, why, ctx=ctx)
 
     @server.tool()
     def stage_anchors(action: Annotated[Literal[ANCHOR_ACTIONS], Field(description="state, place, find, set or clear.")],

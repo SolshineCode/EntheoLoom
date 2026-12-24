@@ -272,6 +272,8 @@ class OutputView:
         self._over, self._warmed, self._ran = None, False, False       # the wall of a `blocks` transition, which may lie over any look
         self._blocks, self.block_rays = None, 2            # the living wall: made when it is first shown; samples a pixel
         self._neon = None                                  # neon contours, made when first shown
+        self._figures = None                               # scenes of figures (stage.play.draw), made when first shown
+        self._fairy, self._fairy_said = None, ""           # (what hides them, their painter), made when the first one is seen
         self._forms, self._form_said = None, ""            # the looks on the measured form: made when one is first shown
         self._ways_tex = None                              # ... and of the insides of the things
         self._near = self._near_tex = None                 # the room look's distances: made when it is first switched on
@@ -316,7 +318,7 @@ class OutputView:
             return "skip"
         sset = o.set
         blend_on = _out.blend_active(o.blend)
-        if sset.surfaces or blend_on or self._room_on():
+        if sset.surfaces or blend_on or self._room_on() or self._fairies_on():
             mode = self._draw_mapped(o, target, fw, fh, blend_on, self._now())
         else:
             self._blend(self.program_tex, target, fw, fh, ((0.0,) * 4, (1.0,) * 4, (0.0,) * 4))
@@ -345,6 +347,12 @@ class OutputView:
         if self._forms is not None:
             self._forms.release()
             self._forms = None
+        if self._figures is not None:
+            self._figures.release()
+            self._figures = None
+        for part in self._fairy or ():
+            part.release()
+        self._fairy = None
         if self._over is not None:
             self._over.release()
             self._over = None
@@ -371,6 +379,10 @@ class OutputView:
     def _room_on(self):
         r = getattr(self.store, "room", None)
         return r is not None and (r.on or (r.soon == "room" and not r.lean))
+
+    def _fairies_on(self):
+        s = getattr(self.store, "fairies", None)
+        return s is not None and s.showing and self.owner is self
 
     def _room(self, sset, size=None):
         """This frame's room look for the surface pass, or None. The distances are worked out beside the show; until the first ones are
@@ -546,6 +558,29 @@ class OutputView:
         s = M.settings(r.values, f, r.t, r.phase, r.beat, calm=bool(getattr(self.store, "limited", False)))
         return {n: self._forms.draw(f, size, k, s) for k, n in _room.FORMS.items() if n in wanted}
 
+    def _fairies(self, target, fw, fh, o):
+        """Small ones that live behind the mapped things, over whatever is shown (stage.mapping.fairies). On the main window's output, whose things they know. Never the reason for a broken frame."""
+        s = getattr(self.store, "fairies", None)
+        if s is None or not s.showing or self._fairy == () or s.level <= DARK or self.owner is not self or getattr(self.store, "dark", False):
+            return
+        try:
+            got = s.picture(tuple(o.size))
+            if got is None or got[0] is None and got[1] is None:
+                return
+            if self._fairy is None:
+                from . import fairy_draw, hiding
+                self._fairy = ()                             # a card that refuses their programs is not asked again in every frame
+                veil = hiding.Veil(self.ctx)
+                self._fairy = (veil, fairy_draw.Painter(self.ctx, veil))
+            self._fairy[0].load(s.life.cover)
+            target.use()
+            self._fairy[1].draw(tuple(o.size), (int(fw), int(fh)), *got, level=s.level, margin=s.values["fairy_edge"])
+        except Exception as ex:
+            said = f"{type(ex).__name__}: {ex}"[:200]
+            if said != self._fairy_said:
+                self._fairy_said = said
+                self.log(f"[stage] fairies: {said}")
+
     def _load_ways(self, a):
         t = self._ways_tex
         if t is not None and (a is None or t.size != (a.shape[1], a.shape[0])):
@@ -570,6 +605,31 @@ class OutputView:
             self.ctx.viewport = (0, 0, fw, fh)
             target.clear(0.0, 0.0, 0.0, 1.0)
             return "mapped"
+        mode = self._draw_surfaces(o, target, fw, fh, blend_on, now)
+        if self.owner is self and getattr(self.store.room, "scenes", None) and mode == "mapped":
+            self._scenes(target, (int(fw), int(fh)))
+        return mode
+
+    def _scenes(self, target, size):
+        """Figures over everything on the wall, at the projector's own places. Never the reason for a broken frame."""
+        try:
+            if self._figures is None:
+                from ..play.draw import Drawer
+                self._figures = Drawer(self.ctx, getattr(self.store, "models_dir", None), plain=bool(self.store.room.lean))
+            for show, much in self.store.room.scenes:
+                tex = self._figures.draw(show, size) if much > 0.002 else None
+                if tex is not None:
+                    self._figures.lay(tex, target, size, min(much, 1.0) * self.owner.master)
+        except Exception as ex:
+            self._say_once(f"figures: {type(ex).__name__}: {ex}")
+
+    def _say_once(self, text):
+        said = self.__dict__.setdefault("_said", set())
+        if text[:120] not in said and len(said) < 16:
+            said.add(text[:120])
+            self.log(f"[stage] {text}")
+
+    def _draw_surfaces(self, o, target, fw, fh, blend_on, now):
         draw_set = self._draw_set(o)
         self.surf.level = level = self.owner.master
         try:
@@ -581,12 +641,14 @@ class OutputView:
             if blend_on:
                 tex, fbo = self._mapped_target(fw, fh)
                 self.surf.render(draw_set, self.program_tex, fbo, (fw, fh), self.t)
+                self._fairies(fbo, fw, fh, o)
                 w, g, lift = blend_uniforms(o, fw, fh)
                 if level <= DARK:                          # at master 0 the audience sees nothing: the lifted black goes out too
                     lift = (0.0,) * 4
                 self._blend(tex, target, fw, fh, (w, g, lift))
             else:
                 self.surf.render(draw_set, self.program_tex, target, (fw, fh), self.t)
+                self._fairies(target, fw, fh, o)
             self.gate.ok()
             if self.surf.warp_error != self._warp_said:    # a curved surface the GPU refused is drawn as its plain quad
                 self._warp_said = self.surf.warp_error
@@ -768,7 +830,7 @@ class MappingOutput(OutputView):
         sset = o.set
         blend_on = _out.blend_active(o.blend)
         now = self._now()
-        path = self.gate.plan((fw, fh), bool(sset.surfaces) or blend_on or self._room_on(), True, now)
+        path = self.gate.plan((fw, fh), bool(sset.surfaces) or blend_on or self._room_on() or self._fairies_on(), True, now)
         if path == "skip":
             return "skip"
         if path == "mapped":
