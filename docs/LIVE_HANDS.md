@@ -31,6 +31,7 @@ Hold your hands so that the camera sees them whole, half a metre to two metres a
   the wall beside the middle, keep to their own side, and never leave the picture.
 - When a hand leaves the camera's picture, the drawn one eases back into its own movement within about a second, and comes back
   just as softly. A few lost pictures are ridden out.
+- **Forecast** (on at first): on, a hand that moves calmly trails less, but may go a little too far when it stops suddenly; off, it trails more, but never goes past the place where yours stops.
 - **A push casts**: a fast push of the open palm at the camera sends the light wave out of the drawn hands.
 
 BLACKOUT stays black, FREEZE holds the drawn hands still (a gesture still launches, like a key would), and the flash limiter is not touched.

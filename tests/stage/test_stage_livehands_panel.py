@@ -60,6 +60,17 @@ def test_a_plain_sentence_says_which_program_reads_the_hands(view):
     line.wait_for(state="hidden")
 
 
+def test_the_forecast_has_a_switch_with_a_sentence_for_each(view):
+    page, mock, _, _ = view
+    says = page.locator('[data-ui="hands.forecast_says"]')
+    page.wait_for_function("document.querySelector('[data-ui=\"hands.forecast_says\"]').textContent.startsWith('Forecast on:')")
+    for on, word in ((False, "off"), (True, "on")):
+        page.locator('[data-ui="hands.forecast"]').click()
+        assert wait_for(lambda: mock.livehands.c["forecast"] is on)
+        page.wait_for_function("(w) => document.querySelector('[data-ui=\"hands.forecast_says\"]').textContent.startsWith('Forecast ' + w)", arg=word)
+    assert says.is_visible()
+
+
 def test_mode_mirror_and_a_gesture_can_be_set_and_taken_away(view):
     page, mock, _, _ = view
     page.locator('[data-mode="mudra"]').click()

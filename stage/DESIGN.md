@@ -3676,7 +3676,7 @@ a forearm for which the wrist bends little.
 **Gestures.** `gesture.fits` gives each shape the value of its worst part; a shape needs 0.64 and 0.15 more than the next one, else it is `unsure`, which never starts anything.
 `check.Check` is the guided series; `signs.References.learn` takes a person's own open hand, fist and touches from it, and refuses what makes no sense.
 
-**The command** `livehands`: {on, camera, mode: free|follow|mudra, mirror, follow: both|left|right, smoothing, reach, push_casts, mudra, trigger: {gesture, hand, do:
+**The command** `livehands`: {on, camera, mode: free|follow|mudra, mirror, follow: both|left|right, smoothing, reach, push_casts, forecast, mudra, trigger: {gesture, hand, do:
 column|next|look|cast|none, column, transition, look, to}, record: name|false, play: name|"", delete, ask, check: start|short|stop, reference: use|forget}. Checked whole before anything changes.
 `on: true` and `camera` only from the panel or the keyboard. Anybody else (an agent, the Assistant, a script that does not say who it is) gets only on: false, mode, mudra, trigger, record, play and
 ask (`desk._may`): nothing that takes the hands away while a person's hands hold them, no camera off while a hand is in the picture, nothing a person has set, recorded or is recording. Settings keep everything but `on`. The live packet's `livehands` is words and numbers. A trigger's commands are submitted with

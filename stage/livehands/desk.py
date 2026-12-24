@@ -38,10 +38,10 @@ DO = ("column", "next", "look", "cast", "none")
 TRANSITIONS = G.TRANSITIONS
 AI = ("agent", "assistant", "mcp")
 PERSON = ("panel", "keyboard")
-KEYS = ("on", "camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "mudra", "trigger", "record", "play", "delete", "ask", "check", "reference")
+KEYS = ("on", "camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "forecast", "mudra", "trigger", "record", "play", "delete", "ask", "check", "reference")
 AI_KEYS = ("on", "mode", "mudra", "trigger", "record", "play", "ask")
-KEPT = ("camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "triggers", "references")      # remembered in settings.json; that it was on never is
-DEFAULTS = dict(camera=None, mode="follow", mirror=True, follow="both", smoothing=0.35, reach=0.8, push_casts=True, triggers=[], references={})
+KEPT = ("camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "forecast", "triggers", "references")      # remembered in settings.json; that it was on never is
+DEFAULTS = dict(camera=None, mode="follow", mirror=True, follow="both", smoothing=0.35, reach=0.8, push_casts=True, forecast=True, triggers=[], references={})
 ZERO = dict.fromkeys(SOURCES, 0.0)
 LOST, LOST_MOST = 0.28, 0.9    # seconds without a reading that a hand rides out before it lets go: at least; and at most, where a slow computer gives few readings
 GONE = 1.0                     # seconds: after that it comes back as a new hand, and what it shows counts as shown anew
@@ -110,7 +110,7 @@ def clean(c):
             raise ValueError(f"livehands: unknown field {str(k)[:32]!r}")
     out = {}
     for k, v in c.items():
-        if k in ("on", "mirror", "push_casts", "ask"):
+        if k in ("on", "mirror", "push_casts", "forecast", "ask"):
             out[k] = _bool(k, v)
         elif k == "camera":
             if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < 64):
@@ -624,7 +624,7 @@ class LiveHands:
             if self.c["mode"] != "free" and self.c["follow"] in ("both", s) and seen[s] and row is not None:
                 goal = row.copy()
                 goes, ahead = people[s].goes, min(max(now - people[s].t, 0.0), AHEAD)
-                lead = np.concatenate(goes) * ahead if goes is not None else np.zeros(5)
+                lead = np.concatenate(goes) * ahead if goes is not None and self.c["forecast"] else np.zeros(5)
                 d.lead = d.lead + (lead - d.lead) * (1 - math.exp(-dt / 0.05))      # where it will be by now, not where it was in the picture; it sets in and lets go softly
                 goal[26:28] += d.lead[:2]
                 goal[17:26] = (turn_of(d.lead[2:]) @ goal[17:26].reshape(3, 3)).reshape(-1)
@@ -768,7 +768,7 @@ class LiveHands:
         now, cam, c, d = self._now(), self.camera, self.c, sorted(self._delays)
         return dict(available=True, on=self.on, status=self.status(), engine=getattr(self._tracker, "engine", "") if self.on else "", engine_says=self.engine_says(), camera=c["camera"], shared=bool(self.on and cam.shared), light=self.light,
                     readings_per_s=round(self.rate, 1) if self.on else 0.0, delay_ms=round(d[len(d) // 2]) if d and self.on else None,
-                    mode=c["mode"], mirror=c["mirror"], follow=c["follow"], smoothing=c["smoothing"], reach=c["reach"], push_casts=c["push_casts"],
+                    mode=c["mode"], mirror=c["mirror"], follow=c["follow"], smoothing=c["smoothing"], reach=c["reach"], push_casts=c["push_casts"], forecast=c["forecast"],
                     hands={s: self._words(s) for s in SIDES}, person_has_hands=self.held_by_person(), mudra=self.mudra or None, playing=self.playing or None, moves=list(self.names),
                     check=self.check.packet(now) if self.check is not None else None, checked=self.checked["result"]["sums"] if self.checked else None, reference={s: list(r["own"]) for s, r in c["references"].items()},
                     recording=dict(name=self.record_name, seconds=round(self.recorder.seconds, 1)) if self.recorder is not None else None,

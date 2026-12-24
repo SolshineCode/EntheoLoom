@@ -2400,7 +2400,7 @@ class Engine(TimelineMixin, LooksMixin):
         return "the wall scan is using it" if am is not None and am.running else ""
 
     def _cmd_livehands(self, cid, c, ts):
-        """{on?, camera?, mode?: free|follow|mudra, mirror?, follow?: both|left|right, smoothing?, reach?, push_casts?, mudra?, trigger?: {gesture, hand?, do, ...}, record?: <name>|false,
+        """{on?, camera?, mode?: free|follow|mudra, mirror?, follow?: both|left|right, smoothing?, reach?, push_casts?, forecast?, mudra?, trigger?: {gesture, hand?, do, ...}, record?: <name>|false,
         play?: <name>|"", delete?, ask?}: only a person switches the camera on (stage.livehands.desk says who may do what). Off at every start; the rest is remembered."""
         if self.livehands is None:
             raise ValueError(_hands_missing(self.lean_active))

@@ -494,3 +494,12 @@ def test_turns_as_an_axis_go_there_and_back():
         a = turn_of(rng.normal(size=3))
         assert np.allclose(turned_by(a, turn_of(v) @ a), v, atol=1e-6)
     assert np.allclose(turned_by(np.eye(3), np.eye(3)), 0)
+
+
+def test_the_forecast_can_be_switched_off_by_the_person_and_that_is_remembered(tmp_path, monkeypatch):
+    way = lambda t: 0.12 * math.sin(2 * math.pi * 0.7 * t)
+    assert D.DEFAULTS["forecast"] is True and D.clean_kept(dict(forecast="x"))["forecast"] is True and D.clean_kept(dict(forecast=False))["forecast"] is False
+    plain = wave(tmp_path, way, ahead=0.0)[1]
+    monkeypatch.setitem(D.DEFAULTS, "forecast", False)
+    assert np.allclose(wave(tmp_path, way)[1], plain, equal_nan=True)
+    assert Rig(tmp_path).d.packet()["forecast"] is False

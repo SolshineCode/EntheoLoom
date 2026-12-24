@@ -52,6 +52,8 @@ function build() {
   v.smooth = plainSlider({ label: 'Smoothing', lo: 0, hi: 1, step: 0.01, value: 0.35, format: pct, onInput: (x) => sender.sendCoalesced('hands:smoothing', { cmd: 'livehands', smoothing: x }) });
   v.reach = plainSlider({ label: 'How far they follow', lo: 0, hi: 1, step: 0.01, value: 0.8, format: pct, onInput: (x) => sender.sendCoalesced('hands:reach', { cmd: 'livehands', reach: x }) });
   v.push = btn('A push casts', () => hands({ push_casts: !(packet() || {}).push_casts }), 'toggle', { 'aria-pressed': 'true', title: 'A fast push of the open palm at the camera sends the light wave out of the drawn hands.' });
+  v.fore = btn('Forecast', () => hands({ forecast: !(packet() || {}).forecast }), 'toggle', { 'aria-pressed': 'true', 'data-ui': 'hands.forecast', title: 'Foretells a moving hand\'s place and turn for a tenth of a second. Not the fingers.' });
+  v.foreSays = h('p', { class: 'dim', 'data-ui': 'hands.forecast_says' });
   v.hidden = h('p', { class: 'osc-warn', hidden: true }, 'The drawn hands are not on the wall now. ',
     btn('Show them', () => { for (const [k, x] of [['room_on', 1], ['room_kind', 6], ['room_hands', 2]]) cmd({ cmd: 'set', path: 'comp/' + k, value: x }); }, '', { title: 'Switch on the neon look with a pair of hands (Mapping, Room look).' }));
   v.seen = ['left', 'right'].map((s) => h('p', { class: 'hands-seen', 'data-hand': s }));
@@ -85,7 +87,7 @@ function build() {
       h('h4', { text: 'How well does it read my hands?' }), h('div', { class: 'setup-line' }, v.check, v.short), v.sums, h('div', { class: 'setup-line' }, v.use, v.forget), v.refs),
     h('div', { class: 'hands-col' },
       h('div', { class: 'row-inline', role: 'group', 'aria-label': 'What the drawn hands do', 'data-ui': 'hands.mode' }, v.modes), v.hidden,
-      h('div', { class: 'setup-line' }, v.mirror, lab('Follow', v.follow.el), v.push), v.smooth.el, v.reach.el,
+      h('div', { class: 'setup-line' }, v.mirror, lab('Follow', v.follow.el), v.push, v.fore), v.foreSays, v.smooth.el, v.reach.el,
       h('h4', { text: 'When I show a gesture' }),
       h('div', { class: 'setup-line' }, v.ges.el, v.whose.el, v.do.el, v.colLab, v.lookLab, v.toLab, v.wayLab, add), v.list, v.recent,
       h('h4', { text: 'Movements' }), h('div', { class: 'setup-line' }, v.name, v.rec), v.moves));
@@ -192,7 +194,8 @@ function paint() {
   setText(v.engine, p.engine_says || '');
   v.engine.hidden = !p.engine_says;
   v.modes.forEach((b) => press(b, b.dataset.mode === p.mode));
-  press(v.mirror, p.mirror); press(v.push, p.push_casts);
+  press(v.mirror, p.mirror); press(v.push, p.push_casts); press(v.fore, p.forecast !== false);
+  setText(v.foreSays, p.forecast !== false ? 'Forecast on: a hand that moves calmly trails less, but may go a little too far when it stops suddenly.' : 'Forecast off: the drawn hand trails more, but never goes past the place where yours stops.');
   v.follow.set(p.follow); v.smooth.set(p.smoothing); v.reach.set(p.reach);
   const c = p.check;
   v.guide.hidden = !c;
