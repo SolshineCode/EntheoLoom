@@ -3,6 +3,7 @@
 import { h, btn, popover, closePopover } from './ui.js';
 import { cmd, getJson } from './api.js';
 import { S, on } from './state.js';
+import { safeTop } from './safe_top.js';
 
 let meters = null;
 
@@ -29,8 +30,9 @@ async function open() {
   const pop = popover(meters, body);
   if (!await fillInputs(body, closePopover)) return;
   // the list arrives after the popover was placed and is long: move it up so all of it is on the screen, and let it scroll in a short window
-  body.style.maxHeight = Math.max(120, window.innerHeight - 34) + 'px';
-  pop.style.top = Math.max(8, Math.min(parseFloat(pop.style.top) || 8, window.innerHeight - pop.offsetHeight - 8)) + 'px';
+  const top = safeTop() + 8;
+  body.style.maxHeight = Math.max(120, window.innerHeight - top - 26) + 'px';
+  pop.style.top = Math.max(top, Math.min(parseFloat(pop.style.top) || top, window.innerHeight - pop.offsetHeight - 8)) + 'px';
 }
 
 // The two lists (main sound, sidechain) into `body`, for the popover and for the Sound & MIDI tab. done() runs after a choice.

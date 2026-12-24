@@ -163,6 +163,13 @@ def _livehands(v):
         return clean_kept(None)
 
 
+def _picture_check(v):
+    if v is None:
+        return None
+    from .picturecheck import clean_kept
+    return clean_kept(v)
+
+
 def _spout_out(v):
     if v is None:
         return None
@@ -183,7 +190,7 @@ def _switch(name):
 
 
 CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), output_check=_switch("output_check"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag, flash_limit_auto=_switch("flash_limit_auto"), tempo_match=_tempo_match, reactivity=_reactivity,
-             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean, lights=_lights, spout_out=_spout_out, livehands=_livehands)
+             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean, lights=_lights, spout_out=_spout_out, livehands=_livehands, picture_check=_picture_check)
 
 
 class Settings:

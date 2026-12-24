@@ -3,7 +3,6 @@
 import { h, btn, makeSelect } from './ui.js';
 import { cmd } from './api.js';
 import { S, on } from './state.js';
-import { addSetupCard } from './setup.js';
 
 const KINDS = [['bright', 'White on black'], ['dim', 'Dim, for a dark room'], ['inverted', 'Black on white'], ['grid', 'Grid and circles (keystone)']];
 const TIP = 'Focus chart: letters, rings and fine lines on the projector, over the show, to turn the lens by. It is never recorded, never saved, and one press takes it off. BLACKOUT covers it.';
@@ -48,18 +47,6 @@ export function focusRow(where = 'panel') {
   paint();
   return row;
 }
-
-let card = null;
-addSetupCard({
-  order: 2,
-  build() {
-    card = h('section', { class: 'setup-card', 'aria-label': 'Focus chart' }, h('h3', { text: 'Focus chart' }), focusRow(),
-      h('p', { class: 'dim', text: 'To turn the projector’s lens by. It covers the show until you press again. The phone has the same switch.' }));
-    return card;
-  },
-  paint() {},
-  closed() { card = null; },
-});
 
 // the note on every tab while a chart is up
 export function initFocusNote(host) {
