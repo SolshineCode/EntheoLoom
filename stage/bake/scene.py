@@ -89,6 +89,7 @@ class Scene:
     bpm: float = 120.0
     layer: str = "whole"
     gesture: str = ""              # for "mudra": which one (stage.mapping.mudras); layer "hands" is the gesture alone, "whole" before a quiet set
+    glow: bool = False             # hands: light round them that swells with the beat, and rings that light up the set as they pass
     facing: bool = False           # the head keeps looking at the viewer; without it, it swings by seventeen degrees and stands square to its wall
     calm: bool = False             # the beat swells instead of striking
     values: dict = field(default_factory=dict)      # controls of the Room look that differ from the scene's own
@@ -156,6 +157,7 @@ class _Player:
         self.dt = self.secs / self.n
         self.v = scene.controls(size)
         self.rest = ctx.framebuffer([ctx.texture((4, 4), 4)])          # bound between two drawings: a look binds again what it found, and its own target may be gone by then
+        self._glow = None
         self._small = None                                             # what makes the pictures smaller
 
     def run(self, every, start=0):
@@ -261,7 +263,7 @@ void main(){
             s = B.settings(dict(v, room_strength=strength), g, st.t, dt, st.beat, model=st.model, rise=up, rays=1)                 # four or sixteen samples a pixel come from the size
             if self.s.model:                                                # the head sinks away; the wall goes on breathing
                 s["depth"] = v["room_depth"] * (1.0 + 0.55 * st.beat["bass"] + 0.25 * st.beat["level"])
-                s["push"], s["turn"] = up, self._look(beat, s["turn"])
+                s["push"], s["turn"], s["hollow"] = up, self._look(beat, s["turn"]), float(self.s.facing)
             self._stage(s, g)
             self.rest.use()
             b.draw(g, self.big if show else (64, 36), s)                 # nobody sees the run-up, only the blocks' places count
@@ -312,7 +314,7 @@ void main(){
                 run = dict(phase=i / max(self.n - 1, 1), shows=False, soft=0.35, x=0.0, y=0.0, dir=1)
                 self.rest.use()
                 s = dict(B.settings(v, g, st.t, self.dt, st.beat, model=st.model, run=run, rays=1), easy=float(self.s.calm))
-                s["turn"] = self._look(beat, s["turn"])
+                s["turn"], s["hollow"] = self._look(beat, s["turn"]), float(self.s.facing)
                 b.draw(g, size, s, None, run=run)
                 if i >= self.start and i % every == 0:
                     yield self._smaller(b.target[2], True)
@@ -334,7 +336,7 @@ void main(){
         st.sweeps.states = max(len(fronts), 1)
         if not still:
             from . import casting
-            self.casts = casting.Hands()
+            self.casts = casting.Hands(gentle=self.s.glow)
             st.sweeps.hands.show = self.casts.tell
         try:
             end = time.monotonic() + 120
@@ -380,6 +382,52 @@ void main(){
     def _neon(self, N, st, v, space):
         return N.settings(v, st.sweeps, st.t, space, (0.5, 0.52), "", st.sweeps.hands)
 
+    def _glowing(self, N, n, sset, s):
+        """The set and the hands drawn apart and laid together: a soft copy of the hands' own light behind them, and rings from the palms that light up the set."""
+        from . import casting
+        ctx = self.ctx
+        if self._glow is None:
+            prog = ctx.program(vertex_shader="#version 330\nvoid main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }",
+                               fragment_shader="""#version 330
+uniform sampler2D set_, hands; uniform vec4 palms; uniform vec2 wave[4]; uniform float swell; out vec4 o;
+float g(float x, float s){ x /= s; return exp(-x * x); }
+float grain(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void main(){
+    vec2 size = vec2(textureSize(set_, 0)), uv = gl_FragCoord.xy / size, z = vec2(size.x / size.y, 1.0), p = uv * z;
+    float r = min(length(p - vec2(palms.x, 1.0 - palms.y) * z), length(p - vec2(palms.z, 1.0 - palms.w) * z)), ring = 0.0;
+    for (int i = 0; i < 4; i++) ring += wave[i].y * g(r - wave[i].x, 0.10);
+    vec3 soft = vec3(0.0); float all_ = 0.0;
+    for (int i = 0; i < 24; i++) { float k = sqrt((float(i) + 0.5) / 24.0), a = float(i) * 2.399963, w = exp(-2.2 * k * k); soft += w * textureLod(hands, uv + 0.085 * k * vec2(cos(a), sin(a)) / z, 3.5).rgb; all_ += w; }
+    vec4 h = texelFetch(hands, ivec2(gl_FragCoord.xy), 0);
+    vec3 c = texelFetch(set_, ivec2(gl_FragCoord.xy), 0).rgb * (0.85 + 3.0 * ring);
+    c = c * (1.0 - h.a) + h.rgb * (1.05 + 0.35 * swell) + soft / all_ * (0.9 + 1.2 * swell) * (1.0 - 0.86 * h.a);
+    c = clamp((1.0 - exp(-1.25 * c)) / 0.92, 0.0, 1.0);
+    o = vec4(c + (0.9 / 255.0) * (grain(gl_FragCoord.xy) - 0.5) * step(0.4 / 255.0, c), 1.0); }""")
+            last = ctx.texture(self.size, 4)
+            light = ctx.texture(self.size, 4, dtype="f4")
+            self._glow = (prog, ctx.vertex_array(prog, []), ctx.framebuffer([last]), light, ctx.framebuffer([light]))
+        prog, vao, out, light, light_fbo = self._glow
+
+        def one(only, bodies):
+            self.rest.use()
+            n.draw(sset, self.big, dict(s, bodies=s["bodies"] if bodies else [], holes=[], only=only, by_turns=self.turns))
+            return n.target[0]
+        self._smaller(one(1, True), soft=1)
+        ctx.copy_framebuffer(light_fbo, self._small[3])                   # kept while the set is drawn
+        light.build_mipmaps()
+        light.filter = (ctx.LINEAR_MIPMAP_LINEAR, ctx.LINEAR)
+        set_ = self._smaller(one(0, False))
+        out.use()
+        ctx.viewport = (0, 0, *self.size)
+        ctx.disable(ctx.BLEND | ctx.DEPTH_TEST)
+        set_.use(0)
+        light.use(1)
+        beat = self.casts.beat
+        prog["set_"].value, prog["hands"].value, prog["palms"].value, prog["swell"].value = 0, 1, tuple(s["palms"]), casting.swell(beat)
+        prog["wave"].value = casting.waves(beat, 60.0 / self.s.bpm)
+        vao.render(vertices=3)
+        return np.frombuffer(out.read(components=4), np.uint8).reshape(self.size[1], self.size[0], 4)[::-1]
+
     def _neon_picture(self, N, n, sset, st, v, space):
         s = self._neon(N, st, v, space)                                 # once a picture: asking moves the hands on
 
@@ -391,7 +439,10 @@ void main(){
         near = None
         if self.s.kind == "mudra":                                         # the gesture alone: no opening in the wall, both arms begin in the dark
             s["holes"] = []
-            near = (s["palms"], self.v["room_hand_big"] / 0.56) if s["bodies"] else None
+            near = (s["palms"], self.v["room_hand_big"] / 0.56 * (0.78 if self.s.gesture == "dhyana" else 1.0)) if s["bodies"] else None      # Dhyana's arms end sooner
+
+        if self.s.glow and self.s.layer == "whole":
+            return self._glowing(N, n, sset, s)
 
         def one(strength, only=0):
             self.rest.use()

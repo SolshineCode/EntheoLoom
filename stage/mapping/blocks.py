@@ -426,6 +426,12 @@ float flown(vec3 X, float own){                                                 
 #endif
 uniform sampler2D grits;       // random numbers: the same grain as noise(), which would work them out 32 times a pixel
 float grit(vec2 p){ vec2 i = floor(p), f = fract(p); return textureLod(grits, (i + 0.5 + f * f * (3.0 - 2.0 * f)) / 256.0, 0.0).r; }
+uniform float hollow;          // 1: what lies far behind all that is round it, like the inside of a mouth, is dark
+float sunk(int w, ivec2 c){                                                    // 0..1: how deep this block lies in a hollow
+  float own = top(w, c), over = 0.0;
+  for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982; vec2 d = vec2(cos(a), sin(a)); over += smoothstep(2.0, 5.0, (max(top(w, c + ivec2(round(d * 4.0))), top(w, c + ivec2(round(d * 8.0)))) - own) / cell); }
+  return smoothstep(0.22, 0.55, over / 8.0);
+}
 // The light from one point of a block. h: where it is; b: where on the block when it rests in the wall (its stone goes with it); g: the face, n: the same with worn edges.
 vec3 stone(int w, ivec2 c, vec3 h, vec3 b, int side, vec3 g, vec3 n, vec3 v, float dark, float high, vec3 spot, float own_shadow){
   float own = hash(vec2(c) + float(w) * 17.0);
@@ -457,7 +463,7 @@ vec3 stone(int w, ivec2 c, vec3 h, vec3 b, int side, vec3 g, vec3 n, vec3 v, flo
     float shine = pow(max(dot(n, half_), 0.0), mix(18.0, 60.0, metal)) * mix(0.10, 2.4, metal);
     sum += light[i] * fall * pool * free * (paint * face * mix(1.0, 0.28, metal) + mix(vec3(1.0), paint * 1.5, metal) * shine) * mix(dark, 1.0, 0.35);
   }
-  return sum;
+  return (sum) * (hollow > 0.0 ? 1.0 - 0.90 * hollow * sunk(w, c) : 1.0);
 }
 // Light falls less where blocks stand close together: at the foot of a side, and on a top beside higher ones.
 float nook(int w, ivec2 c, int side, vec3 h, vec3 v, vec2 in_){
@@ -775,7 +781,7 @@ class Blocks:
         self.tops.use(4)
         self.grits.use(10)
         same = dict(heights=0, painted=1, tops=4, first=5, grits=10, stand=s["stand"], around=push if s["shape"] in (1, 2) else 0.0, lens=(g.focal, *g.centre, g.size[0] / size[0]), rows=float(size[1]), eye_=tuple(eye), depth=s["depth"], gap=s["gap"], metal=s["metal"],
-                    amb=s["amb"], lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], aim=s["aim"], rays=s["rays"], easy=s.get("easy", 0.0), **walls)
+                    amb=s["amb"], lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], aim=s["aim"], rays=s["rays"], easy=s.get("easy", 0.0), hollow=s.get("hollow", 0.0), **walls)
         if run is None:
             self.twice(self.show, self.show_vao, self.target[1], size, same)
         else:
