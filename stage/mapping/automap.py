@@ -43,9 +43,10 @@ MAX_PHOTOS, MAX_SCANS = 8, 6
 ROOM = -1                      # the view number of what `room` found: drawn on the projector's own picture
 STILLS = ("large", "small")
 NEED_AGREE = ("check", "scan", "drift")
+ON_THE_WALL = (*NEED_AGREE, "picture", "aim")      # the last two: stage.picturecheck
 FILLS = ("straight", "face", "shape")
 SAME = 0.4                     # overlap over union: a new proposal is the thing an older surface was made for
-STEPS = dict(scan=46, check=36, drift=8)     # pictures each shows, for the progress bar
+STEPS = dict(scan=46, check=36, drift=8, picture=12, aim=3)     # pictures each shows, for the progress bar
 
 
 def validate_cmd(c):
@@ -156,9 +157,9 @@ class AutoMap:
 
     def tick(self, now=None):
         """Every frame: BLACKOUT ends what is on the wall."""
-        if getattr(self.store, "dark", False) and (self.running in NEED_AGREE or self.preview or self.still):
+        if getattr(self.store, "dark", False) and (self.running in ON_THE_WALL or self.preview or self.still):
             with self.lock:
-                if self.running in NEED_AGREE and not self.stop.is_set():
+                if self.running in ON_THE_WALL and not self.stop.is_set():
                     self.words = "BLACKOUT stopped it."
                     self.stop.set()
                 self._preview_off()
