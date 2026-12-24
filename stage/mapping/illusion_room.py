@@ -2,14 +2,24 @@
 
     <state>/space.npz     the room as one distance a projector pixel (stage.rig.space, put there by `entheoloom rig space --use`): shape, how each spot gives light back, flat walls, and the seat:
                           where the scan was made from that saw the most. Private, like every scan.
-    Source                Place for the newest file and map; never waits
+    Source                Place for the newest file and map; never waits. The work is done in a program of its own that gives way to the show:
+                          python -m stage.mapping.illusion_room FOLDER
     Pictures              draws `shadows` (of light), `sanctuary` and `lamps`, one for a window's context"""
 import math
+import os
+import pickle
+import subprocess
+import sys
+import tempfile
 import threading
+import time
+from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
 
+ROOT = Path(__file__).resolve().parents[2]
+TIME_LIMIT = 300.0
 LOOKS = dict(shadows=19, sanctuary=20, lamps=21)      # the surface shader's numbers; their room_kind is 8, 9 and 10
 
 
@@ -72,6 +82,12 @@ class Source:
     def __init__(self, threaded=True):
         self.threaded, self.lock = threaded, threading.Lock()
         self.key, self.place, self._next, self._busy, self.error = None, None, None, False, ""
+        self._closed = False
+
+    def close(self):
+        """No more work: what runs is ended."""
+        with self.lock:
+            self._closed, self._next = True, None
 
     def get(self, path, sset):
         try:
@@ -105,25 +121,80 @@ class Source:
         return "nothing in the map is a cloth: choose Cloth under In the room for the surface it shall open in" if "sanctuary" in kinds and place.window is None else ""
 
     def _work(self):
-        import time
         while True:
             if self.threaded:
                 time.sleep(0.4)                                                     # while a corner is dragged the map changes sixty times a second
             with self.lock:
                 job, self._next = self._next, None
-                if job is None:
+                if job is None or self._closed:
                     self._busy = False
                     return
             p, why = None, ""
             try:
-                p = prepare(job[0], outlines(job[2], _size(job[0])))
+                shapes = outlines(job[2], _size(job[0]))
+                p = apart(job[0], shapes, lambda: self._closed or self._next is not None) if self.threaded else prepare(job[0], shapes)
+                if p is None:
+                    continue                                                        # another state is wanted already
             except ImportError:
                 why = "this needs the package opencv-python"
             except Exception as ex:                                                 # noqa: BLE001  a broken file or map: the films go on, and the panel says why
-                why = f"{type(ex).__name__}: {ex}"[:200]
+                why = str(ex)[:200] if isinstance(ex, Refused) else f"{type(ex).__name__}: {ex}"[:200]
             with self.lock:
                 if self._next is None:
                     self.place, self.error = (p if p is not None else self.place if not why else None), why
+
+
+class Refused(Exception):
+    """What the program said is wrong with the file or the map, in its own words."""
+
+
+def apart(path, shapes, stop):
+    """`prepare` in a program of its own, below everything else: it takes seconds, and Python's lock would hold the show up. None when `stop()` says that nobody wants it any more.
+    Nothing of the room stays on the disk. Where such a program does not start or dies, it is done here."""
+    with tempfile.TemporaryDirectory(prefix="stage_room_", ignore_cleanup_errors=True) as folder:
+        a, b = Path(folder) / "in", Path(folder) / "out"
+        a.write_bytes(pickle.dumps((str(path), shapes), 5))
+        flags = dict(creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if os.name == "nt" else {}
+        p, end = None, time.monotonic() + TIME_LIMIT
+        try:
+            p = subprocess.Popen([sys.executable, "-m", "stage.mapping.illusion_room", folder], cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 env=dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1"), **flags)
+            while p.poll() is None and time.monotonic() < end:
+                if stop():
+                    return None
+                time.sleep(0.1)
+            if p.poll() == 0:
+                got, said = pickle.loads(b.read_bytes())                            # written a moment ago by our own program, in a folder only this one knows
+                if said:
+                    raise Refused(said)
+                return got
+        except OSError:
+            pass
+        finally:
+            if p is not None:
+                if p.poll() is None:
+                    p.kill()
+                    p.wait(10)
+                p.stdin.close()
+    return prepare(path, shapes)
+
+
+def main(folder):
+    from .depthsource import _ends_with_its_stage
+    _ends_with_its_stage()
+    try:
+        import cv2
+        cv2.setNumThreads(1)
+    except ImportError:
+        pass                                                                        # said by whatever needs it
+    path, shapes = pickle.loads((Path(folder) / "in").read_bytes())
+    try:
+        out = (prepare(Path(path), shapes), "")
+    except ImportError:
+        out = (None, "this needs the package opencv-python")
+    except Exception as ex:                                                         # noqa: BLE001
+        out = (None, f"{type(ex).__name__}: {ex}"[:200])
+    (Path(folder) / "out").write_bytes(pickle.dumps(out, 5))
 
 
 def _size(path):
@@ -143,6 +214,7 @@ class Pictures:
         self.ctx, self.source, self.lamps, self.hall = ctx, Source(threaded), None, None
 
     def release(self):
+        self.source.close()
         for o in (self.lamps, self.hall):
             if o is not None:
                 o.release()
@@ -166,3 +238,9 @@ class Pictures:
         s = S.settings(place.window, eye(v, place), t, strength=power, level=level, bass=bass, calm=calm, sway=2.0 * v["room_sway"])
         s["plants"] = v["room_plants"]
         return self.hall.draw(place.space, place.window, size, s)
+
+
+if __name__ == "__main__":
+    from stage.mapping import illusion_room as _own      # so that what is handed over belongs to the module Stage knows, not to "__main__"
+    _own.main(sys.argv[1])
+    os._exit(0)
