@@ -49,7 +49,7 @@ def test_one_tap_is_ordinary_commands_that_the_composition_takes():
 
 
 def test_the_captured_scenes_are_what_was_asked_for():
-    names = {n for n in H.SCENES if not n.startswith("mudra-") and not n.endswith("-facing")} - {"hands-gentle", "blocks-corner-calm", "bricks-plain-calm", "bricks-jaguar-pixel-calm", "bricks-jaguar-stone-calm"}
+    names = {n for n in H.SCENES if not n.startswith("mudra-") and not n.endswith("-facing")} - {"turning-plain", "turning-jaguar", "hands-glow", "blocks-corner-calm", "bricks-plain-calm", "bricks-jaguar-pixel-calm", "bricks-jaguar-stone-calm"}
     assert {"blocks-front", "blocks-corner", "jaguar-pixel-front", "jaguar-pixel-corner", "jaguar-stone-front", "jaguar-stone-corner", "bricks-plain", "bricks-jaguar-pixel", "bricks-jaguar-stone", "hands"} == names
     for n in names:
         for size, wh, fps in (("full", (1920, 1080), 60), ("small", (852, 480), 30)):
@@ -70,3 +70,12 @@ def test_every_mudra_is_a_scene_that_says_what_it_is_and_asks_for_respect():
             assert part == "whole" and rec.alpha is alpha and {"mudra", n, "calm"} <= set(rec.tags) and ({"yoga", "buddhist"} & set(rec.tags))
             assert "MUDRAS.md" in rec.licence_notes and "living traditions" in rec.licence_notes and MUDRAS[n].tradition in rec.credits[1]["role"]
             assert rec.frames() / rec.fps >= 16 and H.the_set(f"mudra-{n}{end}", {}) is None
+
+
+def test_the_mudras_with_the_soft_hands_stand_beside_the_older_ones():
+    for n in H.MUDRA_NAMES:
+        (_, old), = H.recipes(f"mudra-{n}-set", "hd")
+        (_, new), = H.recipes(f"mudra-{n}-soft-set", "hd")
+        assert "Soft Hands" in new.title and new.slug_hint == f"mudra-{n}-soft-set-120-hd" and new.slug_hint != old.slug_hint
+        assert new.recipe_key() != old.recipe_key(), "or the bake would hand out the older clip"
+        assert set(old.tags) == set(new.tags) and new.licence_notes == old.licence_notes and new.credits == old.credits

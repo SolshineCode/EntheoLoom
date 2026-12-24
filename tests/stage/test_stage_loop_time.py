@@ -202,3 +202,20 @@ def test_no_rate_of_strobe_hides_from_the_swings(fps):
         assert r["safe"] is (r["swings"] <= 3)
     assert swings(lambda i: 128)["swings"] == 0
     assert swings(lambda i: 250 * i // (3 * fps))["swings"] <= 1, "one slow way up is one swing, not many"
+
+
+def test_a_clip_whose_spots_flicker_over_a_quarter_of_the_picture_is_not_safe():
+    """Small blocks that fly past: no swing of a quarter together, but every spot by itself changes faster than three times a second."""
+    import numpy as np
+    from stage.bake.flashes import Meter
+
+    def film(share):
+        m, rng = Meter(), np.random.default_rng(3)
+        phase, who = rng.random((27, 48)), rng.random((27, 48)) < share
+        for i in range(120):
+            on = np.where(who & ((i / 60 * 4.5 + phase) % 1 < 0.5), 200, 0).astype(np.uint8)
+            m.add(np.repeat(np.repeat(on, 4, 0), 4, 1)[..., None].repeat(3, 2))
+        return m.result(60)
+    few, many = film(0.12), film(0.40)
+    assert few["area"] < 0.2 and few["swings"] <= 3 and few["safe"]
+    assert many["area"] > 0.3 and not many["safe"]

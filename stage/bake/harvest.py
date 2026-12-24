@@ -28,6 +28,11 @@ def _bricks(title, model="", colours=0.0, tags=(), calm=False):
     return dict(title=title, beats=16 if calm else 8, scene=dict(scene="wipe", model=model, colours=colours, calm=calm), tags=_B + ("transition",) + tuple(tags) + (("calm",) if calm else ("fast",)), parts=())
 
 
+def _turning(title, model="", colours=0.0, tags=(), way="front"):
+    """Every point of the picture changes once in and once out: the transition that does not flicker."""
+    return dict(title=title, beats=16, scene=dict(scene="turn", model=model, colours=colours, calm=True, way=way), tags=_B + ("transition", "calm") + tuple(tags), parts=())
+
+
 def _facing(scene):
     """The same with a head that keeps looking at the viewer: the ones to use."""
     return dict(scene, title=scene["title"] + ", Faces You", scene=dict(scene["scene"], facing=True), tags=scene["tags"] + ("facing",))
@@ -47,6 +52,8 @@ SCENES = {
     "bricks-jaguar-pixel-calm": _bricks("Brick Transition, Jaguar, Pixel Art, Calm", JAGUAR, 1.0, ("jaguar", "pixel-art"), True),
     "bricks-jaguar-pixel-calm-facing": _facing(_bricks("Brick Transition, Jaguar, Pixel Art, Calm", JAGUAR, 1.0, ("jaguar", "pixel-art"), True)),
     "bricks-jaguar-stone-calm": _bricks("Brick Transition, Jaguar, Stone, Calm", JAGUAR, 0.0, ("jaguar", "stone"), True),
+    "turning-plain": _turning("Turning Blocks Transition"),
+    "turning-jaguar": _turning("Turning Blocks Transition, Jaguar", JAGUAR, 1.0, ("jaguar", "pixel-art"), "ring"),
     "bricks-plain": _bricks("Brick Transition, Fast"),
     "bricks-jaguar-pixel": _bricks("Brick Transition, Jaguar, Pixel Art, Fast", JAGUAR, 1.0, ("jaguar", "pixel-art")),
     "bricks-jaguar-stone": _bricks("Brick Transition, Jaguar, Stone, Fast", JAGUAR, 0.0, ("jaguar", "stone")),
@@ -67,6 +74,10 @@ def _mudra(name, before):
 
 MUDRA_NAMES = ("gyan", "chin", "prana", "apana", "surya", "karana", "abhaya", "varada", "dhyana", "anjali", "dharmachakra")
 SCENES.update({f"mudra-{n}{end}": _mudra(n, bool(end)) for n in MUDRA_NAMES for end in ("", "-set")})
+for _n in MUDRA_NAMES:                                                 # drawn anew with the soft hands; the older clips keep their names and stay
+    for _end in ("", "-set"):
+        _s = _mudra(_n, bool(_end))
+        SCENES[f"mudra-{_n}-soft{_end}"] = dict(_s, title=_s["title"].replace(" Mudra", " Mudra, Soft Hands"), scene=dict(_s["scene"], edition=3))
 for _end in ("", "-set"):                                              # the thumbs meet tip to tip since then; the first one keeps its name
     SCENES[f"mudra-dhyana-oval{_end}"] = dict(_mudra("dhyana", bool(_end)), title="Dhyana Mudra, Thumbs Meeting" + (", Quiet Set" if _end else ""))
     SCENES[f"mudra-dhyana-oval{_end}"]["scene"] = dict(SCENES[f"mudra-dhyana-oval{_end}"]["scene"], edition=2)
@@ -110,7 +121,7 @@ def recipes(name, size, bpm=120.0, beats=None, private=False, look=None):
     parts = ("whole",) + (s["parts"] if size == "small" else tuple(p for p in s["parts"] if p == "hands"))
     for part in parts:
         params = dict(s["scene"], layer=s["scene"].get("layer", part))
-        alpha = params["scene"] == "wipe" or params["layer"] == "hands"
+        alpha = params["scene"] in ("wipe", "turn") or params["layer"] == "hands"
         title = s["title"] + (f", {PART[part]}" if part in PART else "") + dict(full="", hd=" (720p)", small=" (small)")[size]
         out.append((part, R.BakeRecipe(kind="scene", title=title, params=params, size=(w, h), fps=fps, beats=beats or s["beats"], bpm=bpm, codec="hap_alpha" if alpha else "hap", alpha=alpha,
                                        tags=("baked", *s["tags"], *(("lean",) if size == "small" else ()), *(("layer",) if part not in ("whole", "hands") else ())), credits=credits, licence=CREDIT["licence"] if own else "unknown", commercial=own, licence_notes=s.get("note", ""),
@@ -129,7 +140,7 @@ def the_set(name, clips, bpm=120.0, beats=None, private=False, look=None):
     return dict(format=LS.FORMAT, version=LS.VERSION, id=f"{name}-{int(bpm)}" + (f"-{clips['base'][:6]}" if name == LOOK else ""), name=s["title"], bpm=bpm, beats=beats or s["beats"], tags=list(s["tags"]), size="small", private=private, layers=layers)
 
 
-FLICKERS = "Fast: it flickers. A quarter of the picture or more gets brighter or darker {swings} times in its worst second; more than three can harm people who are sensitive to it."
+FLICKERS = "It flickers. A quarter of the picture or more turns brighter or darker {swings} times in its worst second, by a cautious count, and {share} percent of the picture flickers spot by spot; this can harm people who are sensitive to it."
 
 
 def mark(folder, measured):
@@ -140,9 +151,15 @@ def mark(folder, measured):
     d["provenance"]["extra"]["flashing"] = {k: measured[k] for k in ("swings", "flashes", "area", "most", "safe")}
     if not measured["safe"]:
         d["tags"] = list(dict.fromkeys([*d["tags"], "flickers"]))
-        note = FLICKERS.format(**measured)
+        note = FLICKERS.format(share=round(100 * measured["area"]), **measured)
         c["licence_notes"] = " ".join(x for x in (note, c.get("licence_notes", "")) if x)
         d["provenance"]["extra"]["warning"] = note
+    if "changes" in measured:                                             # a transition whose points change once in and once out
+        n = measured["changes"]
+        d["provenance"]["extra"]["flashing"]["changes"] = n
+        note = f"No point of the picture changes more than {max(n.values())} times in the whole transition: {n['black']} over black, {n['white']} over white. Large changes of light in its worst second: {measured['swings']}."
+        c["licence_notes"] = " ".join(x for x in (note, c.get("licence_notes", "")) if x)
+        d["provenance"]["extra"]["description"] = note
     for path, what in ((side, d), (cred, c)):
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(what, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -168,10 +185,12 @@ def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_
                         meter.add(f)
                         yield f
                 res = runner.bake_one(rec, root, frame_renderer=watched)
-                slug, m = res.slug, meter.result(rec.fps, loops=rec.params["scene"] != "wipe")
+                slug, m = res.slug, meter.result(rec.fps, loops=rec.params["scene"] not in ("wipe", "turn"))
+                if rec.params["scene"] == "turn":
+                    m["changes"] = meter.changes()
                 mark(root / "clips" / slug, m)
                 if not m["safe"]:
-                    say(f"WARNING {slug}: {FLICKERS.format(**m)}")
+                    say(f"WARNING {slug}: {FLICKERS.format(share=round(100 * m['area']), **m)}")
                 say(f"{slug}: {res.frames} pictures, {res.video_bytes / 1e6:.0f} MB, {res.seconds:.0f} s; seam {res.seam}; flashes: {m}")
             got[(size, part)] = slug
             ids[part] = next(c.data["id"] for c in L.scan(root).clips if c.slug == slug)

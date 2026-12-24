@@ -14,7 +14,7 @@ import numpy as np
 
 from . import beatgrid as G
 
-KINDS = ("blocks", "hands", "wipe", "mudra")
+KINDS = ("blocks", "hands", "wipe", "mudra", "turn")
 ROOMS = ("front", "corner")
 LAYERS = ("whole", "base", "accent", "hands")
 ONE_HAND = ("karana", "abhaya", "varada")
@@ -100,6 +100,7 @@ class Scene:
     bpm: float = 120.0
     layer: str = "whole"
     gesture: str = ""              # for "mudra": which one (stage.mapping.mudras); layer "hands" is the gesture alone, "whole" before a quiet set
+    way: str = "front"             # for "turn": "front" from the left across, "ring" from the middle outwards (stage.bake.turning)
     glow: bool = False             # hands: light round them that swells with the beat, and rings that light up the set as they pass
     facing: bool = False           # the head keeps looking at the viewer; without it, it swings by seventeen degrees and stands square to its wall
     calm: bool = False             # the beat swells instead of striking
@@ -115,7 +116,7 @@ class Scene:
 
     @property
     def alpha(self):
-        return self.kind == "wipe" or self.layer == "hands"
+        return self.kind in ("wipe", "turn") or self.layer == "hands"
 
     def count(self, fps):
         return max(1, round(self.beats * 60.0 / self.bpm * fps))
@@ -142,7 +143,7 @@ class Scene:
                 v.update(room_strength=0.80, room_light2=0.55, room_depth=1.15 * v["room_depth"])
             if self.room == "corner":                                    # the first lamp over the side wall, so that it rakes the back wall
                 v.update(room_light_x=-0.75, room_light_y=0.5, room_px=0.13 if self.model else 0.0, room_py=-0.02 if self.model else 0.0)
-        if self.kind == "wipe" and self.calm:                            # fewer, larger blocks and shallow shadows: many small ones that fly past flicker
+        if self.kind in ("wipe", "turn") and self.calm:                            # fewer, larger blocks and shallow shadows: many small ones that fly past flicker
             v.update(room_block=v["room_block"] * (1.6 if self.model else 1.9), room_strength=0.62 * v["room_strength"], room_light2=0.75, room_ripple=0.10, room_gap=0.05)
         v.update(self.values)
         return v
@@ -173,7 +174,7 @@ class _Player:
 
     def run(self, every, start=0):
         self.start = start
-        yield from (self._hands if self.s.kind in ("hands", "mudra") else self._wipe if self.s.kind == "wipe" else self._blocks)(every)
+        yield from (self._hands if self.s.kind in ("hands", "mudra") else self._wipe if self.s.kind == "wipe" else self._turning if self.s.kind == "turn" else self._blocks)(every)
 
     # ---- parts
     def _music(self, beat):
@@ -336,6 +337,33 @@ void main(){
                     yield self._smaller(b.target[2], True)
         finally:
             b.release()
+
+    def _turning(self, every):
+        """The wall as it stands, drawn once, and then block by block turned in and out of its place: every point of the picture changes once in and once out."""
+        from ..mapping import blocks as B
+        from . import turning
+        g, st, v = self._geometry(), self._state(), dict(self.v, room_ripple=0.0, room_music=0.0)
+        b = self._drawer(st, g, v)
+        try:
+            still = dict.fromkeys(self._music(0.0), 0.0)
+            for _ in range(int(3.0 / self.dt)):                           # the wall comes to rest
+                st.frame(v, self.dt, sig=still, loud=0.0)
+                s = B.settings(v, g, 0.0, self.dt, st.beat, model=st.model, rise=1.0, rays=1)
+                s["push"], s["turn"], s["hollow"] = 1.0, math.pi * v.get("room_front", 0.0), 1.0
+                self.rest.use()
+                b.draw(g, (64, 36), s)
+            self.rest.use()
+            b.draw(g, self.big, s)
+            stone = np.ascontiguousarray(self._smaller(b.target[2], False)[..., :3])
+        finally:
+            b.release()
+        d = turning.Drawer(self.ctx, stone)
+        try:
+            for i in range(self.start, self.n):
+                if i % every == 0:
+                    yield d.picture(i / max(self.n - 1, 1), self.secs, self.s.way, (0.5, 0.47)).copy()
+        finally:
+            d.release()
 
     def _hands(self, every):
         from ..mapping import facing, neon as N, surfaces as S
