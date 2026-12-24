@@ -607,6 +607,37 @@ class OutputView:
         r.depth_says = source.error.partition(": ")[2] or source.error if source.error else "working" if source.busy else ""
         return lines
 
+    def _depth_loaded(self, lines):
+        """Who draws neon in depth, with these lines on the card."""
+        from . import depthneon as D
+        if self._depth[1] is None:
+            self._depth[1] = D.DepthNeon(self.ctx)
+        if self._depth_of is not lines:
+            self._depth[1].use(lines)
+            self._depth_of = lines
+        return self._depth[1]
+
+    def _depth_ahead(self, o):
+        """In a BLACKOUT nothing is drawn, so nothing would be asked for either, and the look would come a second late. So its lines, and the distances to the outlines, are fetched in the dark, and put on
+        the card there, where the one long picture this costs is black. Only when it is chosen, or was shown before: nobody pays for a look he does not use."""
+        r = getattr(self.store, "room", None)
+        if r is None or self.owner is not self or not getattr(self.store, "dark", False) or r.lean or not r.on or r.form_file is None:
+            return
+        sset = self._draw_set(o)
+        wanted = int(r.values["room_kind"] + 0.5) == _room.DEPTH_KIND or any(s.get("look") == "depth" for s in sset.enabled())
+        try:
+            if not wanted and self._depth is None and not (r.form_file.parent / "depth_lines.npz").exists():
+                return
+            if wanted:
+                self._room(sset)                                           # the distances, without a picture
+            lines = self._depth_lines(sset)
+            if not wanted:
+                r.depth_says = ""
+            if lines is not None and self._depth_bad is not lines:
+                self._depth_loaded(lines)
+        except Exception as ex:                                            # noqa: BLE001  never the reason for a broken frame
+            self._say_once(f"neon in depth, ahead: {type(ex).__name__}: {ex}")
+
     def _depth_picture(self, sset, size):
         """Neon that knows depth; None on other windows, in Lean Mode, and until its lines are worked out."""
         lines = None if size is None else self._depth_lines(sset)
@@ -618,13 +649,7 @@ class OutputView:
             r.depth_says = "the graphics card refuses it"
             return None
         try:                                                               # whatever the card says to this: the mapping goes on, with the film where the look would be
-            if self._depth[1] is None:
-                self._depth[1] = D.DepthNeon(self.ctx)
-            painter = self._depth[1]
-            if self._depth_of is not lines:
-                painter.use(lines)
-                self._depth_of = lines
-            return painter.draw(size, D.settings(r.values, r.t, r.passed, r.loud))
+            return self._depth_loaded(lines).draw(size, D.settings(r.values, r.t, r.passed, r.loud))
         except Exception as ex:                                            # noqa: BLE001
             self._depth_bad, self._depth_of = lines, None
             r.depth_says = "the graphics card refuses it"
@@ -736,6 +761,7 @@ class OutputView:
     def _draw_mapped(self, o, target, fw, fh, blend_on, now):
         """Surfaces (or the implicit full frame) and the edge blend; a failure draws the stretched picture this frame."""
         self._ahead(o)
+        self._depth_ahead(o)
         if getattr(self.store, "dark", False):
             # BLACKOUT: the show's picture is black already, but a surface with a plain colour, a lit edge or the blend's lifted black is not
             target.use()

@@ -254,6 +254,39 @@ def test_the_lines_are_begun_at_once_and_not_after_the_distances(ctx, tmp_path, 
     assert show.out.gate.error == "" and asked and asked[0][0] == tmp_path and len(asked[0][1]) == 1
 
 
+def test_in_a_blackout_everything_is_made_ready_and_the_first_picture_after_it_has_the_look(ctx, tmp_path):  # noqa: F811
+    room(tmp_path)
+    st = store(WALL, LEAF)
+    st.room.form_file = tmp_path / "form.npz"
+    show = Show(ctx, st, grey=90)
+    st.dark = True
+    t = time.monotonic()
+    while time.monotonic() - t < 120 and show.out._depth_of is None:
+        assert show.frame(values=V, dark=True, settle=False, dt=0.02).max() == 0, "and it stays black"
+        time.sleep(0.02)
+    for _ in range(100):
+        assert show.frame(dark=True, settle=False, dt=0.02).max() == 0
+        time.sleep(0.01)
+    loaded = show.out._depth_of
+    st.dark = False
+    a = show.frame(settle=False, dt=0.02)
+    assert show.out.gate.error == "" and show.out._depth_of is loaded is not None and a[18:112, 118:162].max() > 60 and a[100, 60].max() < 90, "the look at once, not the film"
+
+
+def test_a_look_that_was_never_used_is_not_worked_out_ahead(ctx, tmp_path):  # noqa: F811
+    room(tmp_path)
+    st = store(WALL, LEAF)
+    st.room.form_file = tmp_path / "form.npz"
+    show = Show(ctx, st, grey=90)
+    st.dark = True
+    show.frame(values=ON, dark=True, settle=False)
+    assert show.out._depth is None
+    (tmp_path / "depth_lines.npz").write_bytes(b"of an earlier evening")
+    show.frame(dark=True, settle=False)
+    assert show.out._depth is not None and st.room.depth_says == "", "it was shown before: made ready, without a word about it"
+    show.out.release()
+
+
 def test_the_drop_dims_it_like_the_other_looks(monkeypatch):
     s = R.State()
     s.frame(V, 1 / 60)
