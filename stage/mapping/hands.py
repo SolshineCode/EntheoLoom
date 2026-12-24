@@ -155,8 +155,9 @@ def arcs():
     lead = 0.5 - 0.5 * np.cos(np.pi * s)                               # 1 upon the tendons, 0 on the lines between them
     pair = np.clip(np.round(s / 2), 0, 4).astype(int)                  # which of the lines between
     s = s + (1 - lead) * 0.42 * np.sin(0.52 * y + np.array([0.4, 2.6, 4.9, 1.5, 3.6])[pair]) * np.interp(y, (-16.0, -9.0, 5.0, 8.0), (0, 1, 1, 0))      # they lean now to the one tendon, now to the other
-    begin, end = np.array([(-9.0, 6.0), (-3.5, 9.5), (-12.0, 4.5), (-5.0, 9.5), (-10.0, 3.0)]).T
-    fine = 0.42 * ease((y - begin[pair]) / 3.0) * ease((end[pair] - y) / 3.0)
+    begin, end = np.array([(0.6, 7.5), (1.8, 9.5), (0.2, 6.5), (1.2, 9.5), (0.6, 5.5)]).T
+    # (they begin beyond the wrist: there is room for the four that lead alone)
+    fine = 0.45 * ease((y - begin[pair]) / 3.0) * ease((end[pair] - y) / 3.0)
     much = much * (lead * np.interp(y, (-24.0, -8.0, 3.0, 9.0), (0.45, 0.70, 1.0, 0.9)) + (1 - lead) * fine)
     for k in range(4):
         u, ang, r = around[k + 1]
@@ -177,7 +178,7 @@ def arcs():
     # region 2, the palm: round the ball of the thumb, and one above
     palm = (y > -1.5) & (y < 8.6) & (n[:, 2] < -0.25) & ~own & ~((mine >= 0) & (reach.min(1) < 1.3) & (y > 9.0))
     region[palm], s[palm] = 2, np.interp(np.hypot(x + 2.6, y - 2.6), (0.0, 3.9, 6.1, 9.0), (0.1, 1.0, 2.0, 2.9))[palm]
-    much = np.where(palm, 0.55 * ease((-n[:, 2] - 0.25) / 0.4) * ease((y + 1.5) / 2.0) * ease((8.6 - y) / 1.5), much)
+    much = np.where(palm, 0.80 * ease((-n[:, 2] - 0.25) / 0.4) * ease((y + 1.5) / 2.0) * ease((8.6 - y) / 1.5), much)
     side = np.unique(np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), 1), axis=0)
     side = side[region[side[:, 0]] == region[side[:, 1]]]
     many = np.maximum(np.bincount(side.ravel(), minlength=len(p)), 1)
@@ -191,14 +192,14 @@ def arcs():
     for k in range(3):
         q = np.where((x >= px[:, k]) & (x < px[:, k + 1]), k + 1 + (x - px[:, k]) / (px[:, k + 1] - px[:, k]), q)
     high = palm & (np.hypot(x + 2.6, y - 2.6) > 4.25) & (y > 3.0)
-    rays = 0.50 * ease((-n[:, 2] - 0.20) / 0.4) * ease((y - 3.0) / 1.4) * ease((np.interp(x, [d["root"][0] for d in DIGITS], [d["root"][1] for d in DIGITS]) + 0.1 - y) / 1.3)      # it fades where the finger folds,
+    rays = 0.78 * ease((-n[:, 2] - 0.20) / 0.4) * ease((y - 3.0) / 1.4) * ease((np.interp(x, [d["root"][0] for d in DIGITS], [d["root"][1] for d in DIGITS]) + 0.1 - y) / 1.3)      # it fades where the finger folds,
     for k in range(4):                                                 # and goes on along the inner side of the finger
         u, ang, r = around[k + 1]
         side = np.sign(ang) * (np.pi - np.abs(ang))                    # from the middle of the inner side
         inner = (mine == k) & (u > 0.2) & (r < 1.6) & (np.abs(ang) > 2.3)
         high |= inner
         q = np.where(inner, q + (k + 1 - 0.45 * side - np.clip(q, k + 0.55, k + 1.45)) * ease((u - 0.2) / 1.8) + (np.clip(q, k + 0.55, k + 1.45) - q), q)      # without a jump
-        rays = np.where(inner, 0.50 * np.interp(u, (1.3, 2.6, sum(DIGITS[k]["bones"][:2]), sum(DIGITS[k]["bones"]) - 0.9), (0.0, 0.9, 0.7, 0.0)), rays)
+        rays = np.where(inner, 0.72 * np.interp(u, (1.3, 2.6, sum(DIGITS[k]["bones"][:2]), sum(DIGITS[k]["bones"]) - 0.9), (0.0, 0.9, 0.7, 0.0)), rays)
     region[high], s[high] = 3, q[high]
     much = np.where(high, rays * np.interp(q, (0.4, 0.7, 4.3, 4.6), (0, 1, 1, 0)), much)
     edge = np.zeros(len(p), bool)                                      # where two regions meet nothing is drawn: the number jumps there
