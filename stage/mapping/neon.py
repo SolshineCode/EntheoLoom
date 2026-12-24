@@ -750,7 +750,7 @@ void main(){
     if (id == 0) for (int k = 0; k < 2; k++) { vec2 more = sleeve(k, w, false, 0.0); out_ = max(out_ * hid_, more); }
     if (id == 0) { if (max(out_.x, out_.y) < 0.004) { o = vec4(0.0); return; } own = 0.37; mid = view_.zw * 0.5; } else {
     vec4 p0 = texelFetch(parts, ivec2(0, id - 1), 0), p1 = texelFetch(parts, ivec2(1, id - 1), 0), fd = texelFetch(field, at, 0);
-    if (touches > 0) { moved = sway(px, id, line.x, fd.x); if (dot(moved, moved) > 0.03) fd = near(px + moved, id, fd); }
+    if (touches > 0) { moved = sway(px, id, line.x, fd.x) * mix(1.0, smoothstep(1.5, 7.0, fd.x), fill_.z); if (dot(moved, moved) > 0.03) fd = near(px + moved, id, fd); }
     if (fill_.z > 0.0 && dot(moved, moved) <= 0.03) fd = near(px, id, fd);      // in the quiet of a story one sees every step at an edge
     own = p0.w; mid = p0.xy; big = p1.w; dark = p1.z * lift.x; w *= 1.0 + 0.9 * dark; kind = line.w > 0.5 ? line.w : p0.z;
     float d = fd.x, s = fd.y, S = line.x;
@@ -817,10 +817,11 @@ void main(){
       if (thrown.y > 0.5) lead *= 1.0 + 1.2 * thrown.x * exp(-palm / 0.11);
       bool plays = kin >= 0.0;                                         // a hand that touches is nearly dark by itself: what it touches is the lamp
       vec3 X = eye_ + normalize(on_wall - eye_) * g.w / unit;
-      if (gift_a.w > 0.002) { vec3 v = gift_b.xyz - gift_a.xyz, z = gift_c.xyz - gift_b.xyz; float cm = max(glow_b.w, 1e-6), l1 = length(v), l2 = length(z), u = clamp(dot(X - gift_a.xyz, v) / (l1 * l1), 0.0, 1.0), y = clamp(dot(X - gift_b.xyz, z) / (l2 * l2), 0.0, 1.0);
+      float gift = 0.0; if (gift_a.w > 0.002) { vec3 v = gift_b.xyz - gift_a.xyz, z = gift_c.xyz - gift_b.xyz; float cm = max(glow_b.w, 1e-6), l1 = length(v), l2 = length(z), u = clamp(dot(X - gift_a.xyz, v) / (l1 * l1), 0.0, 1.0), y = clamp(dot(X - gift_b.xyz, z) / (l2 * l2), 0.0, 1.0);
         float e1 = length(X - gift_a.xyz - u * v), e2 = length(X - gift_b.xyz - y * z), far = (e1 < e2 ? u * l1 : l1 + y * l2) / cm, x = far - gift_b.w;
-        sum.x *= 1.0 + 3.0 * gift_a.w * smoothstep(1.7, 0.9, min(e1, e2) / cm) * (x > 0.0 ? exp(-x / 2.6) : exp(-x * x / 0.5)); }
+        gift = gift_a.w * (x > 0.0 ? exp(-x / 2.6) : exp(-x * x / 0.5)); sum.x *= 1.0 + 4.0 * gift * smoothstep(1.7, 0.9, min(e1, e2) / cm); gift *= exp(-pow(min(e1, e2) / cm / 0.75, 2.0)); }
       c = (plays ? 0.42 : 0.62) * core * sum.x * min(lead, 1.6) + pale * ((plays ? 0.003 : 0.006) + (plays ? 0.034 : 0.098) * pow(lamp, 4.6) + (plays ? 0.21 : 0.26) * pow(1.0 - f_, 4.0) * (0.35 + 0.65 * lamp)) * risen * lead;
+      c += vec3(1.0, 0.80, 0.50) * 0.30 * gift * risen;                // and a breath of it lies on the skin beside the thread
       if (glow_a.w > 0.002) {
         vec3 v = glow_b.xyz - glow_a.xyz, q = glow_a.xyz + clamp(dot(X - glow_a.xyz, v) / max(dot(v, v), 1e-9), 0.0, 1.0) * v - X; float far = length(q) / glow_b.w;
         float at_ = clamp((dot(sn.xyz, views * (q / max(length(q), 1e-6))) + 0.42) / 1.42, 0.0, 1.0), much = glow_a.w * pow(at_, 1.5) / (1.0 + pow(far / 3.4, 2.2)) * smoothstep(17.0, 9.0, far);

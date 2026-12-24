@@ -262,7 +262,7 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
     else if (k == 2 && in_) {
       vec2 a = tB[i].zw; float z = abs(dot(q, a)), y = abs(dot(q, vec2(-a.y, a.x))), f = smoothstep(tC[i].y * 1.15, tC[i].y * 0.85, y), x = (z - t * tC[i].x) / (3.0 * S);
       if (tA[i].z < 0.0) o += vec3(3.6, 0.25, 0.55) * L * f * exp(-r * r / (30.0 * S * S));
-      else o += f * (vec3(5.0, 0.85, 0.6) * exp(-x * x) * exp(-0.7 * t) + vec3(1.8, 0.05, 0.50) * smoothstep(1.0, -1.0, x)) * L;
+      else if (fill_.z < 0.5) o += f * (vec3(5.0, 0.85, 0.6) * exp(-x * x) * exp(-0.7 * t) + vec3(1.8, 0.05, 0.50) * smoothstep(1.0, -1.0, x)) * L;
     } else if (k == 3 && in_) o += vec3(1.2, 0.0, 0.60 + 0.80 * exp(-d / (2.5 * S))) * L;
     else if (k == 4) {
       if (r < 24.0 * S) for (int j = 0; j < 7; j++) {                 // they fly up in bows and go out
