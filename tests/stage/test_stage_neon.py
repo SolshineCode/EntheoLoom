@@ -526,6 +526,13 @@ def test_the_fingers_of_two_hands_do_not_tangle(room):
     assert len(free) > 60 and (np.array(free) < 0).mean() < 0.03 and min(free) > -0.02, (min(free), np.median(free))
 
 
+def test_open_palms_look_at_the_viewer_for_a_good_part_of_sixteen_bars():
+    seen = []
+    for v, s, space, (bodies, _, _) in sixteen_bars(every=15):
+        seen += [F.readable(-(m @ b[0])[:3, 2], m[:3, 3], space.eye) < 60 for b, m in bodies]
+    assert 0.28 < np.mean(seen) < 0.75, "and they hang in between, or a raised hand would say nothing"
+
+
 def test_no_end_of_an_arm_is_seen(ctx):  # noqa: F811
     """Where the arm meets the wall it has dissolved: along its outline there the picture hardly changes from inside to outside."""
     cv2 = pytest.importorskip("cv2")
