@@ -40,7 +40,7 @@ class Meter:
         if loops:                                                          # over the seam as well
             b = np.concatenate([b, b[:min(len(b), n + k)]])
         if len(b) <= k:
-            return 0
+            return 0, 0.0
         d = b[k:] - b[:-k]
         up, down = ((s * d > STEP).mean((1, 2)) > AREA for s in (1, -1))
         at, now = [], 0
@@ -49,13 +49,14 @@ class Meter:
             if way:
                 at.append(i)
                 now = way
-        return max((sum(a <= e < a + n for e in at) for a in at), default=0)
+        most, first = max(((sum(a <= e < a + n for e in at), -a) for a in at), default=(0, 0))
+        return most, -first / fps
 
     def result(self, fps, loops=True):
-        """dict(swings: see above, a second, at worst; safe: not more than three of them, nor of these: flashes: a second, together, at worst; area: share of the picture with more than three changes and back in some second, each
+        """dict(swings: see above, a second, at worst; when: where that second begins, in seconds; safe: not more than three of them, nor of these: flashes: a second, together, at worst; area: share of the picture with more than three changes and back in some second, each
         spot by itself; most: in the worst spot; whole: the largest jump of the whole picture's brightness from one picture to the next)."""
         if len(self.rows) < 2:
-            return dict(swings=0, flashes=0.0, safe=True, area=0.0, most=0.0, whole=0.0)
+            return dict(swings=0, when=0.0, flashes=0.0, safe=True, area=0.0, most=0.0, whole=0.0)
         x = np.array(self.rows)
         x = np.concatenate([x, x, x[:1]]) if loops else x
         turns = np.zeros(x.shape, np.int16)
@@ -84,5 +85,5 @@ class Meter:
                 last = way_
         flashes = max((sum(a <= e < a + n for e in events) for a in events), default=0) / 2.0
         whole = float(np.abs(np.diff(x.mean(1))).max())
-        swings = self._swings(fps, loops)
-        return dict(swings=swings, flashes=flashes, safe=bool(max(swings, flashes) <= MOST), area=round(float(together), 4), most=round(float(worst.max()), 1), whole=round(whole, 4))
+        swings, when = self._swings(fps, loops)
+        return dict(swings=swings, when=round(when, 2), flashes=flashes, safe=bool(max(swings, flashes) <= MOST), area=round(float(together), 4), most=round(float(worst.max()), 1), whole=round(whole, 4))
