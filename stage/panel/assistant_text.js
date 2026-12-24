@@ -114,6 +114,12 @@ const TABLE = {
   copilot_next: () => 'Ask the co-pilot for another idea',
   humanfly: (c) => (c.on === false ? 'Switch flying by hand off' : c.stop ? 'Stop the hand flight where it is' : c.reset ? 'Put back what was flown by hand'
     : c.axes ? 'Fly the ' + (c.mode || 'camera or model') + ' by hand' + (c.for_s ? ' for ' + num(c.for_s) + ' seconds' : '') : 'Set up flying by hand' + (c.mode ? ' (' + c.mode + ')' : '')),
+  mudra: (c) => {
+    const names = Array.isArray(c.names) ? c.names : typeof c.names === 'string' ? [c.names] : null;
+    const pace = !has(c, 'every') ? '' : c.every ? ', a new one every ' + (c.every === 1 ? 'bar' : num(c.every) + ' bars') : ', and stay with the first';
+    if (names === null) return 'Change how long the neon hands hold each gesture' + pace;
+    return names.length === 0 ? 'Let the neon hands move freely again' : names.length === 1 ? 'Let the neon hands hold the gesture ' + q(names[0]) : 'Let the neon hands hold these gestures in turn: ' + names.map(q).join(', ') + pace;
+  },
   theme: (c) => ({ plan: 'Make a storyboard for the theme ' + q(c.theme) + (c.chapters ? ' in ' + num(c.chapters) + ' chapters' : '') + (c.planner === 'model' ? ', asking the local model' : ''),
     start: 'Start the theme show: put its chapters into empty cells and let the Full show play them', stop: 'Stop the theme show', skip: c.by === -1 ? 'Go back one chapter of the theme show' : 'Go on to the next chapter of the theme show',
     hold: c.on === false ? 'Let the theme show move on again' : 'Hold the theme show on this chapter', reorder: 'Play the chapters of the theme show in another order',
