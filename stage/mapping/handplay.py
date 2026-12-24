@@ -33,7 +33,8 @@ CONTROLS = (
     ("room_play_hold",   0.0, 1.0, 0.5, "Hold", "how often they hold a pot or another small thing, which fills with light"),
     ("room_play_throw",  0.0, 1.0, 0.4, "Throw", "how often they throw a ball of light to each other, by way of a real thing"),
 )
-COME, GO = 2.1, 1.8           # seconds from the wall to a thing, and back
+COME, GO = 2.7, 2.6           # seconds from the wall to a thing, and back
+LINGER = 0.35                  # seconds a finger stays after its touch
 QUICK = 0.20                   # seconds: contacts of one finger are never closer
 PALM = np.array([-0.2, 6.0, -1.5, 1.0])
 SLACK = 1.4                    # cm a fingertip that is not looked at may sink into the wall
@@ -65,28 +66,49 @@ def _pose(thumb, index, middle, ring, little, spread=0.3, lift=-0.80, lean=0.0, 
     return g
 
 
-POINT = _pose((0.30, 0.45, 0.35), (0.34, 0.10, 0.08), (0.55, 1.05, 0.9), (0.62, 1.1, 0.95), (0.66, 1.1, 0.95), 0.1, -0.42, 0.0, 0.05)
-SOFT = _pose(0.15, (0.42, 0.14, 0.12), (0.16, 0.20, 0.15), (0.12, 0.24, 0.18), (0.10, 0.28, 0.2), 0.45, -0.40, 0.0, 0.1)
-FLAT = _pose(0.0, 0.0, 0.0, 0.0, 0.0, 0.85, -0.30, 0.0, 0.0)
-FOUR = _pose((0.0, 0.1, 0.1), (0.36, 0.30, 0.2), (0.35, 0.36, 0.25), (0.35, 0.34, 0.22), (0.36, 0.20, 0.12), 0.35, -0.28, 0.0, 0.0)
-READY = _pose((0.05, 0.1, 0.1), (0.36, 0.22, 0.15), (0.2, 0.25, 0.2), (0.22, 0.35, 0.3), (0.25, 0.4, 0.35), 0.4, -0.35, 0.0, 0.2)
-PINCHED = _pose((0.1744, 0.2841, 0.0127), (0.5578, 0.5284, 0.5012), 0.30, 0.38, 0.42, 0.22, -0.35, 0.0, 0.5549)
-ROUND = _pose((0.05, 0.1, 0.1), (0.30, 0.34, 0.24), (0.32, 0.36, 0.24), (0.32, 0.36, 0.24), (0.30, 0.32, 0.22), 0.55, -0.30, 0.0, 0.2)
-OPENED = _pose(0.0, 0.0, 0.02, 0.02, 0.04, 0.9, -0.1)
-SLIM = _pose((0.45, 0.45, 0.30), 0.10, 0.10, 0.10, 0.10, 0.05, 0.0, 0.0, 0.45)      # on its way through the wall: in line with the arm
+# Soft hands: most of a finger's bend is at the knuckle, less at the middle joint, least at the end; from finger to finger it changes a little. What touches lies lowest.
+POINT = _pose((0.10, 0.18, 0.12), (0.52, 0.12, 0.08), (0.30, 0.30, 0.20), (0.24, 0.38, 0.25), (0.18, 0.46, 0.30), 0.12, -0.34, 0.0, 0.10)
+SOFT = _pose((0.08, 0.15, 0.10), (0.48, 0.14, 0.09), (0.30, 0.20, 0.13), (0.22, 0.26, 0.17), (0.15, 0.34, 0.22), 0.15, -0.36, 0.0, 0.08)
+FLAT = _pose(0.0, 0.0, 0.0, 0.0, 0.0, 0.26, -0.30, 0.0, 0.0)
+FOUR = _pose((0.02, 0.10, 0.10), (0.38, 0.26, 0.17), (0.36, 0.33, 0.22), (0.35, 0.32, 0.21), (0.36, 0.20, 0.13), 0.15, -0.28, 0.0, 0.0)
+READY = _pose((0.05, 0.10, 0.10), (0.42, 0.22, 0.14), (0.26, 0.28, 0.18), (0.20, 0.36, 0.24), (0.15, 0.44, 0.29), 0.20, -0.35, 0.0, 0.2)
+PINCHED = _pose((0.1744, 0.2841, 0.0127), (0.5578, 0.5284, 0.5012), (0.30, 0.30, 0.20), (0.26, 0.38, 0.25), (0.22, 0.46, 0.30), 0.15, -0.35, 0.0, 0.5549)
+ROUND = _pose((0.05, 0.10, 0.10), (0.34, 0.30, 0.20), (0.34, 0.34, 0.22), (0.33, 0.36, 0.24), (0.32, 0.34, 0.22), 0.25, -0.30, 0.0, 0.2)
+OPENED = _pose(0.02, (0.06, 0.05, 0.03), (0.08, 0.07, 0.04), (0.10, 0.10, 0.06), (0.12, 0.13, 0.08), 0.45, -0.1)
+SLIM = _pose((0.45, 0.45, 0.30), 0.12, 0.10, 0.12, 0.16, 0.0, 0.0, 0.0, 0.45)      # on its way through the wall: in line with the arm
 
 
-def _strike(s, hits, high=0.30, low=0.17):
-    """How far the finger is from the thing: it hovers, winds up, falls onto each contact, and swings out after the last. No start and no stop of it is hard."""
+def _smooth(x):
+    x = min(max(x, 0.0), 1.0)
+    return x * x * x * (x * (6.0 * x - 15.0) + 10.0)                    # neither its speed nor its change of speed jumps
+
+
+def _strike(s, hits, high=0.24, low=0.13):
+    """How far the finger is from the thing: it sinks to it, lands softly, comes a little off between two touches, lingers after the last, and rises."""
     if s <= hits[0]:
-        d = hits[0] - s
-        return high * (1 + 0.55 * _soft((0.90 - d) / 0.50)) if d > 0.40 else 1.55 * high * _soft(d / 0.40)
+        return high * _smooth((hits[0] - s) / 0.85)
     if s >= hits[-1]:
-        u = s - hits[-1] - 0.06
-        return high * (_soft(u / 0.42) + 0.45 * _soft(u / 0.42) * (1 - _soft((u - 0.36) / 0.60)))
+        return _lifted(s - hits[-1], high)
     k = next(i for i in range(1, len(hits)) if s < hits[i])
     a, b = hits[k - 1] + 0.05, hits[k]
-    return 0.0 if s < a else min(low, 0.45 * (b - a)) * math.sin(math.pi * (s - a) / (b - a)) ** 2
+    return 0.0 if s < a else min(low, 0.35 * (b - a)) * math.sin(math.pi * (s - a) / (b - a)) ** 2
+
+
+def _lifted(u, high=0.24):
+    """How far it has come off, u seconds after the last touch ended."""
+    return high * _smooth((u - LINGER) / 1.1)
+
+
+def _offered(g, s, last):
+    """A touch is offered, not poked: the hand comes with its wrist hanging loose and its fingers gathered, the finger stretches last; and it leaves wrist first, tips last. At the touch itself: g."""
+    g = g.copy()
+    before, u = _smooth((-s - 0.05) / 1.1), s - last
+    g[16] -= 0.20 * before + 0.24 * _soft(u / 0.6) * (1.0 - _soft((u - 0.9) / 1.0))
+    for f in range(1, 5):
+        late = 0.05 * (4 - f)                                         # from the little finger to the index
+        for j, (much, wait) in enumerate(((0.05, 0.35), (0.14, 0.55), (0.10, 0.75))):
+            g[3 * f + j] += much * (_smooth((-s - 0.05 + late) / (0.7 + 0.2 * j)) + 0.8 * _soft((u - LINGER * 0.5 - wait * 0.6 - late) / 0.8))
+    return g
 
 
 def _along(path, u):
@@ -121,8 +143,8 @@ def knock(s, beat, t):
     hits, _ = beats_of("knock", beat, t)
     out = _strike(s, hits)
     g = POINT.copy()
-    g[16] += 0.8 * min(out, 0.45) - 0.12                                # the wrist does it: back before the stroke, down with it, and back again
-    return Reach(g, 1, t.x, t.y, out)
+    g[16] += 0.5 * min(out, 0.12) * (0.0 < s < hits[-1])                # between two touches the wrist does it
+    return Reach(_offered(g, s, hits[-1]), 1, t.x, t.y, out)
 
 
 def stroke(s, beat, t):
@@ -132,13 +154,12 @@ def stroke(s, beat, t):
     x, y = _along(path, _soft(u))
     if s > long_ and len(path) > 1:                                    # it leaves the leaf the way it went, in a bow
         dx, dy = path[-1][0] - path[-2][0], path[-1][1] - path[-2][1]
-        far = 0.45 * math.dist(path[0], path[-1]) * _soft((s - long_) / 0.8) / max(math.hypot(dx, dy), 1e-6)
+        far = 0.35 * math.dist(path[0], path[-1]) * _smooth((s - long_) / 1.6) / max(math.hypot(dx, dy), 1e-6)
         x, y = x + dx * far, y + dy * far
     g = SOFT.copy()
-    g[16] += 0.35 * _soft((s - long_) / 0.35)
-    g[3:6] += 0.16 * math.sin(math.pi * u)                             # the finger bends as it goes along
+    g[3:6] += np.array([0.05, 0.10, 0.06]) * math.sin(math.pi * u)       # the finger bends as it goes along
     g[17] = 0.16 * (u - 0.5)
-    return Reach(g, 1, x, y, _strike(s, [0.0], 0.24) if s < 0 else 0.42 * _soft((s - long_) / 0.5))
+    return Reach(_offered(g, s, long_), 1, x, y, _strike(s, [0.0]) if s < 0 else _lifted(s - long_, 0.30))
 
 
 def drum(s, beat, t):
@@ -149,12 +170,12 @@ def drum(s, beat, t):
         up = _soft(d / 0.16)
         g[3 * f] -= 0.22 * up
         g[3 * f + 1] -= 0.10 * up
-    return Reach(g, 6, t.x, t.y, 0.24 * _soft((-s - 0.05) / 0.6) if s < 0 else 0.24 * _soft((s - hits[-1] - 0.1) / 0.5))
+    return Reach(g, 6, t.x, t.y, 0.22 * _smooth((-s - 0.05) / 0.85) if s < 0 else _lifted(s - hits[-1], 0.22))
 
 
 def press(s, beat, t):
     _, long_ = beats_of("press", beat, t)
-    return Reach(FLAT.copy(), 5, t.x, t.y, 0.07 + (0.34 * _soft(-s / 0.7) if s < 0 else 0.30 * _soft((s - long_) / 0.7)))
+    return Reach(_offered(FLAT, s, long_), 5, t.x, t.y, 0.07 + (0.28 * _smooth(-s / 1.0) if s < 0 else _lifted(s - long_, 0.26)))
 
 
 def pinch(s, beat, t):
@@ -162,27 +183,27 @@ def pinch(s, beat, t):
     shut = _soft((s + 0.42) / 0.40) * (1 - _soft((s - long_) / 0.38))      # the line snaps back, the hand only lets go
     u = _soft(s / (0.8 * long_))
     x, y = _along(((t.x, t.y), *(t.path or ((t.x, t.y),))), u)
-    return Reach(READY + (PINCHED - READY) * shut, 1, x, y, 0.22 * _soft(-(s + 0.05) / 0.5) if s < 0 else 0.10 * u + 0.2 * _soft((s - long_ - 0.15) / 0.5))
+    return Reach(READY + (PINCHED - READY) * shut, 1, x, y, 0.20 * _smooth(-(s + 0.05) / 0.85) if s < 0 else 0.10 * u + _lifted(s - long_, 0.18))
 
 
 def draw(s, beat, t):
     _, long_ = beats_of("draw", beat, t)
     x, y = _along(t.path or ((t.x, t.y),), _soft(s / long_))
-    return Reach(POINT.copy(), 1, x, y, _strike(s, [0.0]) if s < 0 else 0.3 * _soft((s - long_) / 0.5))
+    return Reach(_offered(POINT, s, long_), 1, x, y, _strike(s, [0.0]) if s < 0 else _lifted(s - long_))
 
 
 def hold(s, beat, t):
     _, long_ = beats_of("hold", beat, t)
     g = ROUND.copy()
-    g[3:15] += 0.05 * math.sin(2 * math.pi * min(max(s, 0.0), long_) / max(2 * beat, 0.8))      # it breathes
-    return Reach(g, 6, t.x, t.y, 0.3 * _soft(-s / 0.7) if s < 0 else 0.3 * _soft((s - long_) / 0.7))
+    g[3:15] += np.tile([0.05, 0.05, 0.03], 4) * math.sin(2 * math.pi * min(max(s, 0.0), long_) / max(2 * beat, 0.8))      # it breathes
+    return Reach(_offered(g, s, long_), 6, t.x, t.y, 0.26 * _smooth(-s / 1.0) if s < 0 else _lifted(s - long_, 0.26))
 
 
 def throw(s, beat, t):
     """One side of it: the hand opens for what comes, gives way with it, and swings it out again."""
     hits, _ = beats_of("throw", beat, t)
     s -= min(hits, key=lambda h: abs(s - h))
-    open_ = _soft((s + 0.30) / 0.18) * (1 - _soft((s - 0.30) / 0.4))
+    open_ = _soft((s + 0.42) / 0.36) * (1 - _soft((s - 0.35) / 0.6))
     g = ROUND + (OPENED - ROUND) * open_
     g[16] += 0.35 * math.exp(-((s - 0.10) / 0.14) ** 2) - 0.25 * math.exp(-((s + 0.22) / 0.16) ** 2)
     give = math.exp(-((s + 0.14) / 0.15) ** 2)
@@ -211,14 +232,9 @@ def contact(name, target, beat=0.5):
     return COME / (COME + hits[-1] + more + GO)
 
 
-def _smooth(x):
-    x = min(max(x, 0.0), 1.0)
-    return x * x * x * (x * (6.0 * x - 15.0) + 10.0)                    # neither its speed nor its change of speed jumps
-
-
 def _ways(s, last):
     """(how far the arm has swung from the way out of the wall to what it does, how far it has come out), 0..1 each, s seconds from the first contact. last: when its last contact ends."""
-    u, v = (s + COME) / (COME - 0.45), (s - last - 0.40) / (GO - 0.40)
+    u, v = (s + COME) / (COME - 0.60), (s - last - LINGER - 0.25) / (GO - LINGER - 0.25)
     return _smooth((u - 0.25) / 0.75) * (1.0 - _smooth(1.15 * v)), _smooth(u) * (1.0 - _smooth(v))
 
 
@@ -309,6 +325,7 @@ class Player:
     def __init__(self, room=None, seed=5):
         self.room, self.rng = room, np.random.default_rng(seed)
         self.plans, self.shots, self.goals = {}, [None, None], [None, None]
+        self._hue = None                                               # of the hands while they play
         self._things = None                                            # as last known
         self._pair = True
         self.own = False                                               # it decides itself what comes next: then the hands do nothing else between the acts
@@ -346,14 +363,28 @@ class Player:
     def dress(self, s):
         """What a frame's numbers (neon.settings) need so that one can read what the hands do: their outline and a colour of their own, as in a held gesture, and the wall steps back behind them."""
         k, n, busy = self.much, len(s["bodies"]), self.busy()
-        if n == 2 and len(s["palms"]) == 4:                             # a hand that is inside the wall has no light in its palm
-            inside = [self.shots[i] is None and o.x[18] < 0.5 for i, o in enumerate(self.room.sweeps.hands.each)]
-            if inside[0] != inside[1]:
-                p = s["palms"][2:] if inside[0] else s["palms"][:2]
-                s["palms"] = (*p, *p)
         if s["touches"]:
             s["touches"]["duck"] = max(s["touches"]["duck"], busy)
-        s.update(held=max(s["held"], k), bright=tuple(1.0 + 0.55 * (self.shots[i].turn if self.shots[i] is not None else 0.0) for i in (0, 1)[-n:]) if n else ())
+        fade = []                                                      # it lights up while its fingers come through the wall: loose fingertips are no hand yet
+        for i, (_, m) in zip((0, 1)[-n:] if n else (), s["bodies"]):
+            shot = self.shots[i]
+            out = float((m[:3, 3] - shot.root.at) @ m[:3, 1]) / shot.root.k ** 2 if shot is not None else 0.0      # cm of the forearm
+            fade.append(_soft((out + LONG - 5.0) / 8.0))
+        s.update(kin=self._kin(s), bare=k, cast=(0.0, 0.0), palms=(-1e5,) * 4, held=max(s["held"], k),      # no light leaves the palm by itself: it would look like a touch before the touch
+                 bright=tuple((1.0 + 0.55 * (self.shots[i].turn if self.shots[i] is not None else 0.0)) * f for i, f in zip((0, 1)[-n:], fade)) if n else ())
+
+    def _kin(self, s):
+        """The hue of the hands while they play: beside the wall's own, and it follows only slowly when that one changes."""
+        base, wide = s["tone"][0], s["tone"][1]
+        step = s["steps"] + sum(f > 0.2 for f in s["fronts"])            # a colour still on its way over the picture counts as soon as it has passed the middle
+        x, y = ((step % 4096) * 0.1031) % 1.0, (3.0 * 0.1031) % 1.0      # the same number the shader draws for the wall's colour
+        d = x * (y + 33.33) + y * (x + 33.33) + x * (x + 33.33)
+        x, y, z = x + d, y + d, x + d
+        goal = (base + wide * (((x + y) * z) % 1.0) + 0.07) % 1.0
+        if self._hue is None:
+            self._hue = goal
+        self._hue = (self._hue + (math.remainder(goal - self._hue, 1.0)) * (1.0 - math.exp(-self._dt / 1.5))) % 1.0
+        return self._hue
 
     def words(self):
         """One line for whoever steers the show."""
@@ -471,7 +502,7 @@ class Player:
         """It goes back into the wall now, calmly, from where it is."""
         s = (self.beat - p.hit) * p.beat
         if p.quit is None and s < p.last:
-            p.quit = max(s, 0.45 - COME) if self.shots[p.hand] is not None else -99.0      # (it had not begun)
+            p.quit = max(s, 0.60 - COME) if self.shots[p.hand] is not None else -99.0      # (it had not begun)
             self.room.touches.release(p.key)
             p.key, self._ball = None, None
 
@@ -676,6 +707,8 @@ class Player:
         up, side_ = A.bent(b)
         if abs(up) > A.BEND or abs(side_) > A.SIDE:
             return None
+        if float(plan.root.n @ _unit(space.eye - X)) < 0.55:            # a wall one sees edge on: a hand on it would be all edge, too
+            return None
         reach, az = (v.ravel() for v in np.meshgrid((24.0, 27.0, 30.0, 34.0) if do != "press" else (12.0, 14.0, 16.0, 18.0), np.radians((10.0, 28.0, 45.0, 62.0, 80.0, 98.0, -8.0, -22.0))))
         turn = az if hand == 0 else -az
         way = np.cos(turn)[:, None] * plan.root.up + np.sin(turn)[:, None] * plan.root.right
@@ -856,7 +889,7 @@ class Player:
         inside = o.x[18] < 0.03                                         # what moved freely is in the wall, and the arm can come out
         if s >= -COME and (inside or self.shots[n] is not None) and p.root.wall < len(space.normals):
             self.goals[n], self.shots[n] = p.at(min(s + lead, p.end), space)
-        if self.shots[n] is None and s > 0.45 - COME:                   # it did not get out of the way in time: not this time
+        if self.shots[n] is None and s > 0.60 - COME:                   # it did not get out of the way in time: not this time
             p.quit, p.done = -9.0, len(p.hits)
         while p.done < len(p.hits) and s >= p.hits[p.done]:
             soon = self._calm and self._told is not None and 0 <= (self.beat - self._told) * self.spb < 0.5      # the flash limiter: fingers may drum, the light answers twice a second
