@@ -5,6 +5,7 @@
 // The engine owns the surfaces. The panel sends `surf` commands and draws what GET /api/mapping says; the live packet's
 // `mapping.revision` says when to ask again (the answer may trail it by a moment, so the panel asks until they match). While a
 // corner or a whole surface is being dragged the panel draws its own copy of those points, and takes the engine's again after.
+import { pictureCard } from './picture_check.js';
 import { h, btn, clamp } from './ui.js';
 import { cmd, sender, getJson, getBlob, newGesture, HttpError, BULK_TIMEOUT_MS } from './api.js';
 import { on } from './state.js';
@@ -66,7 +67,7 @@ export function mountMapping(root) {
   el.main = h('div', { class: 'map-main' }, el.tools, el.wrap, el.empty, el.hint);
   el.side = h('div', { class: 'map-side' });
   buildSide(el.side);
-  root.append(el.top, el.warn, autoPage(), h('div', { class: 'map-body' }, el.main, el.side));
+  root.append(el.top, el.warn, pictureCard(), autoPage(), h('div', { class: 'map-body' }, el.main, el.side));
   M.paint = schedulePaint;
   M.side = () => { if (M.shown) refreshAll(); };
   wireStage();

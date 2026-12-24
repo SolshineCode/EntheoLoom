@@ -207,7 +207,8 @@ export function popover(anchor, content) {
   const r = anchor.getBoundingClientRect();
   const w = pop.offsetWidth, ht = pop.offsetHeight;
   pop.style.left = clamp(r.left, 8, Math.max(8, window.innerWidth - w - 8)) + 'px';
-  pop.style.top = clamp(r.bottom + 4, 8, Math.max(8, window.innerHeight - ht - 8)) + 'px';
+  const top = 8 + (parseFloat(document.documentElement.style.getPropertyValue('--safe-top')) || 0);       // never over the bar with BLACKOUT (safe_top.js)
+  pop.style.top = clamp(r.bottom + 4, top, Math.max(top, window.innerHeight - ht - 8)) + 'px';
   openPop = pop;
   const away = (e) => { if (!pop.contains(e.target)) closePopover(); };
   setTimeout(() => { if (openPop === pop) { popAway = away; document.addEventListener('pointerdown', away, true); } }, 0);

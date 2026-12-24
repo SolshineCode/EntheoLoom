@@ -112,7 +112,7 @@ def test_browser_a_phone_photographs_the_pattern(browser, fresh, tmp_path):  # n
     page.on("pageerror", lambda e: bad.append(str(e)))
     page.goto(d["url"] + ("&" if "?" in d["url"] else "?") + "phone=1")
     card = page.get_by_role("region", name="Photo of the wall", exact=True)
-    page.get_by_role("region", name="Safety and master").wait_for()
+    page.get_by_role("region", name="Master", exact=True).wait_for()
     assert card.is_hidden()
     mock.automap.command(dict(cmd="automap", op="still", on=True))
     card.wait_for(state="visible", timeout=8000)

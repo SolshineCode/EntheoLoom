@@ -377,6 +377,8 @@ with one gesture id `g` so the drag is one undo step).
   the person chose is a new history entry. `setView` (the keys G and M) and the tabs follow each other. `onTab(name, fn)` tells a page when it opens and closes:
   Setup and the MIDI screen are built when their tab opens and taken away when it is left, as their sheets were.
 - **`#topbar`** (`.vital`: tempo, TAP, pause, master, FREEZE, BLACKOUT; `#who`) is the same on every tab, at the same pixels. `#footbar` holds the hint bar, undo, files, recording.
+- **Nothing covers the emergency bar** (`safe_top.js`). `#topbar`, and `.phone-panic` on the phone, lie above every overlay (z-index 110), and an overlay that is a child of
+  the body starts at `--safe-top`. A new full-window layer must do the same: stay under 110 and begin at `--safe-top` (`test_stage_panel_reach.py`).
 - **Keys.** The keys of the show work on every tab. Editing keys do nothing on AI, Sound & MIDI and Setup: what they change is out of sight.
 - **Who plays** (`ai_state.js`, pure): `whoPlays(live)` -> `you | proposes | playlist | ai | paused`. **TAKE OVER** sends `{"cmd": "showpilot", "on": true, "pause": true}`: the Full
   show pauses as if a control had been touched, with nothing moved (a scene already scheduled still lands); `resume: true` hands back; `pause` never starts it. It also switches the clip autopilot
@@ -385,6 +387,21 @@ with one gesture id `g` so the drag is one undo step).
   the same source words as the session log, never a guess. `cmd` holds addresses, switches and numbers, no free text. A drag is one entry. The panel keeps the last 60 it has seen.
 - **`#ai-control-slot`** in the lane and **`#ai-control-card`** on the AI tab are empty: the place for the AI CONTROL fader (`docs/AGENTS.md`). `whoPlays` is where its level would come in.
 - Colours: orange is live, blue is preview / next, violet (`--ai`) is an AI.
+
+### Checks before a show (`stage/checks.py`, `setup_checks.js`)
+
+`{"cmd": "checks", "do": "run", "what": "picture" | "flicker" | "speed" | "sound" | "all", "file"?}`, `{"cmd": "checks", "do": "record" | "stop"}`: persons only, never while something performs.
+Flicker (`stage/filecheck.py`, measured by `stage/bake/flashes.py`) looks at every library clip of the show; speed (`stage/speedcheck.py`) starts a second Stage without a window on a copy
+of the map and measures four parts of 20 s; sound looks for holes in the newest recording, `record` makes one of a minute first. Live packet: `checks: {running, doing, items: [{name, title,
+state, words, ago, more?}]}`. From the command line: `entheoloom check picture | flicker FILE | speed | sound FILE | all`. No network, no model, no account.
+
+### Picture check (`stage/picturecheck.py`, `stage/rig/picture.py`, `picture_check.js`)
+
+`{"cmd": "check_picture", "do": "run" | "aim" | "rescan" | "stop" | "fix" | "undo" | "ask" | "allow" | "auto" | "anyway" | "later", "camera"?, "on"?, "during_show"?, "agree"?}`: three
+still, dim pictures and the webcam say whether the projection is visible and still fits the room, as seven lights. The parts of the picture vote: a moved projector takes all of them
+along, a cloth only its own. The answer carries its doubt for each part of the picture, and nothing is put back by itself where that is more than 5 px. `rescan` (about 70 s, stripes,
+`agree: true`) settles what three stills cannot. Only a person starts the webcam, or allows an AI to `run` it; nobody but a person fixes. Ordinary arithmetic on this computer: no
+network, no model, no account. Pictures stay in memory. Live packet: `picture`.
 
 ### The focus chart (`stage/focuschart.py`, `focus_chart.js`)
 

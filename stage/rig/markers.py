@@ -247,6 +247,80 @@ def read(photo, size, kinds=("large", "small")):
     return best
 
 
+LIKE = 0.70                    # how alike a square must be to what was projected there, to count without having been read
+FINE = 4                       # px a module, when squares are laid straight to be compared
+
+
+def grown(reading, photo):
+    """The reading with the squares that could not be read by themselves: dark, small, slanted or half behind a leaf. What is projected there is known, and the squares beside it
+    say roughly where it must be; so each is laid straight and compared with it, from neighbour to neighbour, until no more are found."""
+    import cv2
+    lay = reading.layout
+    g = (photo if photo.ndim == 2 else cv2.cvtColor(photo, cv2.COLOR_RGB2GRAY)).astype(np.float32)
+    full = pattern(reading.size, lay.kind).astype(np.float32)
+    all_ = lay.corners(np.arange(lay.count))
+    mid = all_.mean(1)
+    half, m = lay.cell / 2.0, lay.module
+    n, slack = int(round(lay.cell / m * FINE)), 2 * FINE                     # a cell, and how far beside its place it is looked for
+    know = {int(i): q for i, q in zip(reading.ids, reading.photo)}
+    tried = {}
+    straight = np.array([[m / FINE, 0, 0], [0, m / FINE, 0], [0, 0, 1.0]])
+
+    def laid(i, H, more):
+        """The photo round square i as H (projector px beside its middle -> photo) lays it straight, `more` px wider on each side."""
+        S = np.array([[1, 0, -half - (more - 0.5) * m / FINE], [0, 1, -half - (more - 0.5) * m / FINE], [0, 0, 1.0]]) @ straight
+        C = np.array([[1, 0, -0.5], [0, 1, -0.5], [0, 0, 1.0]])
+        return cv2.warpPerspective(g, C @ H @ S, (n + 2 * more, n + 2 * more), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    want = {}
+
+    def shown(i):
+        if i not in want:
+            S = np.array([[1, 0, mid[i][0] - half + 0.5 * m / FINE - 0.5], [0, 1, mid[i][1] - half + 0.5 * m / FINE - 0.5], [0, 0, 1.0]]) @ straight
+            want[i] = cv2.warpPerspective(full, S, (n, n), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+        return want[i]
+
+    def look(i, H):
+        """(likeness, corrected H) of square i near where H puts it."""
+        a, t = laid(i, H, slack), shown(i)
+        if a.max() - a.min() < 4:
+            return 0.0, H
+        r = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED)
+        y, x = np.unravel_index(r.argmax(), r.shape)
+        if r[y, x] < 0.45:
+            return float(r[y, x]), H
+        W = np.array([[1, 0, x], [0, 1, y]], np.float32)
+        try:
+            c, W = cv2.findTransformECC(t, a, W, cv2.MOTION_AFFINE, (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 1e-4), None, 3)
+        except cv2.error:
+            return float(r[y, x]), H
+        if np.abs(W[:, :2] - np.eye(2)).max() > 0.35 or np.abs(W[:, 2] - slack).max() > 1.6 * slack:
+            return 0.0, H
+        # the straight picture's px -> projector px beside the middle, before and after
+        A = np.array([[1, 0, -half - (slack - 0.5) * m / FINE], [0, 1, -half - (slack - 0.5) * m / FINE], [0, 0, 1.0]]) @ straight
+        B = np.array([[1, 0, -half + 0.5 * m / FINE], [0, 1, -half + 0.5 * m / FINE], [0, 0, 1.0]]) @ straight
+        return float(c), H @ A @ np.vstack([W, [0, 0, 1]]) @ np.linalg.inv(B)
+    H = {i: _homographies((all_[i] - mid[i])[None], q[None])[0] for i, q in know.items()}
+    todo = list(know)
+    while todo:
+        more = []
+        for i in todo:
+            r, col = divmod(i, lay.cols)
+            for dr, dc in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                j = (r + dr) * lay.cols + col + dc
+                if not (0 <= r + dr < lay.rows and 0 <= col + dc < lay.cols) or j in know or tried.get(j, 0) >= 4:
+                    continue
+                tried[j] = tried.get(j, 0) + 1
+                D = np.eye(3)
+                D[:2, 2] = mid[j] - mid[i]
+                like, new = look(j, H[i] @ D)
+                if like >= LIKE:
+                    know[j], H[j] = _apply(new[None], all_[j] - mid[j]), new
+                    more.append(j)
+        todo = more
+    ids = np.array(sorted(know))
+    return reading._replace(ids=ids, photo=np.array([know[int(i)] for i in ids]))
+
+
 def _why(g, good, seen):
     """What is most likely wrong with a photo that shows too little of the pattern."""
     import cv2
@@ -265,7 +339,7 @@ def _why(g, good, seen):
 
 # ---------------------------------------------------------------------------------------------- a dense map
 
-SMOOTH = 0.10                  # of a cell: neighbours that put the gap between them further apart than this lie on different things
+SMOOTH = 0.20                  # of a cell: neighbours that put the gap between them further apart than this lie on different things
 
 
 def view(reading, photo, work=WORK):

@@ -62,10 +62,11 @@ export function handBack() {
 }
 
 // ---------------------------------------------------------------- the chip in the top bar
-function chip() {
+// open: what a press on the chip does (the panel goes to the AI tab; the phone has no such page). In the top bar and on the phone.
+export function whoChip(open) {
   const label = h('b', {}), who = h('span', { class: 'who-name' }), said = h('span', { class: 'sr-only', role: 'status' });
-  const box = h('button', { type: 'button', class: 'whochip', 'data-ui': 'topbar.who', title: 'Who is playing right now. Press to open the AI tab: settings, and who changed what.' }, h('i', { 'aria-hidden': 'true' }), h('span', { class: 'who-words' }, label, who));
-  box.addEventListener('click', () => setTab('ai'));
+  const box = h('button', { type: 'button', class: 'whochip', 'data-ui': 'topbar.who', title: 'Who is playing right now.' + (open ? ' Press to open the AI tab: settings, and who changed what.' : ''), disabled: !open }, h('i', { 'aria-hidden': 'true' }), h('span', { class: 'who-words' }, label, who));
+  if (open) box.addEventListener('click', () => { if (!document.body.classList.contains('sheet-up')) open(); });       // not away from under an open sheet
   let changedAt = -1e9;                        // the button has just changed its meaning: a second, hasty press must not undo the first
   const act = btn('', () => { if (performance.now() - changedAt < 1000) return; if (act.dataset.do === 'take') takeOver(); else handBack(); }, 'whoact', { 'data-ui': 'topbar.take_over' });
   const paint = (live) => {
@@ -153,7 +154,7 @@ function modesCard() {
 }
 
 export function initAi({ chipHost, laneHost, page }) {
-  const c = chip(), l = lane(), hist = historyCard();
+  const c = whoChip(() => setTab('ai')), l = lane(), hist = historyCard();
   chipHost.appendChild(c.el);
   laneHost.append(...l.el);
   page.append(h('section', { class: 'panel aicard ai-assistant', 'aria-label': 'Assistant' }, assistantPane()),
