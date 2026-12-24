@@ -267,16 +267,16 @@ vec4 plant_(int k, vec3 P, vec3 N, vec2 at){
   for (int i = 0; i < 10; i++) { float r = sqrt((float(i) + 0.5) / 10.0), a = 2.39996 * float(i); float d = map_(k, uv + R * vec2(cos(a), sin(a)) * r * 1.2 * open); if (d < far - bias) { n += 1.0; sum += d; } }
   if (n < 0.5) return vec4(0.0);
   float d = sum / n; vec2 blur = max(clamp((far - d) / d, 0.02, 4.0) * 1.4 * open, vec2(0.8 / %(C)f));
-  float s = 0.0, v = 0.0, f = 0.0, m = 0.0, e = 0.0, b = 0.0;
+  float v = 0.0, f = 0.0, m = 0.0, e = 0.0, b = 0.0;
   for (int i = 0; i < 16; i++) {
     float r = sqrt((float(i) + 0.5) / 16.0), a = 2.39996 * float(i) + 1.0; vec2 o = R * vec2(cos(a), sin(a)) * r;
     vec2 g = k == 0 ? textureLod(shadow0, uv + o * blur, 0.0).rg : textureLod(shadow1, uv + o * blur, 0.0).rg;
-    float in_ = g.x < far - bias ? smoothstep(0.35, 0.65, g.y) : 0.0; s += in_;
-    if (i %% 3 == 0 && in_ > 0.0) { vec3 X = lamp[k] - to / far * g.x; vec2 p = X.xy / X.z * lens.x + lens.yz; vec4 w = textureLod(leaves_, uv_(p + o * 1.2), 0.0);
-      float r_ = max(textureLod(rim_, uv_(p + o * 1.2), 0.0).r, 0.0), steep = abs(dot(textureLod(way_, uv_(p), 0.0).xyz, to / far)), flat_ = w.a < 0.5 ? 1.0 : smoothstep(0.10, 0.38, steep);      // a leaf the light only grazes is a smear without veins: it goes
+    float in_ = g.x < far - bias ? smoothstep(0.35, 0.65, g.y) : 0.0;
+    if (in_ > 0.0) { vec3 X = lamp[k] - to / far * g.x; vec2 p = X.xy / X.z * lens.x + lens.yz; vec4 w = textureLod(leaves_, uv_(p + o * 1.2), 0.0);
+      float r_ = max(textureLod(rim_, uv_(p + o * 1.2), 0.0).r, 0.0), steep = abs(dot(textureLod(way_, uv_(p), 0.0).xyz, to / far)), flat_ = w.a < 0.5 ? 1.0 : smoothstep(0.24, 0.52, steep);      // a leaf the light only grazes is a smear without veins: it goes
       v += in_ * flat_ * veins(w, 0.003); f += in_ * w.x / 900.0; m += in_; b += in_ * flat_; e += in_ * flat_ * (0.85 * exp(-r_ / 2.2) + 0.42 * exp(-r_ / 9.0)); }
   }
-  return vec4(s / 16.0 * b / max(m, 1e-3), v / 6.0, f / max(m, 1e-3), e / 6.0) * smoothstep(0.02, 0.22, slant);
+  return vec4(b / 16.0, v / 16.0, f / max(m, 1e-3), e / 16.0) * smoothstep(0.02, 0.22, slant);
 }
 float foot_(vec2 uv){ return textureLod(leaves_, uv, 0.0).x / 900.0; }
 // A leaf's veins: the middle one, and those that leave it to both sides and curve towards the tip; thinner the further out.
@@ -346,10 +346,10 @@ class Illusions:
             t.filter, t.repeat_x, t.repeat_y = (moderngl.NEAREST, moderngl.NEAREST), False, False      # distances of two things must not be mixed
             self.shadows.append(t)
             self.cast_fbos.append(ctx.framebuffer([t], depth))
-        self.space, self.texs, self.target = None, (), None
+        self.space, self.texs, self.target, self.plant = None, (), None, None
 
     def release(self):
-        for o in (self.cast_vao, self.lamp_vao, self.cast, self.lamp, *self.cast_fbos, *self.shadows, *self.texs, *(self.target or ())[1:]):
+        for o in (*(self.plant or ())[:2], self.cast_vao, self.lamp_vao, self.cast, self.lamp, *self.cast_fbos, *self.shadows, *self.texs, *(self.target or ())[1:]):
             o.release()
 
     def _use(self, sp):
@@ -362,6 +362,16 @@ class Illusions:
             for t in self.texs:
                 t.filter, t.repeat_x, t.repeat_y = (self.mgl.LINEAR, self.mgl.LINEAR), False, False
             self.space = sp
+            if self.plant is not None:                                              # the plant's own triangles: where only its shadow counts, nothing else has to be drawn
+                for o in self.plant[:2]:
+                    o.release()
+                self.plant = None
+            m = sp.way[..., 3] > 0.05
+            m = m | np.roll(m, -1, 0) | np.roll(m, -1, 1) | np.roll(np.roll(m, -1, 0), -1, 1)
+            cells = np.flatnonzero(m[:-1, :-1])
+            if len(cells):
+                b = self.ctx.buffer((cells[:, None] * 6 + np.arange(6)).astype("i4").tobytes())
+                self.plant = (self.ctx.vertex_array(self.cast, [], index_buffer=b), b, len(cells) * 6)
         for k, t in enumerate(self.texs):
             t.use(k)
 
@@ -394,7 +404,10 @@ class Illusions:
             self.cast_fbos[k].use()
             ctx.viewport = (0, 0, CAST, CAST)
             self.cast_fbos[k].clear(1e3, 1e3, 1e3, 1e3, depth=1.0)
-            self.cast_vao.render(self.mgl.TRIANGLES, vertices=(cols - 1) * (rows - 1) * 6)
+            if not s["turned"]:
+                self.cast_vao.render(self.mgl.TRIANGLES, vertices=(cols - 1) * (rows - 1) * 6)
+            elif self.plant is not None:
+                self.plant[0].render(self.mgl.TRIANGLES, vertices=self.plant[2])
         ctx.disable(self.mgl.DEPTH_TEST)
         if s["turned"] and size[0] >= 1600:                                       # soft light on black: half as fine is enough, and whoever lays it on the wall smooths it
             size = (size[0] // 2, size[1] // 2)
