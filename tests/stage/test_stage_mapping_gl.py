@@ -551,6 +551,7 @@ def test_the_aids_themselves_cannot_flash_however_fast_they_are_switched(ctx, lc
 
 # ------------------------------------------------------------------ cost
 
+@pytest.mark.real_card("a limit of milliseconds a frame")
 def test_cost_of_the_mapping_pass_at_1280x800(ctx, cache, capsys):
     """The mapping pass alone (surfaces from the program target onto a 1280 x 800 window), GPU time per frame."""
     st = O.MappingStore(None, program_size=(1280, 720))

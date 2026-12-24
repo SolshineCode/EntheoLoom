@@ -143,10 +143,15 @@ def test_scan_video_stem_must_equal_slug(tmp_path):
 def test_scan_reports_bad_folder_names(tmp_path):
     make_clip(tmp_path, "good")
     (tmp_path / "clips" / "Bad Name").mkdir()
-    (tmp_path / "clips" / "con").mkdir()
+    bad = ["clips/Bad Name"]
+    try:
+        (tmp_path / "clips" / "con").mkdir()
+        bad.append("clips/con")
+    except OSError:                          # Windows before 11 makes no folder of that name, so there is none to report
+        pass
     res = lib.scan(tmp_path)
     assert [c.slug for c in res.clips] == ["good"]
-    assert sorted(e[0] for e in res.errors) == ["clips/Bad Name", "clips/con"]
+    assert sorted(e[0] for e in res.errors) == bad
 
 
 def test_scan_reports_orphan_videos(tmp_path):

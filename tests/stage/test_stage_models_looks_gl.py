@@ -69,10 +69,13 @@ def shot(env, d, blend="add", beat=0.0, dt=1 / 60):
 
 
 def settle(env, d, **kw):
+    """The picture once THIS model is loaded (another one may be there already), or cannot be."""
     t0 = time.monotonic()
     while True:
-        img = shot(env, d, **kw)
-        if env["comp"].stats()["models"]["loaded"] >= 1 or time.monotonic() - t0 > 3.0:
+        shot(env, d, **kw)
+        mods = env["comp"]._models
+        there = mods._gpu.get(d["clip_id"], {}).get("vao") is not None or d["clip_id"] in mods.issues
+        if there or time.monotonic() - t0 > 10.0:
             return shot(env, d, **kw)
         time.sleep(0.01)
 

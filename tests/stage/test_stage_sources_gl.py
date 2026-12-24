@@ -151,6 +151,20 @@ def test_real_spout_received_with_correct_orientation_and_colour(ctx, sample, fo
         assert cache.sources()[sid]._tex.mode == ("copy" if force_copy else "view")
         img = sample(h, 64, 32)
         check_quadrants(img)                               # top row first, colours exact, alpha forced to 1
+        assert cache.status(sid).state == "ready"
+    finally:
+        cache.release()
+        snd.close()
+
+
+@pytest.mark.real_card("software OpenGL cannot share pictures with DirectX, so frames take the slow way and the source says so")
+@pytest.mark.parametrize("force_copy", [False, True], ids=["view", "copy"])
+def test_real_spout_on_one_card_does_not_go_through_system_memory(ctx, force_copy):
+    snd = real_sender(ctx, "direct")
+    sid = registry.make_id("spout", snd.name)
+    cache = SourceCache(FakeClips(), ctx, source_factory=lambda s, c: SpoutSource(s, c, force_copy=force_copy))
+    try:
+        assert pump(cache, sid, 3, snd, quadrants(64, 32)) is not None
         st = cache.status(sid)
         assert st.state == "ready" and st.warning is None
     finally:

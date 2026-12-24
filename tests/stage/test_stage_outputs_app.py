@@ -385,8 +385,8 @@ def test_two_hidden_output_windows_through_the_whole_program(tmp_path, monkeypat
                 self.notes["after_remove"] = sorted(ex.windows)
                 self.notes["errors"] = list(eng.live()["errors"])
     backend = Script()
-    args = app.parse_args(["--library", str(lib), "--state", str(state), "--hidden", "--frames", "34", "--no-audio",
-                           "--no-browser", "--port", "0", "--no-midi"])
+    args = app.parse_args(["--library", str(lib), "--state", str(state), "--hidden", "--lean", "off", "--frames", "34",
+                           "--no-audio", "--no-browser", "--port", "0", "--no-midi"])
     code = app.run(args, backend)
     n = backend.notes
     if code != 0 and not can_open_hidden_window():
