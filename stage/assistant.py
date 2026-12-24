@@ -174,6 +174,7 @@ COMMANDS = {
                    "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
     "livehands": _e("transport", "drawn hands follow a person's, by camera; RULE: only when asked. mode free follow mudra; trigger {gesture, do: column next look cast none, "
                     "column}", "", "ask mode mudra trigger record play on", adjust=False),
+    "checks": _e("transport", "not used", allow=False, why="checks before a show are started by a person, in Setup"),
     "check_picture": _e("transport", "webcam: picture fits? do ask, run", "", "do", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
     "copilot_next": _e("transport", "another co-pilot idea now", adjust=False),
@@ -363,8 +364,8 @@ _MEAN = {
     "gen:text.repeat": "start again when done",
     "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, below 0 backwards",
     "scrub": "playhead position", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
-    "y": "position up, -1 bottom to 1 top", "rotate": "turn, one full turn = 0..1", "master": "overall brightness (not yours to change)",
-    "crossfade": "A/B crossfader, 0 = side a, 1 = side b", "amount": "strength", "radius": "size of the area", "threshold": "how bright before it counts",
+    "y": "position up, -1 bottom to 1 top", "rotate": "one full turn = 0..1", "master": "overall brightness (not yours to change)",
+    "crossfade": "0 = side a, 1 = side b", "amount": "strength", "radius": "size of the area", "threshold": "how bright before it counts",
     "saturation": "colour strength, 1 = normal", "brightness": "1 = normal", "contrast": "1 = normal", "gamma": "mid-tone curve, 1 = normal",
     "folds": "number of mirror wedges", "angle": "direction, one full turn = 0..1", "zoom": "magnification", "mix": "how much of the effect is shown",
     "mode": "style, a whole number", "offset": "shift of the mirror line", "hue_drift": "colour change per frame", "width": "width of the band",

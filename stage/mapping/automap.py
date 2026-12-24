@@ -144,6 +144,7 @@ class AutoMap:
         self.photo_words, self.seen_words = "", ""
         self.scans = self._stored()                                 # names of the kept scans, newest first
         self.places = None                                          # stage.rig.places.report of the kept scans, with `unsure`: scans that may not belong to the newest
+        self._moves = {}                                            # scan id: how the picture has moved since that scan, 3 x 3 in projector px
         self._gone = None                                           # (cells no scan has seen, JPEG of that)
         self._together = None                                       # stage.rig.places.Together: made anew when Stage was started again (then nothing is known for certain)
         self.room_info = None                                       # dict(size, unseen: share, near: [x, y], scans, left_out)
@@ -554,6 +555,7 @@ class AutoMap:
             raise ValueError("there are no surfaces to move")
         self._replace(o, out, o.set.sel)
         turn, self.phase, self.drift = self.drift["turn"], "idle", None
+        self._moves = {}                                               # everything was carried along
         words = "Every surface was moved back onto the wall. Undo mapping takes that back. Look at the wall, or ask again whether anything moved."
         self._start("refresh", lambda: self._job_refresh(turn, words), words, keep=True)
 
@@ -659,6 +661,7 @@ class AutoMap:
         lens = LN.estimate(r)
         found = find.propose(r, lens["lens"])
         name = time.strftime("%Y%m%d-%H%M%S")
+        self._follow(r)
         self._keep(r, lens, name)
         shelf = self.folder / "scans"
         if not more:
@@ -704,12 +707,36 @@ class AutoMap:
     def _plain(p):
         return {k: v for k, v in p.items() if k != "mask"}
 
+    def _follow(self, r):
+        """How the projector's picture moved between the stored scan and this new one, so that the cloth and the plant are known again at a new spot, with their names and looks."""
+        if not any(s.get("auto") for s in self.store.output().set.surfaces):
+            return
+        from ..rig import picture as P
+        try:
+            old, _ = self._webcam()
+            if old is None or tuple(old["size"]) != tuple(r["size"]):
+                return
+            self._tell("Looking whether these are things it knows")
+            f = P.compare(old, r)
+        except (OSError, ValueError, KeyError) as ex:                    # without it things are only known again at their old places
+            self.log(f"automap follow: {ex}")
+            return
+        if f.turn is not None and not f.still:
+            self._moves = {k: f.turn @ m for k, m in self._moves.items()} | {self.scan_id: f.turn}
+
     def _match(self, found):
         """Tie new proposals to surfaces an earlier scan made (by what the scan found then). Returns names of those not found."""
         o = self.store.output()
         old = [s for s in o.set.surfaces if s.get("auto")]
         size = o.size
-        pairs = sorted(((_overlap(p["surface"], dict(s["auto"]["found"]), size), i, s["id"]) for i, p in enumerate(found) for s in old), reverse=True)
+        from ..rig.drift import turned
+        where, moved = {}, {}
+        for s in old:                                                  # where each would lie now, when the picture has moved since its scan
+            where[s["id"]], moved[s["id"]], T = dict(s["auto"]["found"]), False, self._moves.get(s["auto"].get("scan"))
+            t = turned(dict(s["auto"]["found"], id=1), T, size) if T is not None else None
+            if t is not None:
+                where[s["id"]], moved[s["id"]] = MS.shape_of(t), True
+        pairs = sorted(((_overlap(p["surface"], where[s["id"]], size), i, s["id"]) for i, p in enumerate(found) for s in old), reverse=True)
         taken = set()
         for v, i, sid in pairs:
             if v < SAME or found[i].get("match") is not None or sid in taken:
@@ -717,7 +744,14 @@ class AutoMap:
             s = o.set.get(sid)
             taken.add(sid)
             touched = MS.edited(s)
-            found[i].update(match=sid, edited=touched, choice="keep" if touched else "new", name=s["name"])
+            choice = "keep" if touched else "new"
+            if touched and moved[sid]:                                     # its old place is wrong now: what the hand changed goes on top of the new measurement, where that fits
+                try:
+                    MS.merged(s, MS.shape_of(found[i]["surface"]), size)
+                    choice = "both"
+                except ValueError:
+                    choice = "new"
+            found[i].update(match=sid, edited=touched, choice=choice, name=s["name"])
             found[i]["surface"]["name"] = s["name"]
         return [s["name"] for s in old if s["id"] not in taken]
 

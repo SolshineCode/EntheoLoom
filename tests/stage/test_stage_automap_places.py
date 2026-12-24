@@ -84,3 +84,28 @@ def test_what_is_missing_is_shown_in_the_panel_and_in_still_red_on_the_wall(tmp_
     r.store.dark = True
     r.auto.tick()
     assert not r.auto.packet()["red"], "BLACKOUT takes it down"
+
+
+def test_a_known_thing_keeps_its_name_and_look_at_a_new_spot(tmp_path, monkeypatch):
+    """The projector is turned so far that nothing lies where it lay. The box and the plate are the same box and plate."""
+    r = Rig(tmp_path)
+    scene = ["objects"]
+    monkeypatch.setattr(sim, "Room", lambda s, _real=sim.Room, **kw: _real(scene[0], **kw))
+    r.do("scan", agree=True)
+    r.do("apply")
+    names = {}
+    for s in r.store.output().set.surfaces:
+        names[s["id"]] = f"Mine {s['id']}"
+        r.store.command(dict(cmd="surf", op="rename", id=s["id"], name=names[s["id"]]))
+        r.store.command(dict(cmd="surf", op="set", id=s["id"], brightness=0.4))
+    r.kw = dict(FIRST, events=[dict([("kind", "shove"), ("from", 0.0)])], shove=(0.12, 0.03, 0.0))
+    d = r.do("scan", agree=True)
+    assert r.auto._moves, "the movement was seen"
+    known = {p["name"] for p in d["proposals"] if p["match"] is not None}
+    print(known, [p["name"] for p in d["proposals"]])
+    assert len(known) >= 2 and known <= set(names.values())
+    before = {s["id"]: json.dumps(s["corners"]) for s in r.store.output().set.surfaces}
+    r.do("apply")
+    after = {s["id"]: s for s in r.store.output().set.surfaces}
+    kept = [i for i, n in names.items() if n in known]
+    assert all(after[i]["name"] == names[i] and after[i]["brightness"] == 0.4 and json.dumps(after[i]["corners"]) != before[i] for i in kept), "name and look stay, the place is new"
