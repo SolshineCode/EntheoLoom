@@ -25,6 +25,17 @@ AIM = math.radians(-14.0)       # so far a head in the corner is turned to look 
 TURN = math.radians(27.0)      # the corner's back wall against the picture
 
 
+def _deeper_mouth(got):
+    """The jaguar's mouth further in: seen from the side its dark blocks stood as far out as the cheek beside them, and looked like a tongue."""
+    if got is None or got[1] is None:
+        return got
+    name, v = got[0], got[1].copy()
+    r, g, b = v[:, 3], v[:, 4], v[:, 5]
+    inside = (r > 0.08) & (r < 0.20) & (g < 0.05) & (b < 0.05)          # the dark red of the mouth; the nose is a lighter one
+    v[inside, 2] -= 0.30
+    return name, v
+
+
 def _ease(k):
     k = min(max(k, 0.0), 1.0)
     return k * k * (3 - 2 * k)
@@ -227,6 +238,9 @@ void main(){
         from ..mapping import blocks as B
         b = B.Blocks(self.ctx, self.models_dir)
         b.cast = 4096
+        if self.s.facing and self.s.model == "jaguar_painted":
+            own = b.models.ready
+            b.models.ready = lambda: _deeper_mouth(own())
         if self.s.model:
             end = time.monotonic() + 60
             while b.mesh is None:

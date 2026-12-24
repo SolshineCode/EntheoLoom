@@ -430,7 +430,7 @@ uniform float hollow;          // 1: what lies far behind all that is round it, 
 float sunk(int w, ivec2 c){                                                    // 0..1: how deep this block lies in a hollow
   float own = top(w, c), over = 0.0;
   for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982; vec2 d = vec2(cos(a), sin(a)); over += smoothstep(2.0, 5.0, (max(top(w, c + ivec2(round(d * 4.0))), top(w, c + ivec2(round(d * 8.0)))) - own) / cell); }
-  return smoothstep(0.22, 0.55, over / 8.0);
+  return smoothstep(0.45, 0.85, over / 8.0);
 }
 // The light from one point of a block. h: where it is; b: where on the block when it rests in the wall (its stone goes with it); g: the face, n: the same with worn edges.
 vec3 stone(int w, ivec2 c, vec3 h, vec3 b, int side, vec3 g, vec3 n, vec3 v, float dark, float high, vec3 spot, float own_shadow){
