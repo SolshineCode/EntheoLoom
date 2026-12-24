@@ -6,7 +6,7 @@ import { cmd, getJson, getBlob, TOKEN } from './api.js';
 import { on } from './state.js';
 import { confirmDialog, textDialog } from './dialog.js';
 
-const EMPTY = { scenes: [], on: null, back: 0, before: null, says: [], busy: '', look: null, files: null, out: {} };
+const EMPTY = { scenes: [], on: null, back: 0, before: null, says: [], busy: '', look: null, files: null, out: {}, about: null };
 let D = EMPTY, rev = '', open = false, loading = false, again = false, el = {}, shownN = -1;
 const urls = new Map();                        // query -> the picture, fetched once
 function pic(query, alt) {
@@ -114,7 +114,7 @@ function paint() {
   el.back.disabled = !D.back || !!D.busy;
   el.back.title = D.back ? 'Brings back what was there before "' + (D.before || 'the scene') + '": mapping, layers, what played, looks and tempo.' : 'Nothing to go back to: no room scene was put on yet.';
   el.save.disabled = !!D.busy;
-  el.says.replaceChildren(...(told ? [h('li', { text: told })] : D.busy ? [h('li', { text: D.busy[0].toUpperCase() + D.busy.slice(1) + '...' })] : D.says.map((t) => h('li', { text: t }))));
+  el.says.replaceChildren(...(told ? [h('li', { text: told })] : D.busy ? [h('li', {}, D.busy[0].toUpperCase() + D.busy.slice(1) + (D.about > 1 ? ', about ' + D.about + ' s. What is on the wall stays until then. ' : '... '), btn('Stop', () => send('stop'), 'mini', { title: 'Drops it. Nothing has changed yet.' }))] : D.says.map((t) => h('li', { text: t }))));
   el.says.hidden = !el.says.childElementCount;
   const focus = document.activeElement && el.pane.contains(document.activeElement) ? document.activeElement.getAttribute('data-id') || document.activeElement.title : null;
   el.look.replaceChildren(...lookBox());
@@ -139,6 +139,6 @@ export function roomScenesPane() {
     const s = live && live.scenes;
     if (s && s.rev !== rev) { rev = s.rev; if (open) { rev = ''; load(); rev = s.rev; } }
   });
-  on('browsertab', (name) => { const was = open; open = name === 'scenes'; if (open && !was) { rev = ''; load(); } });
+  on('browsertab', (name) => { const was = open; open = name === 'scenes'; if (open && !was) { rev = ''; load(); send('open'); } });
   return el.pane;
 }

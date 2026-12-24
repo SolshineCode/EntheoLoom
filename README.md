@@ -173,6 +173,8 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Live hands**: a webcam sees your own two hands and the neon hands on the wall do what yours do, down to a mudra's
   touching fingertips. A gesture can start a column, a look or a cast, and any control can follow a hand. The camera is on
   only while you say so, and its pictures never leave this computer. [How to](docs/LIVE_HANDS.md).
+- **Room scenes**: save what is on the wall, and put it onto any other room with one button. It fits itself to the shapes that are mapped there, and one more button brings
+  back what was there before. No AI needed. Private until you say otherwise. See [docs/ROOM_SCENES.md](docs/ROOM_SCENES.md).
 - **Figures that play with your room**: a fairy hides behind a real leaf, a hand knocks on the wall and rings run over it, a 3D model breaks
   through onto the next scene. Tap a figure, a thing, what it does and when, or just say it: *a fairy hides behind the big plant whenever the
   bass drops*. No AI needed; with one, it writes the same sentences for you to accept. [How to](docs/FIGURES.md).

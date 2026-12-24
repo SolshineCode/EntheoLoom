@@ -46,13 +46,14 @@ class Seen(NamedTuple):
     full: float = 1.0              # how much of this window is really seen: less where an edge is slanted or something stands before it
 
 
-def look_at(sset):
-    """{surface id: Seen}, what lies in front of a surface taken away."""
+def look_at(sset, th=None):
+    """{surface id: Seen}, what lies in front of a surface taken away. th: the Things of this mapping, when somebody has them already; finding them takes seconds in a scanned room."""
     from ..mapping import cutout as K
-    th = T.find(sset)
+    th = T.find(sset) if th is None else th
     (W, H), out = th.output, {}
     k = max(1, round(max(W, H) / 480))
     ys, xs = np.mgrid[k // 2:H:k, k // 2:W:k]
+    small = xs.shape[1], xs.shape[0]
     free = th.dist[ys, xs] > 0
     for t in th.all:
         s = sset.get(t.id)
@@ -61,8 +62,7 @@ def look_at(sset):
         if t.hides:
             on = (th.label[ys, xs] == t.n) & ~free
         else:
-            m = np.asarray(K.raster(dict(rings=[[tuple(p) for p in r] for r in t.rings]), (W, H), (W, H)))[::-1] > 127
-            on = m[ys, xs] & free
+            on = (np.asarray(K.raster(dict(rings=[[tuple(p) for p in r] for r in t.rings]), (small[0] * k, small[1] * k), small))[::-1] > 127) & free
         if on.sum() < 4:                                               # hidden, or no more than a splinter
             out[t.id] = Seen(t, 0.0, (0.0, 0.0, 1.0, 1.0))
             continue

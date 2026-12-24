@@ -23,6 +23,8 @@ from . import pack as P
 from . import picture as V
 
 KEEP, MOST = 10, 200
+AI_OPS = ("look", "save", "put", "back", "stop")      # what an agent may do when the person asked for it; never: marks, giving away, files, renaming, deleting
+FITTING = "getting it ready for this room"
 SUFFIX = ".json"
 
 
@@ -30,12 +32,14 @@ class Desk:
     def __init__(self, engine, folder):
         self.e, self.folder, self.lock = engine, folder, threading.Lock()
         self.cols, self.noted, self.noted_at = {}, None, 0.0              # column of the deck -> scene; the recording that has its note
+        self.one, self.took, self.since, self.warm = threading.Lock(), None, 0.0, 0.0      # took: seconds that finding the shapes needed; warm: when somebody opened the list
         self.taking, self.reserved = threading.Lock(), set()
         self.done, self.busy, self.says, self.on, self.asked = [], "", [], None, 0      # done: what the worker hands to the render thread; on: (id, name) of the scene that was put on last
         self.packs, self.before = {}, []                                 # before: the ways back, oldest first: (path, what was there)
         self.rev, self.text = 0, ("", "{}")
         self.seen, self.jpg, self.stills, self.looking, self.look_at, self.known = None, None, {}, False, 0.0, (None, {})      # seen: what is looked at: {id, main, chosen, says, choices, rev, n}
         self.marks, self.files, self.out = F.Marks(folder / "marks.json"), None, {}      # files: {id, rows, gone, no}: of the scene whose files somebody looks through; out: id -> the archive that was made
+        self.warmed, self.warming = None, False
         self._load()
 
     # ------------------------------------------------------------------ files
@@ -63,10 +67,14 @@ class Desk:
     def _changed(self):
         self.rev += 1
         d = dict(scenes=[dict(id=i, name=p["name"], private=p["private"], tempo=p["tempo"], kind=p["main"]["kind"] if p["main"] else None, layers=len(p["layers"]), still=i in self.stills) for i, p in sorted(self.packs.items(), key=lambda x: x[1]["name"].lower())],
-                 on=self.on[0] if self.on else None, back=len(self.before), before=self.before[-1][1].get("name") if self.before else None, says=self.says, busy=self.busy, look={k: v for k, v in self.seen.items() if k != "rev"} if self.seen else None,
+                 on=self.on[0] if self.on else None, back=len(self.before), before=self.before[-1][1].get("name") if self.before else None, says=self.says, busy=self.busy, about=self._about(), look={k: v for k, v in self.seen.items() if k != "rev"} if self.seen else None,
                  files=self.files, out={i: f.name for i, f in self.out.items() if i in self.packs})
         t = json.dumps(d)
         self.text = (f"{zlib.crc32(t.encode()):08x}", t)
+
+    def _about(self):
+        """Seconds that what is being got ready will take, roughly; None when nothing is."""
+        return round(self.took or 8) if self.busy == FITTING else None
 
     def packet(self):
         return dict(rev=self.text[0], on=self.on[1] if self.on else None, back=len(self.before), busy=self.busy, says=self.says[:6])
@@ -78,7 +86,10 @@ class Desk:
         if fn is None:
             raise ValueError("scene_pack: op is one of " + ", ".join(n[4:] for n in dir(self) if n.startswith("_op_")))
         if (who[0] if who else None) in AI:
-            raise ValueError("room scenes are for a person so far")
+            if op not in AI_OPS or who[0] == "assistant":
+                raise ValueError("room scenes: this is for a person" + ("" if who[0] == "assistant" else f"; an agent may {', '.join(AI_OPS)}"))
+            if op == "save":
+                c = dict(c, private=True)                                # what an agent saves is private, whatever it says
         fn(c)
         self._changed()
 
@@ -96,7 +107,7 @@ class Desk:
 
     def _work(self, words, job):
         """job() beside the show; what it returns is called by the render thread."""
-        self.busy, self.asked = words, self.asked + 1
+        self.busy, self.asked, self.since = words, self.asked + 1, time.monotonic()
         n = self.asked
 
         def run():
@@ -108,7 +119,7 @@ class Desk:
                 then = f"that did not work ({type(ex).__name__})"
             with self.lock:
                 self.done.append((n, then))
-        self.e._post_job(run)
+        self._thread(run)
 
     def picture(self, i=None):
         """Any thread."""
@@ -152,7 +163,7 @@ class Desk:
                 got = dict(main=None, says=[str(ex)[:200] if isinstance(ex, ValueError) else f"The preview did not work ({type(ex).__name__})."], choices=[]), None
             with self.lock:
                 self.done.append((None, (want, rev, *got)))
-        self.e._post_job(run)
+        self._thread(run)
 
     def _looked(self, want, rev, got, jpg):
         self.looking = False
@@ -184,8 +195,30 @@ class Desk:
             self.noted = st["file"]
             note(st["file"], ["This video shows " + ", ".join(f'"{n}"' for n in names) + ", which is marked private.", "It is for you. Do not publish it, or pass it on, without the consent of whoever made what it shows."])
 
+    def _op_open(self, c):
+        """Somebody opened the list of room scenes: the shapes of this room are looked at already, so that putting one on is quick."""
+        self.warm = time.monotonic()
+
+    def _op_stop(self, c):
+        """What is being got ready is dropped; nothing has changed yet."""
+        if self.busy:
+            self.asked, self.busy, self.says = self.asked + 1, "", ["Stopped. Nothing was changed."]
+
     def frame(self):
         self._note()
+        if self.busy or self.warming or self.looking:
+            self.e.mapping.room.things.want(self._set())
+        if time.monotonic() - self.warm < 600.0 and self._set().surfaces and self.warmed != (id(self._set()), self._set().rev) and not self.warming:
+            self.warmed, self.warming = (id(self._set()), self._set().rev), True
+            here, rev = P.S.SurfaceSet.from_dict(copy.deepcopy(self._set().to_dict())), self._set().rev
+
+            def run():
+                try:
+                    self._shapes(here, rev)
+                except Exception:                                      # noqa: BLE001  it is tried again, and said, when somebody wants a scene
+                    pass
+                self.warming = False
+            self._thread(run)
         s = self.seen
         if s is not None and not self.looking and s["rev"] != self._set().rev and time.monotonic() - self.look_at > 0.5:
             self._look() if s["id"] in self.packs else self._op_look({})      # another choice, or the mapping was changed while somebody looks
@@ -215,11 +248,24 @@ class Desk:
         return self.e.mapping.outputs[0].set
 
     def _shapes(self, sset, rev):
-        """Worker thread: what is seen of each surface. It takes a while in a room with many shapes, and is the same until the mapping changes."""
-        rev = (id(self._set()), rev)
-        if self.known[0] != rev:
-            self.known = rev, P.look_at(sset) if sset.surfaces else {}
-        return self.known[1]
+        """A thread of ours: what is seen of each surface. The real things among them are found by stage.mapping.things, for the whole Stage and once for a mapping; here it is waited for, and what comes
+        out is kept until the shapes change. Another picture on the same shapes changes nothing."""
+        from ..mapping.nearfield import key_of
+        key = key_of(sset)
+        with self.one:
+            if self.known[0] != key:
+                t, finder, live = time.monotonic(), self.e.mapping.room.things, self._set()
+                same = lambda: self._set() is live and live.rev == rev
+                while sset.surfaces and same() and not finder.ready(live) and time.monotonic() - t < 60.0:
+                    time.sleep(0.02)
+                th = finder.now if sset.surfaces and same() and finder.ready(live) else None
+                self.known = key, P.look_at(sset, th) if sset.surfaces else {}
+                self.took = max(time.monotonic() - t, 0.2)
+            return self.known[1]
+
+    def _thread(self, fn):
+        """Beside the show, and beside the engine's worker, which has files to write."""
+        threading.Thread(target=fn, name="room-scenes", daemon=True).start()
 
     def _playing(self):
         """[(layer, deck, column)] of the cells that play."""
@@ -395,7 +441,7 @@ class Desk:
         def job():
             f = P.fit(p, copy_, main, self._shapes(copy_, rev))
             return lambda: self._put(i, p, f, rev, unit)
-        self._work("fitting it to this room", job)
+        self._work(FITTING, job)
 
     def _put(self, i, p, f, rev, unit):
         e = self.e

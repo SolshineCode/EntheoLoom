@@ -3,9 +3,9 @@
 // shows what GET /api/figures says and sends whole scenes back, so another panel, the assistant and undo all see the same.
 import { h, btn, popover, closePopover, clone, debounce } from './ui.js';
 import { cmd, getJson, getBlob, newGesture, sender } from './api.js';
-import { S, on } from './state.js';
+import { S, on, emit } from './state.js';
 import { textDialog, confirmDialog } from './dialog.js';
-import { onTab } from './tabs.js';
+import { onTab, setTab } from './tabs.js';
 
 const el = {};
 let open = false, D = null, rev = '', busy = false, again = false;
@@ -99,7 +99,8 @@ function paintGallery() {
   const own = D.own.map((n) => sceneCard(n, 'yours', null, () => { who = null; menu = null; word = null; send('load', { name: n }); },
     btn('✕', () => confirmDialog({ title: 'Delete the scene “' + n + '”?', lines: ['Cells that hold a copy of it keep it.'], ok: 'Delete', onOk: () => send('forget', { name: n }) }), 'mini', { title: 'Delete this saved scene', 'aria-label': 'Delete ' + n })));
   el.figs.replaceChildren(...D.catalogue.figures.map(card));
-  el.ready.replaceChildren(h('button', { type: 'button', class: 'btn', title: 'Start with an empty scene. Undo brings back what you had.', onclick: () => { who = null; menu = null; send('new'); } }, 'Empty scene'), ...own, ...ready);
+  el.ready.replaceChildren(h('button', { type: 'button', class: 'btn', title: 'Start with an empty scene. Undo brings back what you had.', onclick: () => { who = null; menu = null; send('new'); } }, 'Empty scene'), ...own, ...ready,
+    h('button', { type: 'button', class: 'btn', 'data-act': 'room-scenes', title: 'The whole wall, with these figures, films, layers and looks: saved for any other room. Opens "Room scenes" in the Library.', onclick: () => { setTab('library'); emit('tab', 'scenes'); } }, 'Whole wall...'));
 }
 
 // ------------------------------------------------------------------ middle: the room
@@ -373,6 +374,8 @@ function keyOf(x) {
 }
 // On a small screen what was just opened may lie out of sight: the page goes there, once.
 let brought = '';
+let touchedAt = 0;                 // a hand has scrolled since something was opened
+for (const ev of ['wheel', 'touchmove', 'keydown']) window.addEventListener(ev, () => { touchedAt = 1; }, { passive: true });
 function bring() {
   const now = menu ? 'm' + menu.n : word ? 'w' + word.rule + word.field : '';
   if (now === brought) return;
@@ -380,7 +383,15 @@ function bring() {
   const at = menu ? el.menu : word && word.field === 'to' ? el.pic : word ? el.rules.querySelector('.rule.open') : null;
   if (!at) return;
   if (menu && document.activeElement && document.activeElement.closest('.rt') && document.activeElement.matches(':focus-visible')) { const b = el.menu.querySelector('.actb'); if (b) b.focus({ preventScroll: true }); }
-  if (window.innerWidth <= 1100) requestAnimationFrame(() => at.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  if (window.innerWidth > 1100) return;
+  const where = () => (menu ? el.menu : word && word.field === 'to' ? el.pic : word ? el.rules.querySelector('.rule.open') : null);
+  requestAnimationFrame(() => at.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  // The list may be drawn anew while the page still glides, and then it stops half way. Whoever scrolls by hand meanwhile decides.
+  touchedAt = 0;
+  for (const ms of [500, 1200, 2500]) setTimeout(() => {
+    const e = brought === now && !touchedAt ? where() : null, r = e && e.getBoundingClientRect();
+    if (r && (r.top < 0 || r.top > window.innerHeight - Math.min(r.height, 120))) e.scrollIntoView({ block: 'nearest' });
+  }, ms);
 }
 // The nearest small thing to a finger that hit the wall beside it.
 function nearThing(x, y, n) {

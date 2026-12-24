@@ -3836,7 +3836,7 @@ normal launch. The first rule takes five taps: figure, thing, act, moment, wall.
 ![On a tablet](../docs/img/figures_tablet.jpg)
 
 *Real pictures of the tab, in the made-up room (`tools/figures_tab.py`).*
-## Room scenes (`stage/scenes/`, 2026-12-23, steps a to c of four)
+## Room scenes (`stage/scenes/`, 2026-12-23)
 
 What is on the wall now, kept by ROLE instead of by place, and put onto any other mapping. "Scene" alone also means a scene of figures, so the panel says **Room scene**. No AI in it.
 
@@ -3861,7 +3861,13 @@ What is on the wall now, kept by ROLE instead of by place, and put onto any othe
   changed afterwards is private again. Agents get the names and the marks, never pictures or files (`GET /api/scenes/picture.jpg`, `/api/scenes/file`, `POST /api/scenes/import` want the panel).
 - Recording a private scene is allowed; `<video>.private.txt` beside the video says what it is. A clip in the deck "Room scenes" that nobody remembers putting there counts as private.
 
-Still to come: (d) agents, the Figures tab, a guide. Only the main output. A saved scene does not carry its files until it is exported: on another computer what is missing stays dark, and is named.
+- **Quick where the shapes are known.** Finding what is seen of each surface needs `stage.mapping.things`, seconds of work in a scanned room. The desk waits for the one Finder of the whole Stage, in a thread of its own, and starts it as soon
+  as somebody opens the list (`open`). `nearfield.key_of` does not hold which part of the picture a surface shows, so another picture on the same shapes makes nobody look for them again. What takes longer says so at once, with a rough time, and
+  `stop` drops it; until it is ready nothing changes.
+- **Agents**: `stage_room_scenes` (state, look, save, put, back), names only; save, put and back need a live-allowed stage and are for when the person asked. What an agent saves is private. The panel's Assistant does not have it yet: its
+  manual has no room until it comes in pages. Guide: docs/ROOM_SCENES.md.
+
+Only the main output. A saved scene does not carry its files until it is exported: on another computer what is missing stays dark, and is named.
 
 ## Live hands (`stage/livehands/`, 2026-12-23)
 
