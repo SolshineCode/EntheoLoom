@@ -212,6 +212,7 @@ function makeEl(tag) {
     append(...kids) { this.children.push(...kids); },
     appendChild(k) { this.children.push(k); return k; },
     replaceChildren(...kids) { this.children = [...kids]; },
+    prepend(...kids) { this.children.unshift(...kids); },
     addEventListener() {},
     querySelectorAll() { return []; },
     querySelector() { return null; },

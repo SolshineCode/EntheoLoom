@@ -41,7 +41,9 @@ import { initTempoHold } from './tempo_hold.js';
 import { initSetup } from './setup.js';
 import './setup_lights.js';                  // the Setup sheet's Lights card
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
-import { initFocusNote } from './focus_chart.js';                 // the Focus chart: Setup card, note on every tab
+import { initFocusNote } from './focus_chart.js';                 // the Focus chart's note on every tab
+import './setup_focus.js';                   // the Setup tab's Focus chart card
+import { initSafeTop } from './safe_top.js';
 import { initPhone } from './phone.js';
 import { initHands } from './hands_view.js';
 import { initWelcome, welcomeOpen, closeWelcome } from './welcome.js';
@@ -130,13 +132,19 @@ function toastErrors(errors) {
 const textSelected = () => { const g = window.getSelection && window.getSelection(); return !!g && String(g).length > 0; };
 const selCell = () => (S.sel.cell && S.comp ? S.sel.cell : null);
 
-// Shift+B by the Shift key itself: with Caps Lock on a plain b arrives as 'B' (and Shift+B as 'b'), so the letter's case says nothing
+// Shift+B only: a plain b must never darken the show by accident. By the Shift key itself: with Caps Lock on a plain b arrives as 'B' (and Shift+B as 'b'), so the letter's case says nothing
 const blackoutKey = (e) => e.shiftKey && !e.ctrlKey && (e.key === 'B' || e.key === 'b');
 // The keys of the show itself: GO, BLACKOUT, TAP, RESYNC and the co-pilot's N / X. They keep their meaning while a menu is open.
 const showKey = (e) => !e.ctrlKey && (e.key === ' ' || blackoutKey(e) || /^[tTrRnNxX]$/.test(e.key));
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && dialogOpen()) { e.preventDefault(); closeDialog(); return; }       // also while a dialog's text field has the focus
+  // Shift+B is BLACKOUT whatever lies over the page: a sheet, a question, the quick start. Only while typing it is a letter.
+  if (blackoutKey(e) && !e.repeat && !e.altKey && !e.metaKey && !(isTyping(e) && e.target.tagName !== 'SELECT')) {
+    e.preventDefault();
+    toggleBlackout();
+    return;
+  }
   if (!modalOpen() && tabKey(e)) { e.preventDefault(); return; }          // Alt+1 to Alt+8: the tabs, also from a text field
   if (e.altKey || e.metaKey) return;
   if (helpOpen()) { if (helpKey(e)) e.preventDefault(); return; }
@@ -184,7 +192,6 @@ document.addEventListener('keydown', (e) => {
     else cancelNow();
   }
   else if (copilotKey(k)) e.preventDefault();          // N next idea, X skip: only while a co-pilot idea is shown
-  else if (blackoutKey(e)) { stop(); toggleBlackout(); }       // Shift+B only: a plain b must never darken the show by accident
   else if (k === 't' || k === 'T') tap();
   else if (k === 'r' || k === 'R') resync();
   else if (k === '?') { e.preventDefault(); emit('help'); }
@@ -200,4 +207,5 @@ document.addEventListener('keydown', (e) => {
 });
 
 startTabs();
+initSafeTop();
 startPolling();
