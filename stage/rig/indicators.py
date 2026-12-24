@@ -27,7 +27,8 @@ def light(name, state, words, **numbers):
 
 def worst(lights):
     """The state of the whole: the worst of all; none while nothing was checked. A webcam that was moved is said, but it harms nothing on the wall."""
-    return max(("good" if x["name"] == "webcam" and x["state"] == "look" else x["state"] for x in lights), key=WORST.index, default="none")
+    w = max(("good" if x["name"] == "webcam" and x["state"] == "look" else x["state"] for x in lights), key=WORST.index, default="none")
+    return "none" if w == "good" and any(x["name"] == "fits" and x["state"] == "none" for x in lights) else w      # not known is not good
 
 
 def _grid(got):
