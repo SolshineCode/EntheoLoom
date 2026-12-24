@@ -23,3 +23,13 @@
 .rs-put { min-height: 52px; font-weight: 700; }
 @container rs (max-width: 620px) { .rs-look { grid-template-columns: minmax(0, 1fr); } }
 .rs-lookhost { container: rs / inline-size; }
+.rs-files { display: grid; gap: 10px; border: 1px solid var(--line, #3a3f4a); border-radius: 10px; padding: 12px; }
+.rs-fhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.rs-share { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.rs-flist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rs-flist li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.rs-flist .btn { flex: none; min-height: 40px; min-width: 84px; }
+.rs-flist .btn.on { background: #1f4d3a; border-color: #3f8f6c; }
+.rs-fname { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.rs-no { margin: 0; padding: 8px 10px; border-left: 3px solid var(--live, #ffb058); }
+.rs-more { flex-wrap: wrap; }

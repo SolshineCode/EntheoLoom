@@ -43,6 +43,7 @@ log = logging.getLogger("stage.server")
 IMPORT_MAX = 2 * 1024 ** 3             # bytes: the biggest video the import route takes
 IMPORT_READ_TIMEOUT = 30.0             # seconds without progress before an upload is dropped (not a total)
 UPLOAD_CHUNK = 1024 * 1024
+SCENE_TAKE, SCENE_SEND = 1024 ** 3 + 1024 ** 2, 256 * 1024 ** 2      # bytes: the largest room scene taken in, and given to a browser
 IMPORT_HEADROOM = 1024 ** 3            # free space wanted beyond three times the file
 REQUEST_TIMEOUT = 10.0                 # seconds a connection may sit idle or stall mid-request
 MAX_CONNECTIONS = 32
@@ -1091,11 +1092,61 @@ class StageServer:
             return self._json({"unchanged": True})
         return 200, "application/json; charset=utf-8", text.encode("utf-8"), {"Cache-Control": "no-store"}
 
+    def _scenes(self, h):
+        desk = getattr(self.engine, "scenes", None)
+        if desk is None:
+            raise _Reply(404, "room scenes are not available")
+        if h.headers.get("X-Agent") or h.headers.get("X-Stage-Client") != "panel":
+            raise _Reply(403, "a room scene may be private: its pictures and files are for the person, in the panel")
+        return desk
+
+    def r_scenes_file(self, h, q, body):
+        """?id=<scene>: the file that was made of it (`scene_pack` op export), which refuses while anything in it is private."""
+        f = self._scenes(h).archive(q.get("id", [None])[0])
+        if f is None:
+            raise _Reply(404, "there is no file of this room scene: make one first")
+        if f.stat().st_size > SCENE_SEND:
+            raise _Reply(413, f"larger than {SCENE_SEND // 1024 ** 2} MB: take it from the folder scenes/out where Stage keeps its state")
+        return 200, "application/octet-stream", f.read_bytes(), {"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{f.name}"'}
+
+    def r_scenes_import(self, h, q, body):
+        """The body: a room scene that somebody gave (stage.scenes.files). It goes into the list, private; nothing goes to the wall."""
+        desk = self._scenes(h)
+        raw = (h.headers.get("Content-Length") or "").strip()
+        if not raw.isdigit():
+            raise _Reply(411, "a Content-Length is required")
+        size = int(raw)
+        if size > SCENE_TAKE:
+            raise _Reply(413, f"the file is larger than {SCENE_TAKE // 1024 ** 3} GB")
+        folder = Path(desk.folder) / "in"
+        folder.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(folder).free < 2 * size + IMPORT_HEADROOM:
+            raise _Reply(507, "not enough free disk space for this file")
+        h.server.unwatch(h.connection)                    # a big upload takes a while: only a stall ends it
+        h.connection.settimeout(self.import_timeout)
+        path, left = folder / (secrets.token_hex(8) + ".tmp"), size
+        try:
+            with open(path, "wb") as f:
+                while left > 0:
+                    chunk = h.rfile.read(min(UPLOAD_CHUNK, left))
+                    if not chunk:
+                        raise ConnectionError("client closed during the upload")
+                    f.write(chunk)
+                    left -= len(chunk)
+            h._unread = False
+            name = desk.take(path)
+        except ValueError as ex:
+            raise _Reply(422, str(ex)[:300]) from None
+        finally:
+            path.unlink(missing_ok=True)
+        self.start_rescan()
+        return self._json(dict(ok=True, name=name))
+
     def r_scenes_picture(self, h, q, body):
         """?id=<scene>: the small picture it was saved with. Without: how the scene that is looked at would look in this room."""
-        desk = getattr(self.engine, "scenes", None)
+        desk = self._scenes(h)
         i = q.get("id", [None])[0]
-        data = desk.picture(i) if desk is not None else None
+        data = desk.picture(i)
         if not data:
             raise _Reply(404, "not found")
         return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
@@ -1117,7 +1168,7 @@ class StageServer:
         return self._json(fn())
 
     def _midi_routes(self):
-        return {"/api/midi": ("GET", self.r_midi), "/api/figures": ("GET", self.r_figures), "/api/scenes": ("GET", self.r_scenes), "/api/scenes/picture.jpg": ("GET", self.r_scenes_picture), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
+        return {"/api/midi": ("GET", self.r_midi), "/api/figures": ("GET", self.r_figures), "/api/scenes": ("GET", self.r_scenes), "/api/scenes/picture.jpg": ("GET", self.r_scenes_picture), "/api/scenes/file": ("GET", self.r_scenes_file), "/api/scenes/import": ("POST", self.r_scenes_import), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
                 "/api/automap/photo.jpg": ("GET", self.r_automap_photo), "/api/automap/view": ("POST", self.r_automap_view),
                 "/api/room/seen": ("GET", self.r_room_seen), "/api/room/seen/photo": ("POST", self.r_room_seen_photo),
                 "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}
@@ -1635,7 +1686,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._error(404, "not found", close=method == "POST")          # its body is not read: a plain close would reset the connection
             if method != route[0]:
                 return self._error(405, "method not allowed", {"Allow": route[0]}, close=method == "POST")
-            streamed = path in ("/api/library/import", "/api/automap/view", "/api/room/seen/photo")
+            streamed = path in ("/api/library/import", "/api/automap/view", "/api/room/seen/photo", "/api/scenes/import")
             self._unread = streamed                      # an upload's body is still on the wire when we refuse it
             body = self._read_body() if method == "POST" and not streamed else b""
             status, ctype, data, extra = route[1](self, query, body)

@@ -3835,7 +3835,7 @@ normal launch. The first rule takes five taps: figure, thing, act, moment, wall.
 ![On a tablet](../docs/img/figures_tablet.jpg)
 
 *Real pictures of the tab, in the made-up room (`tools/figures_tab.py`).*
-## Room scenes (`stage/scenes/`, 2026-12-23, step a of four)
+## Room scenes (`stage/scenes/`, 2026-12-23, steps a to c of four)
 
 What is on the wall now, kept by ROLE instead of by place, and put onto any other mapping. "Scene" alone also means a scene of figures, so the panel says **Room scene**. No AI in it.
 
@@ -3851,9 +3851,16 @@ What is on the wall now, kept by ROLE instead of by place, and put onto any othe
 - **Back to before**: mapping, grid, Room look, what played (from its beginning) and the tempo, in one step, and one sentence says what came back. Kept in `<state>/scenes/before/`, the newest ten; the oldest of them is never dropped,
   so whoever tries twenty scenes still comes back to where the evening began.
 - `GET /api/scenes?rev=` lists them; the live packet's `scenes` says which is on, how many ways back there are, and the sentences.
-- **Private** is the default: `private` is false only when somebody said so. There is no export yet.
+- **A look before** (`look {id, main?}`, `picture.py`): the program picture of the evening the scene was saved, on the shapes of this room, worked out beside the show without the graphics card and never on the projector. The Room look and
+  figures are not in it. It follows the mapping while somebody looks. The Library's section **Room scenes** (`room_scenes.js`) shows it with the sentences and up to six surfaces to choose as the main one.
+- **As one file** (`files.py`, `.roomscene`, a zip): scene.json, still.jpg, files.json, CREDITS.txt and the loops, 3D models and shaders with their pictures that the scene needs, each with its checksum and credit. `take()` reads one with care:
+  names, kinds, counts, sizes and checksums; nothing in it is run, a shader goes through `stage.isf` like any other. Files go into folders of their own, and where a name is taken the scene asks for the new one, so nobody's file is replaced.
+- **Private** is what nobody has said anything else about: a scene when it is saved or taken in, and a file without a known licence. `files.export` is the ONE place where a scene leaves the program, and it refuses while the scene or one file is
+  private. A person lifts the mark of the scene (`share`) and of each file (`mark`), each after a question. The mark of a file goes by its contents (`<state>/scenes/marks.json`), so it holds in any scene and under any name, and a file that was
+  changed afterwards is private again. Agents get the names and the marks, never pictures or files (`GET /api/scenes/picture.jpg`, `/api/scenes/file`, `POST /api/scenes/import` want the panel).
+- Recording a private scene is allowed; `<video>.private.txt` beside the video says what it is. A clip in the deck "Room scenes" that nobody remembers putting there counts as private.
 
-Still to come: (b) the Library section and the preview, (c) pack files with their own pictures and shaders, the mark on each file, one place that exports and refuses, (d) agents, the Figures tab, a guide. Only the main output.
+Still to come: (d) agents, the Figures tab, a guide. Only the main output. A saved scene does not carry its files until it is exported: on another computer what is missing stays dark, and is named.
 
 ## Live hands (`stage/livehands/`, 2026-12-23)
 

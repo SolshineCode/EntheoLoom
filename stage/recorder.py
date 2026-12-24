@@ -1585,11 +1585,15 @@ class Recorder:
             else:
                 self.notice(f"recording {s.name} ({s.source}, {s.fps} fps, {s.s['res']}, {s.encoder}{extra})", "info")
 
-    def _write_credits(self, name, lines):
+    def _write_credits(self, name, lines, kind="credits"):
         try:
-            (self.dir / (Path(name).stem + ".credits.txt")).write_text("\n".join(lines) + "\n", encoding="utf-8")
+            (self.dir / (Path(name).stem + f".{kind}.txt")).write_text("\n".join(lines) + "\n", encoding="utf-8")
         except Exception as ex:
-            self._log(f"[rec] credits: {ex}")
+            self._log(f"[rec] {kind}: {ex}")
+
+    def private_note(self, name, lines):
+        """Render thread: <name>.private.txt beside a take that shows something private (stage.scenes)."""
+        self._bg(self._write_credits, name, list(lines), "private") if self.start_async else self._write_credits(name, list(lines), "private")
 
     def _start_replay(self):
         if not self._disk_ok():

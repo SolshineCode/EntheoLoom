@@ -148,3 +148,35 @@ def test_everything_is_reached_on_every_screen(open_section, show, size, tmp_pat
     import os
     if os.environ.get("ROOM_SCENES_SHOTS"):
         page.screenshot(path=str(Path(os.environ["ROOM_SCENES_SHOTS"]) / f"rs_{size[0]}.png"))
+
+
+def test_a_scene_is_given_away_only_after_two_answers_and_comes_back_as_a_file(open_section, show, tmp_path):
+    page = open_section()
+    save(page, "First evening")
+    page.get_by_role("button", name="Give away First evening").click()
+    page.wait_for_selector(".rs-files .rs-no")
+    assert page.get_by_role("button", name="Make one file").is_disabled()
+    page.locator(".rs-share input").click()
+    page.get_by_role("button", name="Yes, it may").click()
+    until(page, "!document.querySelector('.rs-files .rs-no')")
+    page.get_by_role("button", name="Make one file").click()
+    page.wait_for_selector("text=Save the file")
+    with page.expect_download() as got:
+        page.get_by_role("button", name="Save the file").click()
+    f = tmp_path / "mine.roomscene"
+    got.value.save_as(f)
+    page.locator(".rs-pane input[type=file]").set_input_files(str(f))
+    until(page, "document.querySelectorAll('.rs-card').length === 2")
+    (tmp_path / "bad.roomscene").write_bytes(b"hello")
+    page.locator(".rs-pane input[type=file]").set_input_files(str(tmp_path / "bad.roomscene"))
+    until(page, "document.querySelector('.rs-pane > .rs-says').textContent.includes('no room scene')")
+
+
+def test_pictures_and_files_are_not_for_agents(show):
+    import urllib.error
+    import urllib.request
+    base = f"http://127.0.0.1:{show['port']}/api/scenes"
+    for path, head in (("/picture.jpg", {}), ("/picture.jpg", {"X-Agent": "x", "X-Stage-Client": "panel"}), ("/file?id=one", {"X-Agent": "x"})):
+        with pytest.raises(urllib.error.HTTPError) as x:
+            urllib.request.urlopen(urllib.request.Request(base + path, headers={"X-Token": TOKEN, **head}))
+        assert x.value.code == 403

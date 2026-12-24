@@ -234,3 +234,52 @@ def test_the_picture_that_was_there_is_kept_with_the_scene(studio, tmp_path):
     assert np.abs(out[225, 330].astype(int) - (200, 40, 90)).max() < 12 and out[225, 40].max() < 12      # the cloth shows it, the wall beside it only glows at its edge
     e.go(cmd("remove", id="pink"))
     assert e.scenes.picture("pink") is None
+
+
+def test_a_recording_of_something_private_gets_a_note_beside_it_and_no_other_does(studio, tmp_path):
+    from stage.recorder import Recorder
+    e, notes = elsewhere(studio), []
+    e.recorder_state = lambda: dict(active=True, file="take1.mp4")
+    e.recorder_private = lambda name, lines: notes.append((name, lines))
+    e.scenes.noted_at = 0.0
+    e.go()
+    assert notes == []                                                                    # nothing of a room scene plays
+    settle(e.go(cmd("put", id="one"))).go(frames=20)
+    e.scenes.noted_at = 0.0
+    e.go()
+    e.scenes.noted_at = 0.0
+    e.go()
+    assert len(notes) == 1 and notes[0][0] == "take1.mp4" and '"One"' in notes[0][1][0] and "private" in notes[0][1][0]
+    e.go(cmd("share", id="one", private=False))
+    e.recorder_state = lambda: dict(active=True, file="take2.mp4")
+    e.scenes.noted_at = 0.0
+    e.go()
+    assert len(notes) == 1
+    rec = Recorder.__new__(Recorder)
+    rec.dir, rec.start_async = tmp_path, False
+    rec.private_note("take1.mp4", ["x"])
+    assert (tmp_path / "take1.private.txt").read_text("utf-8") == "x\n"
+
+
+def test_giving_away_asks_a_person_twice_and_an_ai_never(studio, tmp_path):
+    from stage.scenes import files as F
+    e = studio
+    settle(e.go(cmd("files", id="one")))
+    d = json.loads(e.scenes_api()[1])["files"]
+    assert d["rows"] == [] and "is private" in d["no"]
+    settle(e.go(cmd("export", id="one")))
+    assert "is private" in errors(e)[-1] and e.scenes.archive("one") is None and not (tmp_path / "state" / "scenes" / "out").exists()
+    for c in (cmd("share", id="one", private=False), cmd("mark", sha="x", private=False), cmd("export", id="one"), cmd("files", id="one")):
+        for who in ("mcp", "assistant"):
+            e.go(c, source=who)
+            assert "for a person" in errors(e)[-1] and e.scenes.packs["one"]["private"] is True
+    settle(e.go(cmd("share", id="one", private=False)))
+    settle(e.go(cmd("export", id="one")))
+    f = e.scenes.archive("one")
+    pack, _, files = F.read(f)
+    assert pack["name"] == "One" and files == []
+    assert e.scenes.take(f) == "One"
+    e.go()
+    assert e.scenes.packs["one-2"]["private"] is True                                     # somebody else's now
+    settle(e.go(cmd("share", id="one", private=True)))
+    assert e.scenes.archive("one") is None                                                # and what was made is no longer handed out

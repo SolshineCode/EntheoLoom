@@ -1,7 +1,8 @@
 """Room scenes in Stage: saving what is on the wall, putting a scene onto the mapping that is there now, and going back.
 
     command {op: ...}  render thread:   save {name, private?, proportion?}      look {id, main?} (id null: no more)      put {id, main?, unit?}      back      rename {id, name}      remove {id}
-    frame()            render thread, every frame: what the worker has got ready is done here, all at once
+                       files {id} (null: no more)      mark {sha, private} what may be passed on      share {id, private}      export {id}
+    take(path)         any thread: an archive that somebody gave; frame()            render thread, every frame: what the worker has got ready is done here, all at once
     packet(), text     what others read; picture(id) the still of a scene, picture(None) how the scene that is looked at would look here
 
 Files: <state>/scenes/<id>.json the scenes, <id>.jpg what the program picture was then; <state>/scenes/before/<time>.json what was there before one was put on, the newest ten. The very first of them is never dropped: whoever tries twenty scenes
@@ -15,7 +16,9 @@ import time
 import zlib
 
 from ..clock import LAUNCH_UNITS
+from ..model import SCENE_DECK
 from ..play.desk import AI
+from . import files as F
 from . import pack as P
 from . import picture as V
 
@@ -26,15 +29,18 @@ SUFFIX = ".json"
 class Desk:
     def __init__(self, engine, folder):
         self.e, self.folder, self.lock = engine, folder, threading.Lock()
+        self.cols, self.noted, self.noted_at = {}, None, 0.0              # column of the deck -> scene; the recording that has its note
+        self.taking, self.reserved = threading.Lock(), set()
         self.done, self.busy, self.says, self.on, self.asked = [], "", [], None, 0      # done: what the worker hands to the render thread; on: (id, name) of the scene that was put on last
         self.packs, self.before = {}, []                                 # before: the ways back, oldest first: (path, what was there)
         self.rev, self.text = 0, ("", "{}")
         self.seen, self.jpg, self.stills, self.looking, self.look_at, self.known = None, None, {}, False, 0.0, (None, {})      # seen: what is looked at: {id, main, chosen, says, choices, rev, n}
+        self.marks, self.files, self.out = F.Marks(folder / "marks.json"), None, {}      # files: {id, rows, gone, no}: of the scene whose files somebody looks through; out: id -> the archive that was made
         self._load()
 
     # ------------------------------------------------------------------ files
     def _load(self):
-        for f in sorted(self.folder.glob("*" + SUFFIX))[:MOST] if self.folder.is_dir() else ():
+        for f in [f for f in sorted(self.folder.glob("*" + SUFFIX)) if f.name != "marks.json"][:MOST] if self.folder.is_dir() else ():
             try:
                 self.packs[f.stem] = P.clean(json.loads(f.read_text(encoding="utf-8")))
             except (OSError, ValueError, RecursionError):
@@ -57,7 +63,8 @@ class Desk:
     def _changed(self):
         self.rev += 1
         d = dict(scenes=[dict(id=i, name=p["name"], private=p["private"], tempo=p["tempo"], kind=p["main"]["kind"] if p["main"] else None, layers=len(p["layers"]), still=i in self.stills) for i, p in sorted(self.packs.items(), key=lambda x: x[1]["name"].lower())],
-                 on=self.on[0] if self.on else None, back=len(self.before), before=self.before[-1][1].get("name") if self.before else None, says=self.says, busy=self.busy, look={k: v for k, v in self.seen.items() if k != "rev"} if self.seen else None)
+                 on=self.on[0] if self.on else None, back=len(self.before), before=self.before[-1][1].get("name") if self.before else None, says=self.says, busy=self.busy, look={k: v for k, v in self.seen.items() if k != "rev"} if self.seen else None,
+                 files=self.files, out={i: f.name for i, f in self.out.items() if i in self.packs})
         t = json.dumps(d)
         self.text = (f"{zlib.crc32(t.encode()):08x}", t)
 
@@ -153,7 +160,32 @@ class Desk:
             self.seen, self.jpg = dict(want, **got, rev=rev, n=want["n"] + 1), jpg
             self._changed()
 
+    def private_now(self):
+        """The names of the private scenes that play. A column that nobody remembers putting on counts as private."""
+        e, out = self.e, []
+        for _, d, col in self._playing():
+            if d < len(e.comp.decks) and e.comp.decks[d].name == SCENE_DECK:
+                p = self.packs.get(self.cols.get(col))
+                if p is None or p["private"]:
+                    out.append(p["name"] if p else "a room scene")
+        return list(dict.fromkeys(out))
+
+    def _note(self):
+        """A recording of something private is allowed; a note beside the video says what it is."""
+        if time.monotonic() - self.noted_at < 1.0:
+            return
+        self.noted_at = time.monotonic()
+        fn, note = getattr(self.e, "recorder_state", None), getattr(self.e, "recorder_private", None)
+        st = fn() if fn is not None and note is not None else None
+        if not st or not st.get("active") or not st.get("file") or st["file"] == self.noted:
+            return
+        names = self.private_now()
+        if names:
+            self.noted = st["file"]
+            note(st["file"], ["This video shows " + ", ".join(f'"{n}"' for n in names) + ", which is marked private.", "It is for you. Do not publish it, or pass it on, without the consent of whoever made what it shows."])
+
     def frame(self):
+        self._note()
         s = self.seen
         if s is not None and not self.looking and s["rev"] != self._set().rev and time.monotonic() - self.look_at > 0.5:
             self._look() if s["id"] in self.packs else self._op_look({})      # another choice, or the mapping was changed while somebody looks
@@ -165,9 +197,10 @@ class Desk:
             if n is None:
                 self._looked(*then)
                 continue
-            if n != self.asked:
+            if n != self.asked and n != -1:
                 continue
-            self.busy = ""
+            if n != -1:
+                self.busy = ""
             try:
                 if isinstance(then, str):
                     raise ValueError(then)
@@ -225,8 +258,9 @@ class Desk:
 
     def _new_id(self, name):
         base = "".join(ch if ch.isascii() and ch.isalnum() else "-" for ch in name.lower()).strip("-")[:40] or "scene"
+        base = "scene-marks" if base == "marks" else base                  # marks.json is another file
         i, n = base, 2
-        while i in self.packs or (self.folder / (i + SUFFIX)).exists():
+        while i in self.packs or i in self.reserved or (self.folder / (i + SUFFIX)).exists():
             i, n = f"{base}-{n}", n + 1
         return i
 
@@ -249,13 +283,104 @@ class Desk:
         i, p = self._pack(c)
         del self.packs[i]
         self.stills.pop(i, None)
+        self.out.pop(i, None)
+        if self.files and self.files["id"] == i:
+            self.files = None
         if self.seen and self.seen["id"] == i:
             self.seen = self.jpg = None
         if self.on and self.on[0] == i:
             self.on = None
-        for f in (self.folder / (i + SUFFIX), self.folder / (i + ".jpg")):
+        for f in (self.folder / (i + SUFFIX), self.folder / (i + ".jpg"), self.folder / "out" / (i + F.SUFFIX)):
             self.e._post_job(lambda f=f: f.unlink(missing_ok=True))
         self.says = [f'"{p["name"]}" is deleted.']
+
+    # ------------------------------------------------------------------ given away, and got
+    def _op_files(self, c):
+        if c.get("id") is None:
+            self.files = None
+            return
+        i, p = self._pack(c)
+        self._list(i, p)
+
+    def _list(self, i, p):
+        self._work("looking through its files", lambda: self._listed(i, p, *F.needs(p, self.e)))
+
+    def _listed(self, i, p, files, gone):
+        """Worker thread. What the panel shows of them; places on the disk are not among it."""
+        rows = [dict(name=f.name, kind=f.kind, mb=round(f.size / 1e6, 2), sha=f.sha, credit=f.credit, known=f.known, private=self.marks.private(f)) for f in files]
+        got = dict(id=i, rows=rows, gone=gone, no=F.refusal(p, files, gone, self.marks))
+
+        def then():
+            self.files, self.says = got, []
+        return then
+
+    def _op_mark(self, c):
+        """A person says whether a file may be passed on. It counts for these contents, wherever they are."""
+        if not self.files or not any(f["sha"] == c.get("sha") for f in self.files["rows"]) or not isinstance(c.get("private"), bool):
+            raise ValueError("there is no such file in the list")
+        i, sha, private = self.files["id"], c["sha"], c["private"]
+
+        def job():
+            self.marks.say(sha, private)
+            return self._listed(i, self.packs[i], *F.needs(self.packs[i], self.e))
+        self._work("keeping that", job)
+
+    def _op_share(self, c):
+        i, p = self._pack(c)
+        if not isinstance(c.get("private"), bool):
+            raise ValueError("private is true or false")
+        self.packs[i] = dict(p, private=c["private"])
+        self._keep(i)
+        self.out.pop(i, None)
+        if self.files and self.files["id"] == i and not self.busy:
+            self._list(i, self.packs[i])
+
+    def _op_export(self, c):
+        i, p = self._pack(c)
+        still, out = self.stills.get(i), self.folder / "out" / (i + F.SUFFIX)
+
+        def job():
+            files, gone = F.needs(p, self.e)
+            F.export(p, still, files, gone, out, self.marks)
+
+            def then():
+                if self.packs.get(i) is not p:
+                    raise ValueError("the scene was changed meanwhile: once more, please")
+                self.out[i], self.says = out, [f'"{p["name"]}" is one file now, with {len(files)} file{"s" * (len(files) != 1)} in it and their credits.']
+            return then
+        self._work("making one file of it", job)
+
+    def archive(self, i):
+        """Any thread: the file that was made of a scene, None when there is none or it became private since."""
+        f, p = self.out.get(i), self.packs.get(i)
+        return f if f is not None and p is not None and not p["private"] and f.is_file() else None
+
+    def take(self, path):
+        """Any thread but the render thread's: reads an archive and puts its files into the library. The scene then lies in the list, private, since it is somebody else's; nothing goes to the wall.
+        Returns its name. ValueError in plain words."""
+        p, still, files = F.read(path)
+        with self.taking:
+            i = self._new_id(p["name"])
+            self.reserved.add(i)
+        try:
+            p = dict(F.install(p, files, path, self.e, i), private=True)
+        except BaseException:
+            self.reserved.discard(i)
+            raise
+
+        def then():
+            self.reserved.discard(i)
+            if len(self.packs) >= MOST:
+                raise ValueError(f"there is room for {MOST} room scenes")
+            self.packs[i] = p
+            self._keep(i)
+            if still:
+                self.stills[i] = still
+                self.e._post_job(lambda: self._keep_still(i, still))
+            self.says = [f'"{p["name"]}" is in the list. It is private, because it is somebody else\'s.']
+        with self.lock:
+            self.done.append((-1, then))
+        return p["name"]
 
     # ------------------------------------------------------------------ onto this room
     def _op_put(self, c):
@@ -285,6 +410,7 @@ class Desk:
                     v["base"] = v["base"] * f.stretch
         playing = self._playing()
         d, col, rows = e.comp.scene_put(dict(layers=layers, room=p["room"]))
+        self.cols[col] = i
         if f.surfaces:
             e.mapping.command(dict(cmd="surf", op="replace", output=0, surfaces=f.surfaces))
         for l, *_ in playing:

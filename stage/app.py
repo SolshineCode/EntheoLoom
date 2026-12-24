@@ -1394,7 +1394,7 @@ def run(args, backend):
         recorder = _quiet(lambda: make_recorder(window, pipeline, args, source), warn, "recorder") if make_recorder else None
         if recorder is not None:                                   # a recorder that cannot start never stops the show
             stack.append(("recorder", lambda: recorder.close(budget=REC_CLOSE), False))      # GL: on this thread
-            engine.recorder_command, engine.recorder_state = recorder.command, recorder.state
+            engine.recorder_command, engine.recorder_state, engine.recorder_private = recorder.command, recorder.state, recorder.private_note
             engine.recorder_ready = getattr(recorder, "ready", None)      # (a stand-in recorder may have none)
             engine.recorder_timing = getattr(recorder, "timing", None)     # the session log maps its lines into the video
             on_key = getattr(window, "on_record_key", None)
