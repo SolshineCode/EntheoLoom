@@ -1082,6 +1082,15 @@ class StageServer:
         return {"/api/recordings": ("GET", self.r_recordings)}
 
     # ---- figures that play with the room (stage.play.desk): the working scene, the room's things, what there is to choose from
+    def r_scenes(self, h, q, body):
+        fn = getattr(self.engine, "scenes_api", None)
+        if fn is None:
+            raise _Reply(404, "room scenes are not available")
+        rev, text = fn()
+        if q.get("rev", [""])[0] == rev:
+            return self._json({"unchanged": True})
+        return 200, "application/json; charset=utf-8", text.encode("utf-8"), {"Cache-Control": "no-store"}
+
     def r_figures(self, h, q, body):
         fn = getattr(self.engine, "figures_api", None)
         if fn is None:
@@ -1099,7 +1108,7 @@ class StageServer:
         return self._json(fn())
 
     def _midi_routes(self):
-        return {"/api/midi": ("GET", self.r_midi), "/api/figures": ("GET", self.r_figures), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
+        return {"/api/midi": ("GET", self.r_midi), "/api/figures": ("GET", self.r_figures), "/api/scenes": ("GET", self.r_scenes), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
                 "/api/automap/photo.jpg": ("GET", self.r_automap_photo), "/api/automap/view": ("POST", self.r_automap_view),
                 "/api/room/seen": ("GET", self.r_room_seen), "/api/room/seen/photo": ("POST", self.r_room_seen_photo),
                 "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}

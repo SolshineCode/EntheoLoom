@@ -114,6 +114,7 @@ COMMANDS = {
     "slot_scene": _e("edit", "up to 3 more MODELS share a 3D model cell's space, drifting through each other; [] removes", "deck layer column", "models"),
     "figures": _e("transport", "figures: op say, text \"on the drop a fairy waves\"", "op", "text rule"),
     "slot_figures": _e("edit", "not used", "deck layer column scene", allow=False, why="scenes are made with figures op say"),
+    "scene_pack": _e("edit", "not used", "op", "id name main unit", allow=False, why="a person saves room scenes and puts them on"),
     "slot_text": _e("edit", "write a text cell's words (generator text); lyrics true shows heard ones", "deck layer column", "text font lyrics"),
     "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
     "text_hide": _e("transport", "take the text off", "", "unit"),

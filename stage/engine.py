@@ -265,6 +265,8 @@ class Engine(TimelineMixin, LooksMixin):
         self.mapping.models_dir = self.models_dir
         from .play.desk import Desk
         self.figures = Desk(self, self.state_dir / "figures.json")       # figures that play with the room (stage.play)
+        from .scenes.desk import Desk as ScenesDesk
+        self.scenes = ScenesDesk(self, self.state_dir / "scenes")        # what is on the wall, kept by role, for any other room (stage.scenes)
         self.mapping.room.room_file = self.state_dir / "room3d.json"      # the measured room, put there by `entheoloom rig room --use`
         self.mapping.room.form_file = self.state_dir / "form.npz"        # the measured form of trunks and the like: `entheoloom rig form --use`
         self.mapping.seen.set_ = lambda v: self.submit(dict(cmd="batch", cmds=[dict(cmd="set", path=f"comp/{k}", value=round(x, 4), adjust="live") for k, x in v.items()]))
@@ -1129,6 +1131,7 @@ class Engine(TimelineMixin, LooksMixin):
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
             self._guard("text", self._text_lyric)
+            self._guard("scenes", self.scenes.frame)
             self._guard("figures", self.figures.frame, st, dt, sig)
             self.transport.pose_for = self.mapping.objcal.pose_for  # `projector` on a calibrated model (objects)
             self.transport.wrap_for = self.mapping.objcal.wrap_for  # `mapping` 4: what each face shows
@@ -1668,6 +1671,14 @@ class Engine(TimelineMixin, LooksMixin):
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
         if room.due is not None:
             self._put_on_look(room)
+
+    def _cmd_scene_pack(self, cid, c, ts):
+        """{op: save|put|back|rename|remove, ...}: room scenes (stage.scenes.desk)."""
+        self.scenes.command(c, self._cur_who)
+
+    def scenes_api(self):
+        """Any thread: (revision, json text) for `GET /api/scenes`."""
+        return self.scenes.text
 
     def _cmd_figures(self, cid, c, ts):
         """{op, ...}: the Figures tab's working scene (stage.play.desk)."""
@@ -3502,7 +3513,7 @@ class Engine(TimelineMixin, LooksMixin):
             theme=self.theme_desk.status(),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
-            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), figures=self.figures.packet(),
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), figures=self.figures.packet(), scenes=self.scenes.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(), focus_chart=self.focus.packet(),
             lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
             lean=self.lean_packet(),
@@ -3535,6 +3546,7 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["focus_chart"])  # the chart to focus a
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["figures", "slot_figures"])     # figures that play with the room (stage.play)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["scene_pack"])   # room scenes (stage.scenes)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf

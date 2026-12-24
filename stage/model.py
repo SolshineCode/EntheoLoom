@@ -681,6 +681,9 @@ def _mirror_owner(live, pend):
                 _mirror_bank(o.selection.bank, pe.selection.bank)
 
 
+SCENE_DECK, SCENE_LAYER = "Room scenes", "Room scene"       # where stage.scenes puts its clips
+
+
 class Composition:
     def __init__(self):
         self.layers, self.decks, self.deck = [], [], 0
@@ -1255,7 +1258,7 @@ class Composition:
         if cmd == "column_set":
             d = self._deck(c.get("deck"))
             return ("column", c["deck"], _int(c.get("column"), 0, d.columns - 1, "column"))
-        return ("all",)
+        return ("scene",) if cmd in ("scene_put", "scene_back") else ("all",)
 
     def _snap(self, scope):
         kind = scope[0]
@@ -1305,11 +1308,14 @@ class Composition:
             d.cols.pop(scope[2], None)
             d.set_column_opts(scope[2], snap)
         else:
-            self._restore(snap)
+            self._restore(snap, room=kind == "scene")
 
-    def _restore(self, snap):
+    def _restore(self, snap, room=False):
+        """room: the Room look and the fairies go back too."""
         other = Composition.from_json(snap)
         for n in self.bank.params:                                    # master, crossfader, macros: what is live now stays
+            if room and n.startswith(("room_", "fairy_")):
+                self.bank.set_base(n, other.bank.base(n))
             other.bank.set_base(n, self.bank.base(n))
         same = all(self.bank.drivers(n) == other.bank.drivers(n) for n in self.bank.params)
         if not same:
@@ -1555,6 +1561,61 @@ class Composition:
             raise ValueError(f"at most {MAX_DECKS} decks")
         self.decks.append(Deck(_name(c.get("name"), f"Deck {len(self.decks) + 1}"), self.decks[0].columns))
         return len(self.decks) - 1
+
+    # room scenes (stage.scenes)
+    def _c_scene_put(self, c):
+        """{layers: [{layer, slot}], room: {control: json}} of a clean pack: into a column of the deck "Room scenes", on layers of its own on top, made the first time. ONE undo step; nothing that is
+        in the grid already is replaced. Returns (deck, column, [layer, ...])."""
+        new = [(Layer.from_json(l["layer"], SCENE_LAYER), ClipSlot.from_json(l["slot"])) for l in c.get("layers") or ()]
+        rows = [next((i for i, l in enumerate(self.layers) if l.name == f"{SCENE_LAYER} {k + 1}" and not l.fx_layer), None) for k in range(len(new))]
+        if len(self.layers) + rows.count(None) > MAX_LAYERS:
+            raise ValueError(f"this scene needs {rows.count(None)} more layers, and there is room for {MAX_LAYERS} in all")
+        d = next((i for i, k in enumerate(self.decks) if k.name == SCENE_DECK), None)
+        if d is None and len(self.decks) >= MAX_DECKS:
+            raise ValueError(f"at most {MAX_DECKS} decks")
+        if d is None:
+            self.decks.append(Deck(SCENE_DECK, self.decks[0].columns))
+            d = len(self.decks) - 1
+        for k, (layer, _) in enumerate(new):
+            layer.name = f"{SCENE_LAYER} {k + 1}"
+            if rows[k] is None:
+                layer.uid = max(l.uid for l in self.layers) + 1
+                self.layers.append(layer)
+                rows[k] = len(self.layers) - 1
+            else:
+                layer.uid = self.layers[rows[k]].uid
+                self.layers[rows[k]] = layer
+        deck, mine = self.decks[d], [i for i, l in enumerate(self.layers) if l.name.startswith(SCENE_LAYER + " ")]
+        bare = lambda s: None if s is None else dict(s.to_json(), uid=0)
+        want = {r: bare(s) for r, (_, s) in zip(rows, new)}
+        cols = range(deck.columns)
+        col = next((k for k in cols if any(r in want for r in mine) and all(bare(deck.slots.get((r, k))) == want.get(r) for r in mine)), None)      # the same scene once more
+        if col is None:
+            col = next((k for k in cols if not any((r, k) in deck.slots for r in range(len(self.layers)))), None)
+        if col is None:                                                  # full: the one that was filled first makes room
+            col = min(cols, key=lambda k: min((s.uid for (r, kk), s in deck.slots.items() if kk == k), default=0))
+        if any(bare(deck.slots.get((r, col))) != want.get(r) for r in mine):
+            for r in range(len(self.layers)):
+                deck.slots.pop((r, col), None)
+            for r, (_, s) in zip(rows, new):
+                s.uid = self._alloc_slot_uid()
+                deck.slots[(r, col)] = s
+        room = _bank(COMP_PARAMS)
+        room.load_json(c.get("room"))
+        for n in self.bank.params:
+            if n.startswith(("room_", "fairy_")):                        # what the pack does not name is as it is by itself: off
+                self.bank.set_base(n, room.base(n))
+                for i in range(len(self.bank.drivers(n)) - 1, -1, -1):
+                    self.bank.remove_driver(n, i)
+                for spec in room.drivers(n):
+                    self.bank.add_driver(n, spec)
+        return d, col, rows
+
+    def _c_scene_back(self, c):
+        """{comp}: the whole grid as it was, but for master, crossfader and macros. ONE undo step."""
+        if not isinstance(c.get("comp"), dict):
+            raise ValueError("there is nothing to go back to")
+        self._restore(c["comp"], room=True)
 
     def _c_deck_select(self, c):
         self.deck = _int(c.get("deck"), 0, len(self.decks) - 1, "deck")

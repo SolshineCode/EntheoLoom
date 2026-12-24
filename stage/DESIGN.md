@@ -3835,6 +3835,26 @@ normal launch. The first rule takes five taps: figure, thing, act, moment, wall.
 ![On a tablet](../docs/img/figures_tablet.jpg)
 
 *Real pictures of the tab, in the made-up room (`tools/figures_tab.py`).*
+## Room scenes (`stage/scenes/`, 2026-12-23, step a of four)
+
+What is on the wall now, kept by ROLE instead of by place, and put onto any other mapping. "Scene" alone also means a scene of figures, so the panel says **Room scene**. No AI in it.
+
+- **Kept** (`pack.capture`): the main picture (what of the program picture was `seen`, what of it is `safe` and has to be seen anywhere, how `wide` a square of it was), the styles of the other surfaces by kind
+  (`things.KINDS`: wall, cloth, ceiling, leaf, plant, pot, ledge, thing), the layers and clips that play with all their controls, effects and drivers, the Room look and the fairies, the tempo. Never corners, cuts, masks, grids or
+  measurements, and nothing that belongs to a room's material (role, inset, border, extra light, feather).
+- **Fitted** (`pack.fit`, no engine, no graphics card): the main surface is the largest one that is really seen, less what lies in front of it; one of the kind the scene was made for counts four times. The safe part of the picture
+  is seen whole wherever the surface allows it, in its own proportions if they fit; how far it was stretched is said, and controls named in a layer's `proportion` (such as `gen/wide`) make up for it. A surface never shows more than the
+  whole picture (`source.rect`). Other surfaces take their kind's styles in turn, or those of the nearest kind; what is missing on either side is said in plain sentences.
+- **Put on** (`desk.py`): command `scene_pack` `{op, ...}`: `save {name, private?, proportion?}`, `put {id, main?, unit?}`, `back`, `rename {id, name}`, `remove {id}`. The clips go into a column of the deck "Room scenes", on layers of
+  its own on top (`model.scene_put`, one undo step), so nothing in the grid is replaced. Fitting runs beside the show; if the mapping changed meanwhile, nothing happens. The tempo is set only while nothing else sets it. Master and
+  BLACKOUT are never touched. Not while the Full show plays.
+- **Back to before**: mapping, grid, Room look, what played (from its beginning) and the tempo, in one step, and one sentence says what came back. Kept in `<state>/scenes/before/`, the newest ten; the oldest of them is never dropped,
+  so whoever tries twenty scenes still comes back to where the evening began.
+- `GET /api/scenes?rev=` lists them; the live packet's `scenes` says which is on, how many ways back there are, and the sentences.
+- **Private** is the default: `private` is false only when somebody said so. There is no export yet.
+
+Still to come: (b) the Library section and the preview, (c) pack files with their own pictures and shaders, the mark on each file, one place that exports and refuses, (d) agents, the Figures tab, a guide. Only the main output.
+
 ## Live hands (`stage/livehands/`, 2026-12-23)
 
 A person's two hands, seen by a camera, move the hands that `stage/mapping/hands.py` draws. User's guide: `docs/LIVE_HANDS.md`. Package map: the docstring of

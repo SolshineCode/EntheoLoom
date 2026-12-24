@@ -1,0 +1,264 @@
+"""Room scenes in Stage: saving what is on the wall, putting a scene onto the mapping that is there now, and going back.
+
+    command {op: ...}  render thread:   save {name, private?, proportion?}      put {id, main?, unit?}      back      rename {id, name}      remove {id}
+    frame()            render thread, every frame: what the worker has got ready is done here, all at once
+    packet(), text     what others read
+
+Files: <state>/scenes/<id>.json the scenes; <state>/scenes/before/<time>.json what was there before one was put on, the newest ten. The very first of them is never dropped: whoever tries twenty scenes
+still comes back to where the evening began.
+
+A scene plays on layers of its own in the deck "Room scenes" (model.scene_put). The main output only."""
+import copy
+import json
+import threading
+import time
+import zlib
+
+from ..clock import LAUNCH_UNITS
+from ..play.desk import AI
+from . import pack as P
+
+KEEP, MOST = 10, 200
+SUFFIX = ".json"
+
+
+class Desk:
+    def __init__(self, engine, folder):
+        self.e, self.folder, self.lock = engine, folder, threading.Lock()
+        self.done, self.busy, self.says, self.on, self.asked = [], "", [], None, 0      # done: what the worker hands to the render thread; on: (id, name) of the scene that was put on last
+        self.packs, self.before = {}, []                                 # before: the ways back, oldest first: (path, what was there)
+        self.rev, self.text = 0, ("", "{}")
+        self._load()
+
+    # ------------------------------------------------------------------ files
+    def _load(self):
+        for f in sorted(self.folder.glob("*" + SUFFIX))[:MOST] if self.folder.is_dir() else ():
+            try:
+                self.packs[f.stem] = P.clean(json.loads(f.read_text(encoding="utf-8")))
+            except (OSError, ValueError, RecursionError):
+                continue                                                 # it stays on the disk, somebody may mend it
+        old = self.folder / "before"
+        for f in sorted(old.glob("*" + SUFFIX)) if old.is_dir() else ():
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+                if isinstance(d, dict) and isinstance(d.get("comp"), dict) and isinstance(d.get("surfaces"), list):
+                    self.before.append((f, d))
+            except (OSError, ValueError, RecursionError):
+                continue
+        self._changed()
+
+    def _changed(self):
+        self.rev += 1
+        d = dict(scenes=[dict(id=i, name=p["name"], private=p["private"], tempo=p["tempo"], kind=p["main"]["kind"] if p["main"] else None, layers=len(p["layers"])) for i, p in sorted(self.packs.items(), key=lambda x: x[1]["name"].lower())],
+                 on=self.on[0] if self.on else None, back=len(self.before), says=self.says, busy=self.busy)
+        t = json.dumps(d)
+        self.text = (f"{zlib.crc32(t.encode()):08x}", t)
+
+    def packet(self):
+        return dict(rev=self.text[0], on=self.on[1] if self.on else None, back=len(self.before), busy=self.busy, says=self.says[:6])
+
+    # ------------------------------------------------------------------ commands
+    def command(self, c, who=None):
+        op = c.get("op")
+        fn = getattr(self, "_op_" + op, None) if isinstance(op, str) and op.isidentifier() else None
+        if fn is None:
+            raise ValueError("scene_pack: op is one of " + ", ".join(n[4:] for n in dir(self) if n.startswith("_op_")))
+        if (who[0] if who else None) in AI:
+            raise ValueError("room scenes are for a person so far")
+        fn(c)
+        self._changed()
+
+    def _pack(self, c):
+        i = c.get("id")
+        if not isinstance(i, str) or i not in self.packs:
+            raise ValueError("there is no such room scene")
+        return i, self.packs[i]
+
+    def _free(self):
+        if self.busy:
+            raise ValueError(f"still busy: {self.busy}")
+        if self.e.showpilot.on:
+            raise ValueError("the Full show is playing: stop it first, or it would change the scene at once")
+
+    def _work(self, words, job):
+        """job() beside the show; what it returns is called by the render thread."""
+        self.busy, self.asked = words, self.asked + 1
+        n = self.asked
+
+        def run():
+            try:
+                then = job()
+            except ValueError as ex:
+                then = str(ex)
+            except Exception as ex:                                      # noqa: BLE001  a strange file or shape must not leave it busy for ever
+                then = f"that did not work ({type(ex).__name__})"
+            with self.lock:
+                self.done.append((n, then))
+        self.e._post_job(run)
+
+    def frame(self):
+        if not self.done:
+            return
+        with self.lock:
+            done, self.done = self.done, []
+        for n, then in done:
+            if n != self.asked:
+                continue
+            self.busy = ""
+            try:
+                if isinstance(then, str):
+                    raise ValueError(then)
+                then()
+            except ValueError as ex:
+                self.says = [str(ex)[:300]]
+                self._changed()
+                raise
+            self._changed()
+
+    # ------------------------------------------------------------------ what is on the wall
+    def _set(self):
+        return self.e.mapping.outputs[0].set
+
+    def _playing(self):
+        """[(layer, deck, column)] of the cells that play."""
+        return [(int(i), *p["cell"]) for i, p in sorted(self.e.transport.state()["playing"].items(), key=lambda x: int(x[0])) if p.get("cell")]
+
+    def _op_save(self, c):
+        self._free()
+        name = P.S._name(c.get("name"))
+        comp, layers = self.e.comp, []
+        want = c.get("proportion") if isinstance(c.get("proportion"), list) else ()
+        for l, d, k in self._playing():
+            slot = comp.decks[d].slots.get((l, k))
+            if slot is not None:
+                layers.append(dict(layer=comp.layers[l].to_json(), slot=slot.to_json(), proportion=[p for p in want if isinstance(p, str)]))
+        bank, sset = comp.bank.to_json(), P.S.SurfaceSet.from_dict(copy.deepcopy(self._set().to_dict()))
+        if not layers and not sset.surfaces:
+            raise ValueError("nothing plays and nothing is mapped: there is no scene to save yet")
+        room, tempo, private = {k: v for k, v in bank.items() if k.startswith(P.ROOM)}, round(float(self.e._clock_state.bpm), 3) if self.e._clock_state is not None else None, c.get("private") is not False
+
+        def job():
+            p = P.clean(json.loads(json.dumps(P.capture(sset, layers, room, tempo, name, private))))
+
+            def then():
+                if len(self.packs) >= MOST:
+                    raise ValueError(f"there is room for {MOST} room scenes")
+                i = self._new_id(name)
+                self.packs[i] = p
+                self._keep(i)
+                self.on, self.says = (i, name), [f'Saved as "{name}". It is private: nothing of it leaves this computer.' if private else f'Saved as "{name}".']
+            return then
+        self._work("saving", job)
+
+    def _new_id(self, name):
+        base = "".join(ch if ch.isascii() and ch.isalnum() else "-" for ch in name.lower()).strip("-")[:40] or "scene"
+        i, n = base, 2
+        while i in self.packs or (self.folder / (i + SUFFIX)).exists():
+            i, n = f"{base}-{n}", n + 1
+        return i
+
+    def _keep(self, i):
+        self.e._write(self.folder / (i + SUFFIX), copy.deepcopy(self.packs[i]), "scene_pack", 0)
+
+    def _op_rename(self, c):
+        i, p = self._pack(c)
+        self.packs[i] = dict(p, name=P.S._name(c.get("name")))
+        self._keep(i)
+
+    def _op_remove(self, c):
+        i, p = self._pack(c)
+        del self.packs[i]
+        f = self.folder / (i + SUFFIX)
+        self.e._post_job(lambda: f.unlink(missing_ok=True))
+        self.says = [f'"{p["name"]}" is deleted.']
+
+    # ------------------------------------------------------------------ onto this room
+    def _op_put(self, c):
+        self._free()
+        i, p = self._pack(c)
+        main, unit = c.get("main"), c.get("unit", "now")
+        if unit not in LAUNCH_UNITS:                                      # refused before anything begins
+            raise ValueError("unit must be one of " + ", ".join(LAUNCH_UNITS))
+        sset = self._set()
+        rev, copy_ = sset.rev, P.S.SurfaceSet.from_dict(copy.deepcopy(sset.to_dict()))
+
+        def job():
+            f = P.fit(p, copy_, main)
+            return lambda: self._put(i, p, f, rev, unit)
+        self._work("fitting it to this room", job)
+
+    def _put(self, i, p, f, rev, unit):
+        e = self.e
+        if self._set().rev != rev:
+            raise ValueError("the mapping was changed meanwhile: put it on once more")
+        self._remember(p["name"])
+        layers = copy.deepcopy(p["layers"])
+        for l in layers:
+            for path in l["proportion"]:                                 # the drawing itself becomes wider or narrower, and looks right again
+                v = (l["slot"].get("gen") or {}).get(path[4:])
+                if isinstance(v, dict) and isinstance(v.get("base"), (int, float)):
+                    v["base"] = v["base"] * f.stretch
+        playing = self._playing()
+        d, col, rows = e.comp.apply(dict(cmd="scene_put", layers=layers, room=p["room"]))
+        if f.surfaces:
+            e.mapping.command(dict(cmd="surf", op="replace", output=0, surfaces=f.surfaces))
+        for l, *_ in playing:
+            if l not in rows:
+                e._cmd_stop_layer(0, dict(cmd="stop_layer", layer=l, unit=unit), None)
+        for l in rows:
+            e._cmd_launch_cell(0, dict(cmd="launch_cell", deck=d, layer=l, column=col, unit=unit), None)
+        says = list(f.says)
+        ids = [l["slot"]["clip"]["id"] for l in layers]
+        gone = [l["slot"]["name"] for l, r in zip(layers, rows) if (s := e.comp.decks[d].slots.get((r, col))) is not None and P.is_gone(s)]
+        if gone:
+            says.append("Not on this computer, so it stays dark: " + ", ".join(gone) + ".")
+        e._post_job(lambda: e._lookup_paths([x for x in ids if x not in e.clip_paths], notify=True))
+        if p["tempo"] is not None and e.tempo_state()["source"] is None and abs(e.clock.bpm - p["tempo"]) > 0.01:
+            e.clock.set_bpm(p["tempo"])
+            says.append(f"Tempo: {p['tempo']:g} BPM.")
+        self.on, self.says = (i, p["name"]), says
+
+    # ------------------------------------------------------------------ back to before
+    def _remember(self, name):
+        e = self.e
+        d = dict(version=1, at=time.strftime("%Y-%m-%d %H:%M"), name=name, was=list(self.on) if self.on else None, comp=json.loads(json.dumps(e.comp.to_json())), surfaces=copy.deepcopy(self._set().surfaces),
+                 playing=[list(x) for x in self._playing()], tempo=float(e.clock.bpm), source=e.tempo_state()["source"])
+        f = self.folder / "before" / (f"{time.time_ns():020d}" + SUFFIX)
+        self.before.append((f, d))
+        e._write(f, copy.deepcopy(d), "scene_pack", 0)
+        while len(self.before) > KEEP:
+            old, _ = self.before.pop(1)                                   # not the first: where the evening began
+            e._post_job(lambda old=old: old.unlink(missing_ok=True))
+
+    def _op_back(self, c):
+        self._free()
+        if not self.before:
+            raise ValueError("there is nothing to go back to: no room scene was put on")
+        e, (f, d) = self.e, self.before[-1]
+        comp = P.md_check(d["comp"])                                      # first everything that can fail
+        now = self._playing()
+        e.comp.apply(dict(cmd="scene_back", comp=comp))
+        self.before.pop()
+        e._post_job(lambda: f.unlink(missing_ok=True))
+        if d["surfaces"]:
+            e.mapping.command(dict(cmd="surf", op="replace", output=0, surfaces=d["surfaces"]))
+        elif self._set().surfaces:
+            e.mapping.command(dict(cmd="surf", op="clear", output=0))
+        names = []
+        wanted = [tuple(x) for x in d.get("playing", ()) if len(x) == 3 and x[0] < len(e.comp.layers) and x[1] < len(e.comp.decks)]
+        for l, *_ in now:
+            if l < len(e.comp.layers) and all(l != w[0] for w in wanted):
+                e._cmd_stop_layer(0, dict(cmd="stop_layer", layer=l, unit="now"), None)
+        for l, deck, col in wanted:
+            s = e.comp.decks[deck].slots.get((l, col))
+            if s is not None:
+                e._cmd_launch_cell(0, dict(cmd="launch_cell", deck=deck, layer=l, column=col, unit="now"), None)
+                names.append(s.name)
+        back = [f"the mapping with {len(d['surfaces'])} shape{'s' * (len(d['surfaces']) != 1)}" if d["surfaces"] else "no mapping"]
+        back.append(("what played, from its beginning: " + ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")) if names else "nothing playing, as before")
+        if d.get("source") is None and e.tempo_state()["source"] is None and isinstance(d.get("tempo"), (int, float)) and abs(e.clock.bpm - d["tempo"]) > 0.01:
+            e.clock.set_bpm(d["tempo"])
+            back.append(f"{d['tempo']:g} BPM")
+        was = d.get("was")
+        self.on = tuple(was) if isinstance(was, list) and len(was) == 2 and was[0] in self.packs else None
+        self.says = ["Back to before: " + "; ".join(back) + "."]
