@@ -113,17 +113,20 @@ is given only to a browser on the computer that runs Stage, not to a phone and n
   How that is with real hands is what *Check my hands* measures.
 
 The recognition runs in a process of its own, so that the show does not wait for it. The whole way through the real Stage is measured by `tools/eval/livehands_delay.py`: from a picture's
-arrival until the drawn fingers are half way. The aim is 150 ms at most, and no more than 2 pictures a second lost by the show. **The show is hardly
-slowed any more; the hands are still later than wanted.** On a quiet laptop (i9-10885H, 1920 x 1080):
+arrival until the drawn fingers are half way. The aim is 150 ms at most, and no more than 2 pictures a second lost by the show. **The hands are still later
+than wanted, and whether the show always keeps within its 2 pictures is not settled.** One run of 45 seconds or less for each line, with made-up pictures, on a quiet laptop (i9-10885H, 1920 x 1080):
 
 | | the drawn fingers are half way after, middle / slowest twentieth | pictures a second the show loses, of 58 to 59 |
 |---|---|---|
-| with Google's program (`pip install mediapipe`, a source checkout only), two hands, three runs | 187 to 219 / 233 to 288 ms | 0.8 to 3.1 |
+| with Google's program (`pip install mediapipe`, a source checkout only), two hands, as it is set now | 195 / 233 ms | 0.8 |
+| the same, at most 15 readings a second (not used: no gain) | 187 / 288 ms | 3.1 |
+| the same, at normal instead of low priority (not used: no gain) | 219 / 248 ms | 2.8 |
+| the same as the first line, an earlier version | 203 / 313 ms | 4.8 |
 | the same, only one hand in the picture | 242 / 467 ms | 0.4 |
 | with OpenCV, as the Windows setup file brings it, two hands | 304 / 389 ms | 0.6 |
 
-One hand alone is slower than two, because the second one is looked for in every picture. Fingers cannot be foretold; for a hand's place and turn there is a small forecast, which stops where the hand
-stops or turns round: on a made-up clock a calmly waving hand is drawn 85 to 105 ms late instead of 170, a fast one hardly less late than before. The panel says in a sentence which of the two programs reads the hands.
+One hand alone was slower than two, probably because the second one is looked for in every picture. Fingers cannot be foretold; for a hand's place and turn there is a small forecast, which is held back where the hand
+stops or turns round (a hand that stops suddenly is drawn about a tenth of its way too far for a moment): on a made-up clock a calmly waving hand is drawn 85 to 105 ms late instead of 170, a fast one hardly less late than before. The panel says in a sentence which of the two programs reads the hands.
 
 For the same two networks and two hands, Google's program by itself needs 39 ms on one processor core, OpenCV about 110 ms on two; beside a running show the first needs about 60 ms. Stage takes the quicker one that is there. On an overloaded computer
 both are far slower. The view always says how many readings a second there are and how old a reading is when it is drawn; if the hands trail behind, close other programs first. Not in these
