@@ -175,3 +175,11 @@ def test_a_scene_is_private_unless_somebody_said_otherwise():
     for v, want in ((False, False), (True, True), (None, True), ("no", True), (0, True)):
         assert P.clean(dict(format=P.FORMAT, private=v))["private"] is want
     assert P.clean(dict(format=P.FORMAT))["private"] is True
+
+
+def test_a_corner_that_is_cut_off_is_said():
+    p = made_for_cloth()
+    whole = P.fit(p, room(surf(1, "Cloth", "cloth", box(200, 100, 900, 800))))
+    ring = [[200, 100], [1100, 100], [1100, 900], [200, 900]]
+    cut = P.fit(p, room(surf(1, "Cloth", "cloth", box(200, 100, 900, 800), cut=dict(rings=[[[200, 420], *ring[1:]]], off=False))))
+    assert not any("cut off" in t for t in whole.says) and any("cut off or covered" in t and any(f"about {n} %" in t for n in range(10, 26)) for t in cut.says), cut.says

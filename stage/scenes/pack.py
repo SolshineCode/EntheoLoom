@@ -43,6 +43,7 @@ class Seen(NamedTuple):
     thing: object                  # stage.mapping.things.Thing
     area: float                    # share of the output that is really seen of it
     window: tuple                  # u0, v0, u1, v1: that part of the surface's own square, y down
+    full: float = 1.0              # how much of this window is really seen: less where an edge is slanted or something stands before it
 
 
 def look_at(sset):
@@ -69,7 +70,10 @@ def look_at(sset):
         q = np.asarray(sset.local_matrix(s), float) @ p
         q = np.clip(q[:2] / np.where(np.abs(q[2]) < 1e-9, 1e-9, q[2]), 0.0, 1.0)
         (u0, v0), (u1, v1) = np.percentile(q, 1.0, axis=1), np.percentile(q, 99.0, axis=1)      # a loose thread does not count
-        out[t.id] = Seen(t, float(on.sum()) * k * k / (W * H), (float(u0), float(v0), float(max(u1, u0 + 0.02)), float(max(v1, v0 + 0.02))))
+        win = float(u0), float(v0), float(max(u1, u0 + 0.02)), float(max(v1, v0 + 0.02))
+        g = max(2, min(24, int(math.sqrt(on.sum() / 6))))                # a grid that this many points can fill
+        cell = [np.clip(((q[i] - win[i]) / (win[i + 2] - win[i]) * g).astype(int), 0, g - 1) for i in (0, 1)]
+        out[t.id] = Seen(t, float(on.sum()) * k * k / (W * H), win, float(len(np.unique(cell[0] * g + cell[1]))) / (g * g))
     return out
 
 
@@ -254,6 +258,8 @@ def fit(pack, sset, main=None, seen=None):
                 says.append(f"It was made for a {_word(m['kind'])}, but this {_word(kind)} is much larger." if main is None else f"It was made for a {_word(m['kind'])}.")
             if not whole:
                 says.append("Not all of the main picture is seen here.")
+            if seen[s["id"]].full < 0.94:
+                says.append(f"Its edges are slanted, or something stands before it: about {round(100 * (1 - seen[s['id']].full))} % of the main picture is cut off or covered.")
             if not 0.87 < stretch < 1.15 and not any(l["proportion"] for l in pack["layers"]):
                 says.append(f"The picture is {'wider' if stretch > 1 else 'higher'} than it was made, by {round(100 * (max(stretch, 1 / stretch) - 1))} %.")
         else:
