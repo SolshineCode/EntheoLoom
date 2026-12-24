@@ -247,25 +247,34 @@ def weights(p, tri, soften=150):
     return order.astype(np.uint8), q.astype(np.uint8), way
 
 
+COARSE, FROM = 4.0, -7.0                                               # the forearm hardly bends: beyond FROM (cm) its cells are so many times as long
+
+
+def along(v):
+    """The way along the hand that belongs to the even grid's v: the same down to FROM, longer steps from there."""
+    return np.where(v < FROM, FROM + (v - FROM) * COARSE, v)
+
+
 def main():
     q = argparse.ArgumentParser()
-    q.add_argument("--cell", type=float, default=0.20)
+    q.add_argument("--cell", type=float, default=0.194)
     q.add_argument("--out", default=str(ROOT / "stage" / "mapping" / "hand.npz"))
     a = q.parse_args()
-    lo, hi = V(-9.5, ARM_END + 0.01, -5.0), V(6.0, 21.5, 4.8)
+    lo, hi = V(-9.5, FROM + (ARM_END + 0.01 - FROM) / COARSE, -5.0), V(6.0, 21.5, 4.8)
     n = np.ceil((hi - lo) / a.cell).astype(int)
     axes = [lo[k] + np.arange(n[k]) * a.cell for k in range(3)]
     f = np.empty(tuple(n))
     for i, x in enumerate(axes[0]):
-        g = np.stack(np.meshgrid([x], axes[1], axes[2], indexing="ij"), -1)[0]
+        g = np.stack(np.meshgrid([x], along(axes[1]), axes[2], indexing="ij"), -1)[0]
         f[i] = hand(g)
     p, tri = nets(f, lo, a.cell)
+    p[:, 1] = along(p[:, 1])
     pairs = np.unique(np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), 1), axis=0)      # the points move apart evenly on the surface: no splinters among the triangles
     many = np.bincount(pairs.ravel(), minlength=len(p))[:, None]
     for _ in range(6):
         for _ in range(3):
             mean = np.stack([np.bincount(pairs[:, 0], p[pairs[:, 1], k], len(p)) + np.bincount(pairs[:, 1], p[pairs[:, 0], k], len(p)) for k in range(3)], 1) / many
-            inside = p[:, 1] > ARM_END + 0.5
+            inside = p[:, 1] > FROM + 1.0                            # (the long triangles of the arm stay as they are)
             p[inside] += 0.5 * (mean - p)[inside]
         g = np.stack([hand(p + V(*(0.05 * (np.arange(3) == k)))) - hand(p - V(*(0.05 * (np.arange(3) == k)))) for k in range(3)], 1) / 0.1
         p -= np.clip(hand(p), -0.15, 0.15)[:, None] * g / np.maximum((g * g).sum(1, keepdims=True), 0.05)
@@ -281,6 +290,14 @@ def main():
         soft_ = np.maximum(soft_, np.minimum(np.bincount(pairs[:, 0], soft_[pairs[:, 1]], len(p)) + np.bincount(pairs[:, 1], soft_[pairs[:, 0]], len(p)), 1))
         mean = np.stack([np.bincount(pairs[:, 0], p[pairs[:, 1], k], len(p)) + np.bincount(pairs[:, 1], p[pairs[:, 0], k], len(p)) for k in range(3)], 1) / many
         p += 0.7 * soft_[:, None] * (mean - p)
+    short = pairs[np.linalg.norm(p[pairs[:, 0]] - p[pairs[:, 1]], axis=1) < 0.25 * a.cell]      # points that have come to lie on each other become one
+    to = np.arange(len(p))
+    for i, j in short:
+        to[to == to[j]] = to[i]
+    tri = to[tri]
+    tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 2] != tri[:, 0])]
+    kept, tri = np.unique(tri, return_inverse=True)
+    p, tri = p[kept], tri.reshape(-1, 3)
     e = 0.05
     nrm = np.stack([hand(p + V(*(e * (np.arange(3) == k)))) - hand(p - V(*(e * (np.arange(3) == k)))) for k in range(3)], 1)
     size = np.linalg.norm(nrm, axis=1, keepdims=True)
