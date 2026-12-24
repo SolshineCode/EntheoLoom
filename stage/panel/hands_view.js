@@ -36,6 +36,7 @@ function build() {
   v.power = btn('Switch the camera on', () => (packet() && packet().on ? hands({ on: false }) : startCamera()), 'primary hands-power',
     { 'aria-pressed': 'false', 'data-ui': 'hands.on', title: 'The camera is on only while this is on, and off after every start of Stage. Its picture stays on this computer and is never kept.' });
   v.status = h('p', { class: 'hands-status', role: 'status', 'data-ui': 'hands.status' });
+  v.engine = h('p', { class: 'dim', 'data-ui': 'hands.engine' });
   v.cam = makeSelect([['', 'Camera']], '', (x) => { camera = Number(x); if (packet() && packet().on) hands({ camera }); });
   v.cam.el.setAttribute('aria-label', 'Camera for the hands');
   v.cam.el.title = 'Which camera. A phone that Windows offers as a camera is in this list too.';
@@ -79,7 +80,7 @@ function build() {
   v.stopCheck = btn('Stop', () => hands({ check: 'stop' }), '', { 'aria-label': 'Stop the check' });
   v.guide = h('div', { class: 'hands-guide', hidden: true, role: 'status', 'data-ui': 'hands.guide' }, v.guideN = h('span', {}), v.guideSay = h('strong', {}), v.guideNow = h('span', {}), v.stopCheck);
   v.main = h('div', { class: 'hands-grid' },
-    h('div', { class: 'hands-col' }, h('div', { class: 'setup-line' }, v.power, lab('Camera', v.cam.el), again), v.status, v.guide, v.canvas,
+    h('div', { class: 'hands-col' }, h('div', { class: 'setup-line' }, v.power, lab('Camera', v.cam.el), again), v.status, v.engine, v.guide, v.canvas,
       h('label', { class: 'hands-check' }, v.pic, h('span', { text: 'Show the camera picture behind the points (only in this browser, on this computer)' })), v.seen,
       h('h4', { text: 'How well does it read my hands?' }), h('div', { class: 'setup-line' }, v.check, v.short), v.sums, h('div', { class: 'setup-line' }, v.use, v.forget), v.refs),
     h('div', { class: 'hands-col' },
@@ -188,6 +189,8 @@ function paint() {
   press(v.power, p.on);
   setText(v.power, p.on ? 'Switch the camera off' : 'Switch the camera on');
   setText(v.status, p.status + (p.on && p.readings_per_s ? ' ' + Math.round(p.readings_per_s) + ' readings a second' + (p.delay_ms !== null ? ', ' + p.delay_ms + ' ms behind the camera.' : '.') : '') + (p.shared ? ' The camera is shared with the clip that shows it.' : ''));
+  setText(v.engine, p.engine_says || '');
+  v.engine.hidden = !p.engine_says;
   v.modes.forEach((b) => press(b, b.dataset.mode === p.mode));
   press(v.mirror, p.mirror); press(v.push, p.push_casts);
   v.follow.set(p.follow); v.smooth.set(p.smoothing); v.reach.set(p.reach);

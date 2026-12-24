@@ -6,12 +6,17 @@ hand and not all of them, below normal priority.
         close()               ends it. From any thread
 
 The picture lies in memory that both processes share; it is written over by the next one, and nothing of it reaches a disk or a network. What comes back is numbers. The two talk through the
-child's own input and output, which nobody else has."""
+child's own input and output, which nobody else has. It never opens a camera: that is Stage's, and closes with Stage.
+
+IT ENDS when the camera is switched off, when it has not answered for HANGS_S, and when Stage is gone, however that went: it watches Stage's process itself, on a thread of its own, so that
+even a recognition that hangs does not stay behind."""
+import os
 import pickle
 import struct
 import subprocess
 import sys
 import threading
+import time
 from multiprocessing import shared_memory
 from pathlib import Path
 
@@ -20,6 +25,7 @@ import numpy as np
 LARGEST = 1920 * 1080 * 3
 THREADS = 1                    # processor threads for each hand's network
 START_S = 40.0                 # so long a slow computer may take to start it
+HANGS_S = 8.0                  # seconds for one picture: then it is taken for dead (stage.livehands.desk looks every frame)
 LOW = 0x00004000 | 0x08000000  # below normal priority, no window (Windows)
 
 
@@ -48,9 +54,9 @@ class Apart:
     def __init__(self, path, threads=THREADS, low=True, engine=""):
         """engine: "opencv", or "" for the quicker one that is there."""
         self.shared = shared_memory.SharedMemory(create=True, size=LARGEST)
-        self.told, self.bright, self.waiting = None, 0.0, None
+        self.told, self.busy, self.pid, self.engine = None, None, None, ""      # busy: since when it works on a picture
         try:
-            self.p = subprocess.Popen([sys.executable, "-m", "stage.livehands.apart", str(path), self.shared.name, str(int(threads)), engine or "any"], cwd=str(Path(__file__).resolve().parents[2]), stdin=subprocess.PIPE,
+            self.p = subprocess.Popen([sys.executable, "-m", "stage.livehands.apart", str(path), self.shared.name, str(int(threads)), engine or "any", str(os.getpid())], cwd=str(Path(__file__).resolve().parents[2]), stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=(LOW if low else 0x08000000) if sys.platform == "win32" else 0)
             late = threading.Timer(START_S, self.p.kill)               # one that never answers is ended, and that is said
             late.daemon = True
@@ -61,7 +67,7 @@ class Apart:
                 late.cancel()
             if said[0] != "ready":
                 raise (ImportError if said[0] == "ImportError" else RuntimeError)(said[1])
-            self.engine = "mediapipe" if said[1] == "Quick" else "opencv"
+            self.engine, self.pid = "mediapipe" if said[1] == "Quick" else "opencv", said[2]
         except EOFError:
             self.close()
             raise RuntimeError("the hands' recognition could not be started") from None
@@ -76,9 +82,11 @@ class Apart:
         bgr = bgr[::f, ::f]
         np.copyto(np.ndarray(bgr.shape, np.uint8, self.shared.buf), bgr)
         now = settings(c)
+        self.busy = time.monotonic()
         _send(self.p.stdin, (bgr.shape, t, None if now == self.told else now))
         self.told = now
         got = _take(self.p.stdout)
+        self.busy = None
         if isinstance(got, str):
             raise RuntimeError(got)
         return got
@@ -97,9 +105,27 @@ class Apart:
             pass
 
 
+def _with(stage):
+    """Ends this process when Stage's is gone."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype, k.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        h = k.OpenProcess(0x00100000, False, stage)                    # only to wait for its end
+        if h:
+            k.WaitForSingleObject(h, 0xFFFFFFFF)
+    else:
+        while os.path.exists(f"/proc/{stage}") if os.path.isdir("/proc") else os.getppid() == stage:
+            time.sleep(0.5)
+    os._exit(0)
+
+
 def main(argv=None):
     """The child. Its output belongs to the answers alone."""
-    path, name, threads, engine = sys.argv[1:] if argv is None else argv
+    path, name, threads, engine, stage = sys.argv[1:] if argv is None else argv
+    threading.Thread(target=_with, args=(int(stage),), name="stage-is-there", daemon=True).start()
     out, inp = sys.stdout.buffer, sys.stdin.buffer
     sys.stdout = sys.stderr
     try:
@@ -118,7 +144,7 @@ def main(argv=None):
     except Exception as ex:   # noqa: BLE001
         _send(out, ("ImportError" if isinstance(ex, ImportError) else type(ex).__name__, str(ex)[:300]))
         return 1
-    _send(out, ("ready", type(tracker).__name__))
+    _send(out, ("ready", type(tracker).__name__, os.getpid()))
     while True:
         try:
             shape, t, now = _take(inp)

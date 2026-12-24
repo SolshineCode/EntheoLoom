@@ -25,7 +25,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ..drivers import HAND_SOURCES as SOURCES
-from . import camera as _camera, drive, gesture as G, model as _model, moves as _moves, retarget as R, track as _track
+from . import apart as _apart, camera as _camera, drive, gesture as G, model as _model, moves as _moves, retarget as R, track as _track
 from .check import Check
 from .forms import form
 from .signs import Judge, References
@@ -48,6 +48,8 @@ GONE = 1.0                     # seconds: after that it comes back as a new hand
 TAKE, GIVE = 0.45, 1.1         # seconds: how long a hand takes to come under control, and to find back into its own movement
 TRIGGERS_MAX, ASK_S, NO_S = 12, 60.0, 600.0      # a question stands for a minute; after a No an AI does not ask again for ten
 HOME = np.r_[np.repeat([.3, .16, .2, .27, .36], 3), 0.4, 0.2]
+ENGINES = dict(mediapipe="Google's MediaPipe reads your hands: the quicker of the two ways.",
+               opencv="OpenCV reads your hands: the slower of the two ways, so the drawn hands trail behind more. Google's MediaPipe is not installed here.")
 MEANT = {"cast": "casts", "none": "nothing"}
 
 
@@ -308,8 +310,7 @@ class LiveHands:
         if path is None:
             raise FileNotFoundError(_model.HINT)
         _model.read(path)                                             # that it is the right file is said here, in this process
-        from .apart import Apart
-        return Apart(path)
+        return _apart.Apart(path)
 
     def _picture(self, bgr, t):
         self._box = (bgr, t)                                           # the newest one wins; an older one is never worked on
@@ -518,6 +519,7 @@ class LiveHands:
                 self._record(False)
             self.on, self._box, self._small, self.light, self.rate, self.check = False, None, None, "", 0.0, None
             self.camera.stop()
+            _ended(self._tracker)                                     # at once, also if it hangs
             return
         self.error, self.on = "", True
         self._delays.clear()
@@ -583,6 +585,9 @@ class LiveHands:
             if self.check.over:
                 self._check_over()
             pushed, people = [], {side: p._replace(gesture="") for side, p in people.items()}
+        busy = getattr(self._tracker, "busy", None)
+        if busy is not None and time.monotonic() - busy > _apart.HANGS_S:     # it does not answer: ended; the hands' thread wakes up from that and starts a new one
+            _ended(self._tracker)
         begun = self._begun(people, seen, pushed, now)
         if frozen:
             return begun
@@ -731,9 +736,13 @@ class LiveHands:
             return "It is too dark for the camera: put a light on your hands." if self.light == "too dark" else "Show your hands to the camera."
         return ("One hand" if n == 1 else "Both hands") + " seen." + (" The light is poor: a lamp on your hands makes it steadier." if self.light != "good" else "")
 
+    def engine_says(self):
+        """Which of the two programs reads the hands just now, in one plain sentence; "" while none does."""
+        return ENGINES.get(getattr(self._tracker, "engine", ""), "") if self.on else ""
+
     def packet(self):
         now, cam, c, d = self._now(), self.camera, self.c, sorted(self._delays)
-        return dict(available=True, on=self.on, status=self.status(), camera=c["camera"], shared=bool(self.on and cam.shared), light=self.light,
+        return dict(available=True, on=self.on, status=self.status(), engine=getattr(self._tracker, "engine", "") if self.on else "", engine_says=self.engine_says(), camera=c["camera"], shared=bool(self.on and cam.shared), light=self.light,
                     readings_per_s=round(self.rate, 1) if self.on else 0.0, delay_ms=round(d[len(d) // 2]) if d and self.on else None,
                     mode=c["mode"], mirror=c["mirror"], follow=c["follow"], smoothing=c["smoothing"], reach=c["reach"], push_casts=c["push_casts"],
                     hands={s: self._words(s) for s in SIDES}, person_has_hands=self.held_by_person(), mudra=self.mudra or None, playing=self.playing or None, moves=list(self.names),

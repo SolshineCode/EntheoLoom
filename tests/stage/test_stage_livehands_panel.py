@@ -48,6 +48,18 @@ def test_the_camera_is_off_until_the_person_presses_and_a_sign_stands_on_every_p
     assert not mock.livehands.on
 
 
+def test_a_plain_sentence_says_which_program_reads_the_hands(view):
+    page, mock, _, _ = view
+    line = page.locator('[data-ui="hands.engine"]')
+    assert line.is_hidden()
+    page.locator('[data-ui="hands.on"]').click()
+    for engine, word in (("mediapipe", "quicker"), ("opencv", "slower")):
+        mock.livehands._tracker = type("T", (), dict(engine=engine))()
+        page.wait_for_function("(w) => { const e = document.querySelector('[data-ui=\"hands.engine\"]'); return !e.hidden && e.textContent.includes(w); }", arg=word)
+    page.locator('[data-ui="hands.on"]').click()
+    line.wait_for(state="hidden")
+
+
 def test_mode_mirror_and_a_gesture_can_be_set_and_taken_away(view):
     page, mock, _, _ = view
     page.locator('[data-mode="mudra"]').click()
