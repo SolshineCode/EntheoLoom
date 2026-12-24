@@ -67,6 +67,9 @@ def _mudra(name, before):
 
 MUDRA_NAMES = ("gyan", "chin", "prana", "apana", "surya", "karana", "abhaya", "varada", "dhyana", "anjali", "dharmachakra")
 SCENES.update({f"mudra-{n}{end}": _mudra(n, bool(end)) for n in MUDRA_NAMES for end in ("", "-set")})
+for _end in ("", "-set"):                                              # the thumbs meet tip to tip since then; the first one keeps its name
+    SCENES[f"mudra-dhyana-oval{_end}"] = dict(_mudra("dhyana", bool(_end)), title="Dhyana Mudra, Thumbs Meeting" + (", Quiet Set" if _end else ""))
+    SCENES[f"mudra-dhyana-oval{_end}"]["scene"] = dict(SCENES[f"mudra-dhyana-oval{_end}"]["scene"], edition=2)
 PART = dict(base="Calm", accent="Light", hands="Hands Alone")
 
 

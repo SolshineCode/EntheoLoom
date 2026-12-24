@@ -49,7 +49,7 @@ class Hands:
             goal[3 * i:3 * i + 3] = 0.55 * c, c, 0.85 * c
         goal[15] = 0.55 + 0.45 * thrown - 0.25 * gather
         goal[16], goal[17], goal[18] = 0.62 + 0.10 * turn(4, 0.4) - 0.20 * gather + 0.12 * thrown, 0.10 * turn(8, 0.9), 1.0
-        rel = _pair((0.18, 1.0, 0.10 + 0.16 * gather), AWAY, 15.5 + 1.5 * thrown - 1.5 * gather, yaw=-0.30, roll=-0.10 - 0.05 * turn(8))[n]
+        rel = _pair((0.18, 1.0, 0.10 + 0.16 * gather), AWAY, 13.8 + 1.4 * thrown - 1.4 * gather, yaw=-0.30, roll=-0.10 - 0.05 * turn(8))[n]
         rel = rel.copy()
         rel[1, 3] += 0.9 * turn(4, 0.6 * side) - 1.5 * gather + 1.5 * thrown
         return Told(goal, 1.0, rel, (0.0, -0.02, 0.72 + 0.14 * thrown))

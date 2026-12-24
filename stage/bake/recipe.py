@@ -296,7 +296,7 @@ def _validate_params(kind: str, params: Any) -> None:
 def scene_of(params: dict, beats=16, bpm=120.0):
     """The stage.bake.scene.Scene a recipe of kind "scene" stands for. ValueError when it cannot be one."""
     from .scene import Scene
-    known = ("scene", "room", "model", "colours", "layer", "calm", "facing", "glow", "gesture", "values")
+    known = ("scene", "room", "model", "colours", "layer", "calm", "facing", "glow", "gesture", "edition", "values")
     if set(params) - set(known):
         raise ValueError(f"a scene does not know {sorted(set(params) - set(known))[0]!r}")
     if params.get("model"):

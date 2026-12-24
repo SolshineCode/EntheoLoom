@@ -197,7 +197,7 @@ def dhyana(seed=3):
     # what is searched: each thumb's three joints and opposition; the wrists' distance from the middle; how high the upper hand lies, how far back, towards the body, and how far each hand turns forwards
     low, top = np.array(([0] * 3 + [-0.45]) * 2 + [8.0, 2.9, -1.0, -0.30, -0.30]), np.array([1.0, 1.0, 1.0, 1.2] * 2 + [14.0, 4.5, 4.0, 0.45, 0.45])
     for start in range(6):
-        up = np.array(((0.95, 0.85, 0.20, 0.40), (0.05, 0.05, 0.10, 1.10), (0.60, 0.60, 0.15, 0.60))[start % 3])      # thumbs that rise straight from the palm; from anywhere else the search ends with thumbs that reach forwards
+        up = np.array(((0.05, 0.05, 0.10, 1.10), (0.02, 0.45, 0.15, 1.15), (0.60, 0.60, 0.15, 0.60))[start % 3])      # thumbs that rise straight from the palm; from anywhere else the search ends with thumbs that reach forwards
         mean = np.concatenate([up, up, [rng.uniform(9.5, 12.5), 3.2, rng.uniform(0.5, 2.5), 0.1, 0.1]])
         width = np.array([0.25] * 8 + [1.2, 0.3, 1.0, 0.15, 0.15])
         for turn in range(70):
@@ -214,8 +214,15 @@ def dhyana(seed=3):
             one, two = both(q[0], m[0]), both(q[1], m[1])
             t0, t1 = one[1][:, T, 2], two[1][:, T, 2]
             d = np.linalg.norm(t0 - t1, axis=1)
-            c = 60 * ((d - 2 * 0.95 * TIP[T]) / 0.5) ** 2 + 40 * overlap(one, two) + 6 * np.maximum(4.6 - (0.5 * (t0 + t1)[:, 1] - x[:, 9]), 0) ** 2
-            c += 0.15 * (x[:, 9] - 3.1) ** 2 + 0.3 * (np.abs(x[:, :3] - x[:, 4:7]).sum(1)) + 4 * np.maximum(x[:, [2, 6]] - 0.45, 0).sum(1) + 0.02 * np.abs(t0[:, 0] + t1[:, 0])
+            ends, rise = [], []                                              # where the skin of each thumb ends, and how steeply the thumb rises, as one sees it from the front
+            for s in (one, two):
+                tip, k = s[1][:, T, 2], s[1][:, T, 0]
+                last = tip - s[1][:, T, 1]
+                ends.append(tip + TIP[T] * last / np.linalg.norm(last, axis=1)[:, None])
+                rise.append(np.degrees(np.arctan2(tip[:, 1] - k[:, 1], np.abs(tip[:, 0] - k[:, 0]))))
+            c = 60 * (np.linalg.norm(ends[0] - ends[1], axis=1) / 0.4) ** 2 + 0.2 * np.maximum(np.abs(rise[0] - rise[1]) - 6, 0) ** 2 + 0.2 * np.maximum(16 - np.minimum(*rise), 0) ** 2      # tip to tip, both alike
+            c += 60 * (np.maximum(np.maximum(0.90 - d, d - 1.15), 0) / 0.3) ** 2 + 40 * overlap(one, two) + 6 * np.maximum(4.6 - (0.5 * (t0 + t1)[:, 1] - x[:, 9]), 0) ** 2
+            c += 0.15 * (x[:, 9] - 3.1) ** 2 + 0.3 * (np.abs(x[:, :3] - x[:, 4:7]).sum(1)) + 4 * np.maximum(x[:, [2, 6]] - 0.45, 0).sum(1) + 1.5 * np.abs(ends[0][:, 0] + ends[1][:, 0])
             for s in (one, two):                                             # the oval stands upright and is seen from the front: the thumbs rise over their roots, not towards the viewer
                 c += 3.0 * np.maximum(s[1][:, T, 2, 2] - s[0][:, T, 0, 2] - 0.5, 0) ** 2
             for h, s in ((q[0], one), (q[1], two)):                          # nor do the thumbs sink into their own hands
