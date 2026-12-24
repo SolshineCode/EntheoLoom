@@ -501,6 +501,20 @@ def test_the_fingers_of_two_hands_do_not_tangle(room):
     assert len(free) > 60 and (np.array(free) < 0).mean() < 0.03 and min(free) > -0.02, (min(free), np.median(free))
 
 
+def test_a_hand_in_the_wall_darkens_nothing_there():
+    """While one hand is alone, the place where the other one waits is as bright as the rest: both palms are where the seen hand is, and they part without a jump."""
+    was, step, alone = None, [], 0
+    for v, s, space, _ in sixteen_bars(every=1):
+        p, out = np.array(N.settings(v, s, 0.0, space, hands=s.hands)["palms"]).reshape(-1, 2), [o.x[18] for o in s.hands.each]
+        if min(out) < 0.35 and max(out) > 0.99 and len(p) == 2:
+            alone += 1
+            assert np.abs(p[0] - p[1]).max() < 0.02
+        if was is not None:
+            step.append(np.abs(p - was).max())
+        was = p
+    assert alone > 30 and max(step) < 0.08, (alone, max(step))
+
+
 def test_open_palms_look_at_the_viewer_for_a_good_part_of_sixteen_bars():
     seen = []
     for v, s, space, (bodies, _, _) in sixteen_bars(every=15):
