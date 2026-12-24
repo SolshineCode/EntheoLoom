@@ -217,7 +217,7 @@ def lay_lines(p, n, tri):
         np.minimum.at(low, pairs[:, 1], keep[pairs[:, 0]] + 0.3)
         keep = np.minimum(low, 1.0)
     much = much * ease(keep)
-    return np.stack([32.0 * region + 16.0 + s, much], 1).astype(np.float32)
+    return np.stack([32.0 * region + 16.0 + np.clip(s, -12.0, 12.0), much], 1).astype(np.float32)
 
 
 _BACK_OF_THUMB = np.array([-0.70, 0.0, 0.72])

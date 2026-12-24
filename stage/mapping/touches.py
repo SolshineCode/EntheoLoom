@@ -255,7 +255,7 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
   vec3 o = vec3(0.0);
   for (int i = 0; i < touches; i++) {
     vec2 q = px - tA[i].xy; float L = tA[i].w, r = length(q), t = max(tA[i].z, 0.0); if (r < tR[i].x || r > tR[i].y) continue; int k = int(tB[i].x + 0.5);
-    if (r < 5.0 * S && t < 0.8) o.y += L * exp(-7.0 * t) * exp(-r * r / (2.4 * S * S)) * 0.9;      // the spot itself
+    if (r < 5.0 * S && t < 0.8 && !(body && kin >= 0.0)) o.y += L * exp(-7.0 * t) * exp(-r * r / (2.4 * S * S)) * 0.9;      // the spot itself
     if (body) continue;
     bool in_ = of_(i, id);
     if (k == 1) { float c = crest(i, r, S) * L * (in_ ? 1.0 : 0.35) * (1.0 - 0.5 * smoothstep(0.15, 0.7, r / view_.z)); o += c > 0.0 ? vec3(2.4, 0.40, 0.25) * c * c : vec3(0.75, 0.0, 0.0) * c; }

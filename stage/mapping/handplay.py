@@ -384,8 +384,22 @@ class Player:
             out = float((m[:3, 3] - shot.root.at) @ m[:3, 1]) / shot.root.k ** 2 if shot is not None else 0.0      # cm of the forearm
             fade.append(_soft((out + LONG - 5.0) / 8.0))
             roots.append(min(-out, -2.0) if shot is not None else -1e6)      # the arm begins in the dark where it leaves the wall; what lies behind that is not drawn
+        s.update(self._warmth(s["bodies"], n))
         s.update(kin=self._kin(s), roots=tuple(roots) or None, bare=k, cast=(0.0, 0.0), palms=(-1e5,) * 4,      # no light leaves the palm by itself: it would look like a touch before the touch
                  bright=tuple((1.0 + 0.55 * (self.shots[i].turn if self.shots[i] is not None else 0.0)) * f for i, f in zip((0, 1)[-n:], fade)) if n else ())
+
+    def _warmth(self, bodies, n):
+        """The finger that strokes or holds grows warm from its tip back to its second joint, while it touches and a little longer."""
+        for i, (b, m) in zip((0, 1)[-n:] if n else (), bodies):
+            p = self.plans.get(i)
+            if p is None or p.name not in ("stroke", "draw", "hold") or self.shots[i] is None or p.quit is not None:
+                continue
+            u = (self.beat - p.hit) * p.beat
+            much = _smooth((u + 0.05) / 0.7) * (1.0 - _smooth((u - p.last) / 1.6))
+            if much > 0.002:
+                tip, joint = (m @ (b[_TB[1]] @ _TP[1]))[:3], (m @ (b[_KB[7]] @ _KP[7]))[:3]
+                return dict(warm_a=(*map(float, tip), much), warm_b=(*map(float, joint), 0.75 * float(np.linalg.norm(m[:3, 1]))))
+        return dict(warm_a=(0.0,) * 4, warm_b=(0.0, 0.0, 0.0, 1.0))
 
     def _kin(self, s):
         """The hue of the hands while they play: beside the wall's own, and it follows only slowly when that one changes."""
@@ -769,7 +783,9 @@ class Player:
             M = A.matrices(base, roots, *(np.where(good, v, 0.3) for v in (a, el, out)))
             P = (np.append(at, np.ones((len(at), 1)), 1) @ M.transpose(0, 2, 1))[:, :, :3]
             good &= (P @ space.normals.T - space.off).min((1, 2)) > -(3.2 if do == "press" else SLACK) * base.k      # a finger, or the wrist, would be in a wall
-            good &= (roots @ space.normals.T - space.off).min(1) > -0.05 * base.k      # the arm comes out of the wall one sees there, not of one behind another
+            clear = roots @ space.normals.T - space.off
+            least = np.where(space.normals @ space.normals[wall] > 0.8, -0.05, 2.5) * base.k      # not out of a wall behind another one (a cloth lies nearly flat on its wall); nor out of a corner: as thick as an arm is it would be in both
+            good &= (clear > least).all(1)
             good &= self._seen(P, roots, M[:, :3, 3], base.k, space, t, target)
             cost = np.abs(az - math.radians(45)) * 0.5 + np.abs(reach - 27.0) * 0.02
             if target.clear:                                           # from below or from the side, wherever it hides the least

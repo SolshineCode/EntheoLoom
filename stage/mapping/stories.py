@@ -343,10 +343,11 @@ class Story:
         there = off + 0.80 * d                                         # the curve of the way is nearly flat at its end: it is there before its time is over
         thanks, order = there + 3.6, sorted(range(len(self.shown)), key=lambda k: _long(self.ways[k]))
         opens = [_smooth((s - thanks - 1.3 * order.index(k)) / 2.8) for k in range(len(self.shown))]
+        first = _smooth(s / 2.6) * (1.0 - 0.75 * _smooth((s - off - 0.5) / 4.0))      # the leaf that is stroked shows its veins at once, and again in the end
         blooms = [self._glow(q, max(0.55 * o, _smooth(s / 2.6) * (1.0 - 0.85 * _smooth((s - off - 0.5) / 4.0)) if q is l else 0.0)) for q, o in zip(self.shown, opens)]
         last = thanks + 1.3 * (len(order) - 1) + 1.6
         return Light(self.plant, self.pot, 1.0, (self._run(p, s - off, d),) if s > off else (), tuple(blooms), _smooth((s - there) / 5.0),
-                     veins=tuple(zip(self.shown, opens)), back=_smooth((s - last) / 6.5)), last + 6.5
+                     veins=tuple((q, max(o, first) if q is l else o) for q, o in zip(self.shown, opens)), back=_smooth((s - last) / 6.5)), last + 6.5
 
     def _pot(self, s):
         full, runs, blooms, last = 5.4, [], [], 0.0
@@ -364,6 +365,7 @@ class Story:
 GLSL = """
 uniform vec4 stem[%(N)d], run_[%(M)d], bloom[%(M)d]; uniform vec4 vein[2 * %(M)d], home; uniform vec4 told, fill_;      // ways: x, y, how far along | head, tail, brightness, px | leaves that glow: x, y, radius, brightness | how much, clock, the plant, the pot | the light's surface in the pot (px, y down), brightness, how quiet the rest is, the pot's middle | vein: base, tip; half its width, how far open | home: the plant's foot, the circle round it where the room is back, how soft its rim is
 vec3 story_(vec2 px, int id, float d, float S){                        // a story's light: d px to the part's outline
+  float soft_ = smoothstep(0.0, 1.6, d);                             // light within a leaf ends softly at its edge
   vec3 o = vec3(0.0); bool plant = abs(told.z - float(id)) < 0.5, pot = abs(told.w - float(id)) < 0.5;
   for (int r = 0; r < %(M)d; r++) if (run_[r].z > 0.003) {
     float best = 1e9, at = 0.0;
@@ -372,17 +374,17 @@ vec3 story_(vec2 px, int id, float d, float S){                        // a stor
     if (plant) o += vec3(1.6, 0.0, 0.9) * on * run_[r].z * exp(-best / (1.6 * S));      // the stem itself is lit from within
     o.y += run_[r].z * (on * 0.55 * exp(-sq_(best / (0.20 * S))) + drop * (0.9 * exp(-sq_(best / (0.38 * S))) + 0.14 * exp(-best / (1.4 * S)))) * (plant ? 1.0 : 0.6);
   }
-  if (plant) for (int r = 0; r < %(M)d; r++) if (bloom[r].w > 0.003) o += vec3(2.2, 0.0, 0.75 + 0.5 * exp(-d / (1.2 * S))) * bloom[r].w * exp(-sq_(length(px - bloom[r].xy) / bloom[r].z));
+  if (plant) for (int r = 0; r < %(M)d; r++) if (bloom[r].w > 0.003) o += vec3(0.8, 0.0, (0.42 + 0.35 * exp(-d / (1.2 * S))) * soft_) * bloom[r].w * exp(-sq_(length(px - bloom[r].xy) / bloom[r].z));
   if (plant) for (int r = 0; r < %(M)d; r++) if (vein[2 * r + 1].y > 0.003) {      // a midrib, and veins that leave it to both sides, open from the stem to the tip
     vec2 v = vein[2 * r].zw - vein[2 * r].xy; float l = length(v), u = dot(px - vein[2 * r].xy, v) / (l * l), y = abs(dot(px - vein[2 * r].xy, vec2(-v.y, v.x)) / l), h = vein[2 * r + 1].x, open_ = 1.25 * vein[2 * r + 1].y;
     if (u < -0.08 || u > 1.08 || y > 1.6 * h) continue;
     float q = (u * l - 0.75 * y) / (0.95 * S), e = abs(fract(q) - 0.5) * 0.95 * S * 0.8, there = smoothstep(0.0, 0.18, open_ - u - 0.35 * y / h);
-    o += vec3(-0.35, 0.95 * exp(-sq_(y / (0.17 * S))) + 0.62 * exp(-sq_(e / (0.10 * S))) * smoothstep(1.5 * h, 0.5 * h, y), 0.25) * there; }
+    o += vec3(0.0, (0.75 * exp(-sq_(y / (0.09 * S))) + 0.42 * exp(-sq_(e / (0.065 * S))) * smoothstep(1.5 * h, 0.4 * h, y)) * soft_, 0.22 * soft_) * there; }
   if (pot && fill_.y > 0.003) {
     float x = (px.y - fill_.x) / S + 0.45 * sin(1.6 * told.y) * clamp((px.x - fill_.w) / (4.0 * S), -1.0, 1.0) + 0.20 * sin(px.x / (2.1 * S) + 1.3 * told.y) + 0.08 * sin(px.x / (0.9 * S) - 1.9 * told.y), in_ = smoothstep(-0.25, 0.25, x);
     o += fill_.y * (vec3(0.9, 0.0, 0.16 + 0.34 * exp(-max(x, 0.0) / 2.5)) * in_ + vec3(0.0, 0.30, 0.25) * exp(-sq_(x / 0.32)));
   }
-  o *= told.x; o.x -= fill_.z * smoothstep(0.0, 1.0, (length(px - home.xy) - home.z) / home.w) * (plant ? 0.55 : pot ? 0.80 : 0.97);         // the rest of the room is quiet meanwhile
+  o *= told.x; o.x -= fill_.z * smoothstep(0.0, 1.0, (length(px - home.xy) - home.z) / home.w) * (plant ? mix(0.55, 0.97, smoothstep(2.6, 4.2, d)) : pot ? 0.80 : 0.97);         // the rest of the room is quiet meanwhile
   return o; }
 """ % dict(M=MANY, K=STEPS, N=MANY * STEPS)
 
