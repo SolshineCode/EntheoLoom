@@ -13,7 +13,7 @@ import illusion_room as IR  # noqa: E402
 from test_stage_illusions import ctx  # noqa: E402,F401
 
 SIZE = (640, 360)
-SHADOWS, HALL = dict(room_on=1.0, room_kind=8.0), dict(room_on=1.0, room_kind=9.0)
+LAMPS, SHADOWS, HALL = dict(room_on=1.0, room_kind=10.0), dict(room_on=1.0, room_kind=8.0), dict(room_on=1.0, room_kind=9.0)
 
 
 def rings(m):
@@ -98,7 +98,7 @@ def test_as_the_rooms_look_with_blackout_master_and_freeze(ctx, made):  # noqa: 
     show = Show(ctx, store(made))
     film = show.frame()
     assert (film == 60).all()
-    for look in (SHADOWS, HALL):
+    for look in (LAMPS, SHADOWS, HALL):
         a = show.frame(look, n=400)
         assert np.abs(a - film).mean() > 20 and a.max() > 60 and show.out.gate.error == ""
         assert (show.frame(look, dt=0.2, frozen=True) == a).all(), "a freeze holds it"
@@ -127,7 +127,7 @@ def test_in_a_layer_of_the_grid_over_the_film(ctx, made):  # noqa: F811
             r.over = r.cells.frame(RL.items(layers).items, 0.05, **{k: v for k, v in how.items() if k in ("limiter", "frozen", "level")})
         show.out.render(show, dict(master=how.get("level", 1.0)), show.fbo, *SIZE, 0.0)
         return np.frombuffer(show.fbo.read(components=3), np.uint8).reshape(SIZE[1], SIZE[0], 3)[::-1].astype(int)
-    for kind in ("shadows", "sanctuary"):
+    for kind in ("lamps", "shadows", "sanctuary"):
         a = frame(draw(kind, "alpha"), n=300)
         assert np.abs(a - 60).mean() > 15, kind
         b = frame(draw(kind, "add"), n=1)
@@ -160,6 +160,6 @@ def test_what_is_missing_is_said_and_the_film_goes_on(ctx, made, tmp_path):  # n
 
 def test_both_can_be_put_into_the_grid_and_are_known_by_name():
     from stage import effects as E
-    for k in ("room_shadows", "room_sanctuary"):
+    for k in ("room_shadows", "room_sanctuary", "room_lamps"):
         assert E.GENERATORS[k]["label"].startswith("Room:") and "strength" in {p.name for p in E.GENERATORS[k]["params"]}
     assert R.shown(dict(look="auto", content="main"), "wall", 8.0) == 19 and R.shown(dict(look="auto", content="main"), "wall", 7.0) == 0 and R.shown(dict(look="sanctuary", content="main"), "wall") == 20

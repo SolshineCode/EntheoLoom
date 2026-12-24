@@ -169,3 +169,61 @@ def test_it_is_a_good_picture_by_its_own_measure(draw):
         assert L.darkness(a) > 0.45 and L.burnt(a) < 0.02
         assert a.max() > 150, "and yet there is light"
         assert L.moving(a, b) < 0.12
+
+
+@pytest.fixture(scope="module")
+def shine(ctx):
+    d = I.Illusions(ctx)
+
+    def go(sp, t=0.0, size=IR.SIZE, over=None, **k):
+        s = dict(I.turned(sp, t, **k), **(over or {}))
+        return np.frombuffer(d.draw(sp, size, s).read(), np.uint8).reshape(size[1], size[0], 4)[::-1, :, :3]
+    yield go
+    d.release()
+
+
+def green(what):
+    """The made-up room's card as a plant."""
+    return what["card"] if "card" in what else what["leaf"] | what["stem"]
+
+
+def test_turned_round_the_shadow_itself_is_the_light_and_lies_where_geometry_puts_it(shine):
+    f, what = IR.room(("card",))
+    lamp = LAMP
+    a = L.light(shine(I.space(f, plant=green(what)), lamp=lamp, over=dict(size=(0.004, 0.004))))
+    q = corners_of_the_shadow(lamp, what["card"])
+    (x0, y0), (x1, y1) = q.min(0), q.max(0)
+    real = np.repeat(np.repeat(what["card"], 2, 0), 2, 1)
+    yes = (a > 0.4 * np.median(a[int(y0) + 20:int(y1) - 20, int(x0) + 20:int(x1) - 20])) & ~real
+    ys, xs = np.nonzero(yes)
+    larger = (IR.WALL_Z - lamp[2]) / (IR.CARD["z"] - lamp[2])
+    off = np.array([xs.min() - x0, xs.max() + 1 - x1, ys.min() - y0, ys.max() + 1 - y1])
+    assert np.abs(off).max() < max(3.0, 0.8 * IR.STEP * larger), off.round(1)
+
+
+def test_turned_round_the_room_is_dark_and_the_projectors_own_shadows_cannot_be_seen(shine):
+    import cv2
+    f, what = IR.room()
+    sp = I.space(f, plant=green(what))
+    for t in (9.0, 20.0, 40.0, 70.0):
+        a, b = shine(sp, t), shine(sp, t + 1 / 60)
+        l = L.light(a)
+        assert L.darkness(a) > 0.60 and L.burnt(a) < 0.02 and L.moving(a, b) < 0.12
+        assert a.max() > 110, "and yet there is light"
+        thing = np.repeat(np.repeat(np.any(list(what.values()), axis=0), 2, 0), 2, 1)
+        beside = (cv2.dilate(thing.astype(np.uint8), np.ones((41, 41), np.uint8)) > 0) & ~thing
+        shines = cv2.dilate((l > 0.05 * l.max()).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+        assert l[beside & ~shines].max(initial=0) < 0.05 * l.max(), "beside a real shadow there is nothing it could stand out from"
+
+
+def test_turned_round_it_begins_and_ends_behind_the_real_plant_and_only_plants_shine(shine):
+    f, what = IR.room()
+    sp = I.space(f, plant=green(what))
+    assert np.allclose(I.turned(sp, 0.0)["lamp"], 0) and np.allclose(I.turned(sp, I.WAY)["lamp"], 0)
+    real = np.repeat(np.repeat(green(what), 2, 0), 2, 1)
+    import cv2
+    far = cv2.distanceTransform((~real).astype(np.uint8), cv2.DIST_L2, 5) > 12
+    assert L.light(shine(sp, 0.01))[far].max() < 0.02
+    assert shine(sp, 20.0).max() > 110
+    none = I.space(f, plant=np.zeros_like(green(what)))
+    assert shine(none, 20.0).max() <= 1, "the pot and the edge of the cloth throw no light"

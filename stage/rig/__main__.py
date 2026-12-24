@@ -97,6 +97,7 @@ def parser():
     q.add_argument("scan", nargs="+", help="folders of finished scans")
     q.add_argument("--lens", metavar="ROOM.JSON", help="lenses measured before (room.json of `rig room`)")
     q.add_argument("--seat", type=int, metavar="N", help="the place you watch from stood where scan N was made (1 the first); default: the one that saw the most")
+    q.add_argument("--map", metavar="MAPPING.JSON", help="a saved map: the outlines of its things make leaves and stems exact (default: mapping.json of the --use folder, if there is one)")
     q.add_argument("--out", help="folder for space.npz (default: beside the first scan)")
     q.add_argument("--use", metavar="STATE", nargs="?", const="stage_state", help="also give it to Stage (its state folder; default stage_state). A running Stage shows it at once")
     f = common(sub.add_parser("form", help="the true form of a trunk, a bush, rocks, for the looks lamp, waves and crystals; indoors or out"))
@@ -521,6 +522,13 @@ def do_space(args):
     try:
         r = FO.lenses(got, known, say=say)
         s = SP.build(r, got, say=say)
+        plan = Path(args.map) if args.map else Path(args.use) / "mapping.json" if args.use else None
+        things = SP.mapped(plan, r["projector"].size) if plan is not None and (args.map or plan.exists()) else []
+        if things:
+            say(f"{len(things)} mapped things give their outlines")
+            s = SP.outlined(s, things, tuple(int(v) for v in r["projector"].size))
+        else:
+            print("No mapped things: leaves are only as exact as the scan. Map them first (role: object) and run this again for clean edges.")
     except F.TooLittle as ex:
         print(f"No room: {ex}")
         return 1

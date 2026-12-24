@@ -1261,8 +1261,8 @@ def build_manual():
     for c in (c for c in _room.CONTROLS[1:] if c[0] not in _ROOM_PANEL):         # the rest is set by eye, in the panel
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
     ranges.pop("0..1", None)
-    add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon 8 shadows 9 hall, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
-        + ". Faces, hands look at the audience (room_seen). Unless asked, across, hand_turn 0, turn < 0.5. room_hands ends room_shape.")
+    add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon 8 shadows 9 hall 10 lamps, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
+        + ". Faces, hands look at viewers (room_seen). Unless asked, across, hand_turn 0, turn < 0.5. room_hands ends room_shape.")
     add("Fairies: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
@@ -1291,7 +1291,7 @@ def build_manual():
         else:
             L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
         if looks:
-            add("room_* (" + " ".join(k[5:] for k in looks) + "): Room looks as clips; controls: no room_")
+            add("room_X (" + " ".join(k[5:] for k in looks) + "): Room looks as clips; controls: no room_")
     if "slot_from_model" in h:
         add("model looks 0..1: " + "; ".join(f"{k} {v}" for k, v in _MODEL_MEAN.items()))
         add("own_colors 1 shows a model's file colours and its photo texture; a skin replaces them")

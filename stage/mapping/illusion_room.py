@@ -3,14 +3,14 @@
     <state>/space.npz     the room as one distance a projector pixel (stage.rig.space, put there by `entheoloom rig space --use`): shape, how each spot gives light back, flat walls, and the seat:
                           where the scan was made from that saw the most. Private, like every scan.
     Source                Place for the newest file and map; never waits
-    Pictures              draws `shadows` and `sanctuary`, one for a window's context"""
+    Pictures              draws `shadows` (of light), `sanctuary` and `lamps`, one for a window's context"""
 import math
 import threading
 from typing import NamedTuple
 
 import numpy as np
 
-LOOKS = dict(shadows=19, sanctuary=20)      # the surface shader's numbers; their room_kind is 8 and 9
+LOOKS = dict(shadows=19, sanctuary=20, lamps=21)      # the surface shader's numbers; their room_kind is 8, 9 and 10
 
 
 class Place(NamedTuple):
@@ -143,10 +143,10 @@ class Pictures:
         from . import illusions as I, sanctuary as S
         power = 0.7 * min(max(v["room_strength"], 0.0), 2.0)
         level, bass = min(max(beat["level"], 0.0), 1.0), min(max(beat["bass"], 0.0), 1.0)
-        if kind == "shadows":
+        if kind in ("shadows", "lamps"):
             if self.lamps is None:
                 self.lamps = I.Illusions(self.ctx)
-            s = I.settings(place.space, t, strength=power, level=level, bass=bass, hue=v["room_hue"], calm=calm)
+            s = (I.turned if kind == "shadows" else I.settings)(place.space, t, strength=power, level=level, bass=bass, hue=v["room_hue"], calm=calm)
             s["power"] = (s["power"][0], s["power"][1] * min(v["room_light2"] / 0.4, 2.0))
             return self.lamps.draw(place.space, size, s)
         if place.window is None:

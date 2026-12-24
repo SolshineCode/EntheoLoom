@@ -174,6 +174,21 @@ def outlined(s, things, size):
     return dict(s, z=z, here=here, rim=rim)
 
 
+def mapped(path, size):
+    """The things of a saved map, for `outlined`: Stage's mapping.json (its first output), or a list of surfaces as `rig` writes it. ValueError when it is neither."""
+    from ..mapping import outputs as O, surfaces as S
+    from ..mapping.nearfield import outline
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = raw["outputs"][0] if isinstance(raw, dict) and raw.get("outputs") else raw
+        sset = O.Output.from_dict(raw).set if "size" in raw else S.SurfaceSet.from_dict(raw, output=tuple(size))
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as ex:
+        raise ValueError(f"{path.name} is not a map: {type(ex).__name__}: {ex}") from None
+    k = np.array([size[0] / sset.output[0], size[1] / sset.output[1]])
+    out = [[np.asarray(r, float) * k for r in outline(sset, s) if len(r) >= 3] for s in sset.enabled() if s.get("role") == "object"]
+    return [r for r in out if r]
+
+
 def _inside(v, known, where, rounds=400):
     """Values spread from the known cells through a shape, smooth between them, never through the air outside it."""
     a = np.where(known, v, 0.0)

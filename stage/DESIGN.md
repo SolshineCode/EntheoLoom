@@ -1127,10 +1127,13 @@ picture at the projector pixel's own place.
 
 ### Illusions on a measured room (`stage/mapping/illusions.py`, `sanctuary.py`, `illusion_room.py`; `stage/rig/space.py`)
 
-Two Room looks, `room_kind` 8 and 9 (the shader's looks 19 and 20), also sources of the grid (`gen:room_shadows`, `gen:room_sanctuary`).
+Three Room looks, `room_kind` 8, 9 and 10 (the shader's looks 19 to 21), also sources of the grid (`gen:room_shadows`, `gen:room_sanctuary`, `gen:room_lamps`).
 
-**Shadows.** What the eye believes: somebody carries two lamps through the dark room. Both begin at the lens, where every shadow hides behind its own thing, and part slowly; the shadows of the real plants come loose and wander. Each lamp has its own shadow map of the measured surface, and the light every spot gets
-is worked out for its slope, with the projector's own fall-off taken out. The real shadows of the projector stay black: nobody can light them.
+**Shadows of light** (`illusions.turned`). What the eye believes: the shadows of the real plants are alive and shine. Two lamps that nobody sees begin at the lens, where every shadow hides behind its own thing, and part slowly. Each has its own shadow map of the measured surface, with how much each spot belongs to
+a plant beside the distance; what a lamp cannot reach because a plant stands before it is lit, all else is dark. Which spot of which leaf that is, is known, so the leaf's veins are in its shadow, and light climbs through them from the foot. The dark room is the point: the projector's own shadows cannot be seen
+where there is no light for them to stop.
+
+**Two lamps** (`illusions.settings`). The same lamps and shadows the usual way round: the light every spot gets is worked out for its slope, with the projector's own fall-off taken out. The projector's own shadows stay black, and among lit walls they are the strongest thing in the picture; that is why the other one was made.
 
 **Sanctuary.** What the eye believes: the cloth is a door, and behind it lies a hall. For each pixel the ray from the viewer's seat through the real spot on the cloth is followed into nine arches. It is right from ONE place: with `room_seen` 0 the place the scan was made from, up to 1 the place set with `room_vx`, `room_vy`,
 `room_vz`. It opens in the surface whose `role` is `cloth`. `room_sway` moves the view a little by itself, so that near and far part. Things whose outline is mapped, that are green and that the picture does not cut off are plants (`illusions.plants`, two at most): light runs up in their stems and veins (`room_plants`).
