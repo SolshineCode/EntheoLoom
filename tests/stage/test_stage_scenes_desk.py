@@ -283,3 +283,40 @@ def test_giving_away_asks_a_person_twice_and_an_ai_never(studio, tmp_path):
     assert e.scenes.packs["one-2"]["private"] is True                                     # somebody else's now
     settle(e.go(cmd("share", id="one", private=True)))
     assert e.scenes.archive("one") is None                                                # and what was made is no longer handed out
+
+
+def test_a_second_picture_on_the_same_shapes_is_quick_and_the_first_one_can_be_stopped(studio, monkeypatch):
+    from stage.mapping import things as T
+    e = elsewhere(studio)
+    was, was_grid, real, calls = shape(e), grid(e), T.find, []
+
+    def slow(sset):
+        calls.append(1)
+        time.sleep(1.0)
+        return real(sset)
+    monkeypatch.setattr(T, "find", slow)
+    e.go(dict(cmd="surf", op="nudge", id=3, i=0, dx=3, dy=0))                              # shapes that nobody has looked at yet
+    was = shape(e)
+    e.go(cmd("put", id="one"))
+    d = json.loads(e.scenes_api()[1])
+    assert d["busy"] and d["about"] >= 1 and shape(e) == was                              # said at once; what is there stays
+    e.go(cmd("stop"))
+    assert json.loads(e.scenes_api()[1])["says"] == ["Stopped. Nothing was changed."]
+    time.sleep(2.5)
+    e.go(frames=5)
+    assert shape(e) == was and grid(e) == was_grid and e.scenes.before == []               # what was stopped does not come after all
+    n, t = len(calls), time.time()
+    settle(e.go(cmd("put", id="one")))
+    settle(e.go(cmd("put", id="one")))
+    assert errors(e) == [] and len(calls) == n and time.time() - t < 5                     # other pictures on the same shapes: nothing is looked for again
+
+
+def test_opening_the_list_gets_the_shapes_ready(studio):
+    e = elsewhere(studio)
+    e.scenes.known = (None, {})
+    e.go(cmd("open"))
+    end = time.time() + 30
+    while (e.scenes.known[0] is None or e.scenes.warming) and time.time() < end:
+        time.sleep(0.02)
+        e.go()
+    assert len(e.scenes.known[1]) == 14 and not e.scenes.busy and errors(e) == []

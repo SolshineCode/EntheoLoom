@@ -110,7 +110,7 @@ def rings(sset):
     return out
 
 
-_SHAPE = ("id", "enabled", "shape", "corners", "mask", "cut", "warp", "source", "order", "role")
+_SHAPE = ("id", "enabled", "shape", "corners", "mask", "cut", "warp", "order", "role")      # not which part of the picture it shows: another picture leaves the outlines as they are
 
 
 def key_of(sset):
@@ -122,7 +122,7 @@ def from_key(key):
     from .surfaces import SurfaceSet
     output, surfaces = pickle.loads(key)                               # our own bytes, made a moment ago in this process
     sset = SurfaceSet(output)
-    sset.surfaces = [dict(s, opacity=1.0) for s in surfaces]             # the invisible ones are left out already
+    sset.surfaces = [dict(s, opacity=1.0, source=dict(mode="full", rect=[0.0, 0.0, 1.0, 1.0])) for s in surfaces]             # the invisible ones are left out already
     return sset
 
 
