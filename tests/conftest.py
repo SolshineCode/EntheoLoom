@@ -5,6 +5,12 @@ import subprocess
 
 import pytest
 
+try:                                       # as in the program, where stage.decode.cache comes first: whichever test file is collected first must not decide it
+    import OpenGL
+    OpenGL.ERROR_CHECKING = OpenGL.ERROR_LOGGING = False
+except ImportError:
+    pass
+
 _OPENERS = ("explorer", "explorer.exe", "xdg-open", "open", "nautilus")
 
 
