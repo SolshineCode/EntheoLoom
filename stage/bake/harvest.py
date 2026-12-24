@@ -129,7 +129,7 @@ def the_set(name, clips, bpm=120.0, beats=None, private=False, look=None):
     return dict(format=LS.FORMAT, version=LS.VERSION, id=f"{name}-{int(bpm)}" + (f"-{clips['base'][:6]}" if name == LOOK else ""), name=s["title"], bpm=bpm, beats=beats or s["beats"], tags=list(s["tags"]), size="small", private=private, layers=layers)
 
 
-FLICKERS = "Fast: it flickers. A quarter of the picture or more gets brighter or darker {swings} times in its worst second; more than three can harm people who are sensitive to it."
+FLICKERS = "It flickers. A quarter of the picture or more turns brighter or darker {swings} times in its worst second, by a cautious count, and {share} percent of the picture flickers spot by spot; this can harm people who are sensitive to it."
 
 
 def mark(folder, measured):
@@ -140,7 +140,7 @@ def mark(folder, measured):
     d["provenance"]["extra"]["flashing"] = {k: measured[k] for k in ("swings", "flashes", "area", "most", "safe")}
     if not measured["safe"]:
         d["tags"] = list(dict.fromkeys([*d["tags"], "flickers"]))
-        note = FLICKERS.format(**measured)
+        note = FLICKERS.format(share=round(100 * measured["area"]), **measured)
         c["licence_notes"] = " ".join(x for x in (note, c.get("licence_notes", "")) if x)
         d["provenance"]["extra"]["warning"] = note
     for path, what in ((side, d), (cred, c)):
@@ -171,7 +171,7 @@ def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_
                 slug, m = res.slug, meter.result(rec.fps, loops=rec.params["scene"] != "wipe")
                 mark(root / "clips" / slug, m)
                 if not m["safe"]:
-                    say(f"WARNING {slug}: {FLICKERS.format(**m)}")
+                    say(f"WARNING {slug}: {FLICKERS.format(share=round(100 * m['area']), **m)}")
                 say(f"{slug}: {res.frames} pictures, {res.video_bytes / 1e6:.0f} MB, {res.seconds:.0f} s; seam {res.seam}; flashes: {m}")
             got[(size, part)] = slug
             ids[part] = next(c.data["id"] for c in L.scan(root).clips if c.slug == slug)

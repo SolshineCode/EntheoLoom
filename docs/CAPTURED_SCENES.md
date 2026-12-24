@@ -40,5 +40,5 @@ the first picture is kept (`stage/mapping/looptime.py`). In a live show none of 
 ## Flashing
 
 Every harvest measures it and says so (`stage/bake/flashes.py`): how often a quarter of the picture or more gets brighter or darker together, and how
-much of the picture flickers spot by spot. The transitions do not flash as a whole, but many small blocks fly past, so single spots change up to ten times
-a second. The measurement protects nobody by itself: a projector, a room and another layer change it.
+much of the picture flickers spot by spot. A clip with more than three large changes of light a second, or with more than a quarter of the picture flickering
+spot by spot, is marked `flickers`, says so in its description, and does not get into a pack. The brick transitions are such clips. The measurement protects nobody by itself: a projector, a room and another layer change it.
