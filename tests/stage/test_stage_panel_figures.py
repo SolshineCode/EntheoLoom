@@ -219,16 +219,26 @@ def test_the_keyboard_keeps_its_place(open_tab, server):
     assert page.evaluate("document.body.dataset.tab") == "figures"
 
 
+@pytest.mark.parametrize("slow", [1, 6])
 @pytest.mark.parametrize("size", [(1024, 768), (390, 844)])
-def test_on_small_screens_what_was_opened_comes_into_sight(open_tab, size):
+def test_on_small_screens_what_was_opened_comes_into_sight(open_tab, size, slow):
     page = open_tab(size, touch=True)
+    page.context.new_cdp_session(page).send("Emulation.setCPUThrottlingRate", dict(rate=slow))      # a tablet, or a computer that is busy
     page.locator(".roompic").scroll_into_view_if_needed()
     tap(page, "Leaf 2")
-    page.wait_for_timeout(700)
     see = "(s) => { const b = document.querySelector(s).getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + Math.min(20, b.height / 2)); return !!e && !!e.closest(s); }"
-    assert page.evaluate(see, ".actb"), "the first thing it can do"
+
+
+    def in_sight(what, words):
+        """It comes there, however long the page takes, and stays."""
+        for _ in range(100):
+            if page.evaluate(see, what):
+                break
+            page.wait_for_timeout(100)
+        page.wait_for_timeout(500)
+        assert page.evaluate(see, what), words
+    in_sight(".actb", "the first thing it can do")
     page.click(".actb[data-act=peek]")
     page.wait_for_selector(".actmenu .when")
     page.click(".actmenu >> text=More...")
-    page.wait_for_timeout(700)
-    assert page.evaluate(see, ".rule.open .picker"), "the choices"
+    in_sight(".rule.open .picker", "the choices")
