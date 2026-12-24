@@ -48,6 +48,7 @@ class Target(NamedTuple):
     path: tuple = ()           # for stroke and draw: places the finger goes through; for pinch: where the line is pulled to
     beats: tuple = (0.0,)      # for knock: when, in beats
     long: float = 0.0          # seconds the touch lasts, 0: as long as this act does by itself
+    clear: tuple = ()          # places (px) the hand should rather not hide
     pace: float = 1.0          # how many times slower than usual the hand comes and leaves
     answer: str = "own"        # what the light does there, one of touches.ANSWERS
 
@@ -771,6 +772,11 @@ class Player:
             good &= (roots @ space.normals.T - space.off).min(1) > -0.05 * base.k      # the arm comes out of the wall one sees there, not of one behind another
             good &= self._seen(P, roots, M[:, :3, 3], base.k, space, t, target)
             cost = np.abs(az - math.radians(45)) * 0.5 + np.abs(reach - 27.0) * 0.02
+            if target.clear:                                           # from below or from the side, wherever it hides the least
+                c = np.asarray(target.clear, float)
+                q = pixels(space, P.reshape(-1, 3)).reshape(len(P), -1, 1, 2) * (w, h) - c
+                hid = (np.hypot(q[..., 0], q[..., 1]) < (1.7 * _KR * base.k * space.g.focal / np.maximum(P[..., 2], 0.05))[..., None]).any(1).mean(1)
+                cost = cost * 0.3 + 3.0 * hid
             for i in np.argsort(np.where(good, cost, 1e9))[:4]:
                 if good[i] and self._rehearsed(Plan(do, hand, target, 0.0, self.spb, base._replace(at=roots[i])), space, t):
                     return base._replace(at=roots[i])

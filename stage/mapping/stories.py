@@ -268,7 +268,7 @@ class Story:
                 fits = 2.5 * math.dist(l.base, l.tip) / max(0.5 * w * play.room.values["room_hand_big"], 1.0)      # no giant beside a small leaf
                 for play.size in sorted((1.0, 0.86, 0.74, 0.62), key=lambda q: abs(q - fits)):
                     for hand in (int(l.tip[0] > 0.5 * w), int(l.tip[0] <= 0.5 * w)):
-                        target = Target(x, *path[0], path=path, long=self.TOUCH["leaf"], pace=PACE)
+                        target = Target(x, *path[0], path=path, long=self.TOUCH["leaf"], pace=PACE, clear=tuple(map(tuple, whole[2:k + 12:2].tolist())))
                         root = play._root_for("stroke", target, hand, t, space, hands)
                         if root is not None:
                             self.leaf = l

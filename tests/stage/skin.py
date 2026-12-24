@@ -12,21 +12,6 @@ ANGLES = (0, 30, 60, 90)
 NAMES = ("thumb", "index", "middle", "ring", "little")
 
 
-def quats(m):
-    """Quaternions (w, x, y, z) of turns (n, 3, 3)."""
-    t = np.stack([1 + m[:, 0, 0] + m[:, 1, 1] + m[:, 2, 2], 1 + m[:, 0, 0] - m[:, 1, 1] - m[:, 2, 2], 1 - m[:, 0, 0] + m[:, 1, 1] - m[:, 2, 2], 1 - m[:, 0, 0] - m[:, 1, 1] + m[:, 2, 2]], 1)
-    a, b, c = m[:, 2, 1], m[:, 0, 2], m[:, 1, 0]
-    d, e, f = m[:, 1, 2], m[:, 2, 0], m[:, 0, 1]
-    q = np.stack([np.stack([t[:, 0], a - d, b - e, c - f], 1), np.stack([a - d, t[:, 1], c + f, b + e], 1), np.stack([b - e, c + f, t[:, 2], a + d], 1), np.stack([c - f, b + e, a + d, t[:, 3]], 1)], 1)
-    q = q[np.arange(len(m)), t.argmax(1)]
-    return q / np.linalg.norm(q, axis=1, keepdims=True)
-
-
-def times(a, b):
-    w, v, x, u = a[..., :1], a[..., 1:], b[..., :1], b[..., 1:]
-    return np.concatenate([w * x - (v * u).sum(-1, keepdims=True), w * u + x * v + np.cross(v, u)], -1)
-
-
 def bent(rows, b, dual=True):
     """(places, directions) of the skin for the 17 matrices b, as the vertex shader does it. dual: by dual quaternions, which keep the volume; else by mixing the matrices."""
     p, n, who, much = rows[:, :3].astype(float), rows[:, 3:6].astype(float), rows[:, 8:12].astype(int), rows[:, 12:16].astype(float)
@@ -34,15 +19,12 @@ def bent(rows, b, dual=True):
         m = (b[who] * much[..., None, None]).sum(1)
         q = np.einsum("nij,nj->ni", m[:, :3, :3], n)
         return np.einsum("nij,nj->ni", m[:, :3, :3], p) + m[:, :3, 3], q / np.linalg.norm(q, axis=1, keepdims=True)
-    r = quats(b[:, :3, :3])
-    d = 0.5 * times(np.concatenate([np.zeros((len(b), 1)), b[:, :3, 3]], 1), r)
-    first = r[who[:, :1]]
-    s = much * np.where((r[who] * first).sum(-1) < 0, -1.0, 1.0)
-    q, e = (r[who] * s[..., None]).sum(1), (d[who] * s[..., None]).sum(1)
-    size = np.linalg.norm(q, axis=1, keepdims=True)
-    q, e = q / size, e / size
-    turn = lambda v: v + 2 * np.cross(q[:, 1:], np.cross(q[:, 1:], v) + q[:, :1] * v)
-    return turn(p) + 2 * (q[:, :1] * e[:, 1:] - e[:, :1] * q[:, 1:] + np.cross(q[:, 1:], e[:, 1:])), turn(n)
+    d = H.duals(b).astype(float)[who]
+    d = (d * much[..., None, None]).sum(1)
+    d /= np.linalg.norm(d[:, 0], axis=1)[:, None, None]
+    v, w, e, f = d[:, 0, :3], d[:, 0, 3:], d[:, 1, :3], d[:, 1, 3:]
+    turn = lambda x: x + 2 * np.cross(v, np.cross(v, x) + w * x)
+    return turn(p) + 2 * (w * e - f * v + np.cross(v, e)), turn(n)
 
 
 def posed(digit, deg):
