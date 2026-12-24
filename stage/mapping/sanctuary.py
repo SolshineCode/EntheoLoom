@@ -94,10 +94,10 @@ float arch(vec2 p, float r){ return p.y > 0.0 ? length(p) - r : abs(p.x) - r; } 
 vec4 wall(vec2 p, float n, float px, float far){
   float R = 0.90, d = arch(p, R), a = atan(p.x, max(p.y, 1e-4)), along = p.y > 0.0 ? a * R : sign(p.x) * (R * PI * 0.5 - p.y);
   float count = 7.0 / (R * PI * 0.5), blend = clamp((far - 1.0) / 6.0, 0.0, 1.0); vec3 main_ = mix(gold, rose, blend * 0.72), fine = mix(white, rose, blend * 0.45), c = vec3(0.0);
-  float hang = abs(cos(along * count * PI)), e = d + 0.062 * (1.0 - pow(1.0 - hang, 0.55)) * smoothstep(-0.55, -0.15, p.y);      // the opening's edge hangs down in small arches that meet in points
+  float hang = 2.0 * abs(fract(along * count + 0.5) - 0.5), e = d + 0.040 * (1.0 - sqrt(max(1.0 - 0.96 * hang * hang, 0.0))) * smoothstep(-0.45, -0.05, p.y);      // the opening's edge is made of small round lobes
   float body = smoothstep(-px, px, e);
   c += main_ * 0.030 * smoothstep(0.10, 0.0, abs(d - 0.02)) * step(0.0, e) * (0.7 + 0.3 * sin(d * 190.0));                         // the stone of the arch, turned on a lathe
-  c += main_ * line_(e, 0.0055, px) * 1.10;                                      // large
+  c += main_ * line_(e, 0.0028, px) * 0.42 + main_ * line_(d - 0.018, 0.0050, px) * 0.95;                                      // large: the arch; its lobes only as a thin line
   c += main_ * 0.32 * line_(d - 0.030, 0.0022, px) + main_ * 0.38 * line_(d - 0.150, 0.0032, px);
   // middle: a wreath of pointed petals, two rows, one behind the other
   for (int k = 0; k < 2; k++) { float K = float(k), u = abs(fract(along * count * 2.0 + 0.5 * K + 0.02 * T * (1.0 - 2.0 * K)) - 0.5), v = clamp((d - 0.036) / (0.105 - 0.022 * K), 0.0, 1.0), w = 0.47 * pow(1.0 - v, 0.62) * smoothstep(-0.12, 0.35, v + 0.10);
@@ -136,11 +136,11 @@ void main(){
           float g = (-LOW - p0.y) / lean.y, before = i == 0 ? 0.0 : thick_ + 0.28 + 0.56 * (n - 1.0) + 0.085 * (n - 1.0) * (n - 1.0);
           if (lean.y < -1e-4 && g > before && g <= w) {                                                                                   // the floor between this wall and the one before: a lattice of light, and what the arch above throws on it
             vec2 f = vec2(p0.x + lean.x * g, g); float fq = pix * (back_ / H + g) / (back_ / H), fw = fq * (back_ / H + g) / 1.3; vec2 cell = abs(fract(f * 2.5 + 0.5) - 0.5) / 2.5; float cross_ = min(abs(fract((f.x + f.y) * 2.5) - 0.5), abs(fract((f.x - f.y) * 2.5) - 0.5)) / 3.5;
-            c += open * exp(-0.22 * g) * (mix(gold, rose, 0.6) * 0.34 * (smoothstep(0.003 + fq, 0.0, cell.x) * min(1.0, 0.004 / fq) + smoothstep(0.003 + fw, 0.0, cell.y) * min(1.0, 0.004 / fw)) + white * 0.13 * smoothstep(0.002 + fw, 0.0, cross_) * min(1.0, 0.003 / fw)
+            c += open * (0.12 + 0.88 * exp(-0.75 * g)) * (mix(gold, rose, 0.6) * 0.34 * (smoothstep(0.003 + fq, 0.0, cell.x) * min(1.0, 0.004 / fq) + smoothstep(0.003 + fw, 0.0, cell.y) * min(1.0, 0.004 / fw)) + white * 0.13 * smoothstep(0.002 + fw, 0.0, cross_) * min(1.0, 0.003 / fw)
               + mix(gold, white, 0.4) * 0.035 * exp(-f.x * f.x * 5.0) + gold * 0.07 * exp(-12.0 * abs(w - g)) * smoothstep(1.0, 0.6, abs(f.x)));
             open = 0.0; break;
           }
-          vec4 a = wall(p, n, q, w); c += a.rgb * open * exp(-0.13 * w); open *= 1.0 - a.a;
+          vec4 a = wall(p, n, q, w); c += a.rgb * open * (0.10 + 0.95 * pow(0.60, n)); open *= 1.0 - a.a;
         }
         // the light at the end: rings that never quite close, thin rays, and a soft glow
         vec2 e = lean * 4.2; float r = length(e), a = atan(e.y, e.x), q = pix / (back_ / H) * 4.2; float rays = pow(0.5 + 0.5 * cos(a * 24.0 + sin(r * 9.0 - T * 0.15) * 0.8), 14.0) * smoothstep(0.02, 0.22, r) * exp(-r * 3.0);
@@ -153,6 +153,10 @@ void main(){
     if (!edge_only) sum += gold * (0.85 * line_(cut, 0.0055, pix) + 0.30 * line_(cut - 0.030, 0.0020, pix)) * (cut > 0.0 ? 1.0 : 0.6);                   // the front edge
     float edge = smoothstep(-0.7, 0.7, in_) * smoothstep(0.7, -0.7, line);
     sum *= edge;
+    if (line < 0.7 && line > -16.0) {                                             // a leaf hangs before the opening, and beside it lies the shadow the projector makes of it: light from the hall draws its outline
+      vec2 g = vec2(textureLod(rim_, uv_(px + vec2(2, 0)), 0.0).r - textureLod(rim_, uv_(px - vec2(2, 0)), 0.0).r, textureLod(rim_, uv_(px + vec2(0, 2)), 0.0).r - textureLod(rim_, uv_(px - vec2(0, 2)), 0.0).r);
+      float mine = textureLod(way_, uv_(px + normalize(g + 1e-5) * (4.0 - line)), 0.0).a; if (cut < 0.0) sum += mix(gold, white, 0.35) * edge * smoothstep(0.3, 0.6, mine) * (0.62 * exp(-max(-line - 0.8, 0.0) / 1.5) + 0.10 * exp(-max(-line, 0.0) / 5.5));
+    }
   } else if (plants > 0.0 && line > -0.7 && leaf > 0.45) {                      // the real plants as if they were glass: light runs up through stem and vein
     vec4 w = textureLod(leaves_, uv_(px), 0.0); float beat_ = 0.0, foot = w.x / 900.0;
     for (int i = 0; i < 2; i++) { float x = fract(foot * 0.85 - pulse + 0.5 * float(i)); beat_ += exp(-pow((x - 0.5) * 9.0, 2.0)); }

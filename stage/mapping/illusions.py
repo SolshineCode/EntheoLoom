@@ -115,12 +115,43 @@ def standing_out(f, walls=None):
     return np.where(m, np.maximum(cv2.resize(behind, z.shape[::-1], interpolation=cv2.INTER_LINEAR) - z, 0), 0).astype(np.float32)
 
 
-def _spread_over(m, n):
-    """Share of true cells within n cells."""
-    a = np.pad(np.cumsum(np.cumsum(m.astype(np.float32), 0), 1), ((n + 1, n), (n + 1, n)), mode="edge")
-    a[:n + 1], a[:, :n + 1] = 0, 0
-    k = 2 * n + 1
-    return (a[k:, k:] - a[:-k, k:] - a[k:, :-k] + a[:-k, :-k]) / (k * k)
+def plants(things, light, size, most=2):
+    """Which of the mapped things are plants with their whole outline known: green for the most part, and not cut off by the picture's border. things: for each its rings in projector px. The largest first."""
+    import cv2
+    rows, cols = light.shape[:2]
+    g = np.sqrt(np.clip(light, 0, 1))
+    green = np.clip(11 * (g[..., 1] - 0.5 * (g[..., 0] + g[..., 2])), 0, 1) > 0.25
+    each = []
+    for rings in things:
+        m = np.zeros((rows, cols), np.uint8)
+        k = np.array([cols / size[0], rows / size[1]])
+        cv2.fillPoly(m, [np.round(np.asarray(r, float) * k * 16).astype(np.int32) for r in rings], 1, cv2.LINE_8, 4)
+        ys, xs = np.nonzero(m)
+        if len(xs) and green[m > 0].mean() > 0.60 and min(xs.min(), ys.min()) >= 6 and xs.max() <= cols - 7 and ys.max() <= rows - 7:
+            each.append((len(xs), [rings], m))
+    each.sort(key=lambda q: -q[0])
+    out = []
+    while each:                                                                  # what touches belongs together: a map may cut one leaf into three
+        n, rings, m = each.pop(0)
+        k = 0
+        while k < len(each):
+            if (cv2.dilate(m, np.ones((9, 9), np.uint8)) & each[k][2]).any():
+                q = each.pop(k)
+                n, rings, m, k = n + q[0], rings + q[1], m | q[2], 0
+            else:
+                k += 1
+        if n >= 0.002 * m.size:
+            m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+            out.append((n, _outline(m, size) if len(rings) > 1 else rings[0], m > 0))
+    return [(r, m) for _, r, m in sorted(out, key=lambda q: -q[0])[:most]]
+
+
+def _outline(m, size):
+    """The rings of a shape made of cells, in projector px."""
+    import cv2
+    got, _ = cv2.findContours(cv2.resize(m, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    k = np.array([size[0] / m.shape[1], size[1] / m.shape[0]]) / 2
+    return [(c[:, 0] + 0.5) * k for c in got if len(c) > 12]
 
 
 def rim_of(f, height):
@@ -148,7 +179,7 @@ def _heart(f, height, leaf):
     return tuple(float(v) for v in a), tuple(float(v) for v in b)
 
 
-def space(f, light=None, walls=None, noisy=False, rim=None, leaves=None):
+def space(f, light=None, walls=None, noisy=False, rim=None, leaves=None, plant=None):
     """What the looks need besides the form itself. walls: [(normal, a point), ...] of the measured flat walls. noisy: from a real scan."""
     height = standing_out(f, walls)
     n = facing(f)
@@ -158,15 +189,8 @@ def space(f, light=None, walls=None, noisy=False, rim=None, leaves=None):
     if light is not None:                                                                     # what stands before the wall and is green lets light through
         g = np.sqrt(np.clip(light, 0, 1))
         leaf = np.clip(height / 0.03, 0, 1) * np.clip(11 * (g[..., 1] - 0.5 * (g[..., 0] + g[..., 2])), 0, 1)
-        if leaves is not None:                                                                # a leaf is one as a whole, or not at all: its brown edge too, and no green glass beside it
-            ky, kx = leaves.shape[0] / leaf.shape[0], leaves.shape[1] / leaf.shape[1]
-            w = leaves[(np.arange(leaf.shape[0]) * ky + ky / 2).astype(int)][:, (np.arange(leaf.shape[1]) * kx + kx / 2).astype(int)]
-            number, green = np.rint(w[..., 3]).astype(int), leaf > 0.45
-            many, of = np.bincount(number.ravel()), np.bincount(number.ravel(), green.ravel())
-            whole = (of / np.maximum(many, 1) > 0.55) & (many > 60)
-            stem = (number == 0) & (w[..., 0] > 0)
-            near = _spread_over(green & stem, 6) if stem.any() else 0
-            leaf = np.where(number > 0, whole[number], np.where(stem, near > 0.08, 0)).astype(np.float32)
+        if plant is not None:                                                                 # a plant is one as a whole, its brown edges too; glass and sticks beside it are not
+            leaf = plant.astype(np.float32)
     return Space(f, np.concatenate([n, leaf.astype(np.float32)[..., None]], -1), light, rim if rim is not None else rim_of(f, height), leaves, _heart(f, height, leaf), places(f)[::12, ::12][f.data[::12, ::12, 2] > 0.5])
 
 
