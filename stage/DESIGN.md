@@ -1126,6 +1126,25 @@ shows what the model cannot explain. It raises `TooLittle` for one view, one fla
 and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
 picture at the projector pixel's own place.
 
+### Illusions on a measured room (`stage/mapping/illusions.py`, `sanctuary.py`, `illusion_room.py`; `stage/rig/space.py`)
+
+Three Room looks, `room_kind` 8, 9 and 10 (the shader's looks 19 to 21), also sources of the grid (`gen:room_shadows`, `gen:room_sanctuary`, `gen:room_lamps`).
+
+**Shadows of light** (`illusions.turned`). What the eye believes: the shadows of the real plants are alive and shine. Two lamps that nobody sees begin at the lens, where every shadow hides behind its own thing, and part slowly. Each has its own shadow map of the measured surface, with how much each spot belongs to
+a plant beside the distance; what a lamp cannot reach because a plant stands before it is lit, all else is dark. Which spot of which leaf that is, is known, so the leaf's veins are in its shadow, and light climbs through them from the foot. The dark room is the point: the projector's own shadows cannot be seen
+where there is no light for them to stop.
+
+**Two lamps** (`illusions.settings`). The same lamps and shadows the usual way round: the light every spot gets is worked out for its slope, with the projector's own fall-off taken out. The projector's own shadows stay black, and among lit walls they are the strongest thing in the picture; that is why the other one was made.
+
+**Sanctuary.** What the eye believes: the cloth is a door, and behind it lies a hall. For each pixel the ray from the viewer's seat through the real spot on the cloth is followed into nine arches. It is right from ONE place: with `room_seen` 0 the place the scan was made from, up to 1 the place set with `room_vx`, `room_vy`,
+`room_vz`. It opens in the surface whose `role` is `cloth`. `room_sway` moves the view a little by itself, so that near and far part. Things whose outline is mapped, that are green and that the picture does not cut off are plants (`illusions.plants`, two at most): light runs up in their stems and veins (`room_plants`).
+A leaf before the door stays dark, with a thin line of light on the cloth round it.
+
+**The room.** `<state>/space.npz`, from `entheoloom rig space SCAN SCAN ... --use`: a form file (`forms.load` reads it) with, beside it, how each spot gives light back, the flat walls and the seat. Private, like the scans; it is never saved with a show. `illusion_room.Source` joins it with the map in a thread; until it is
+ready, in Lean Mode, on other windows and without the file the film is shown, and the log says what is missing.
+
+**What counts as good** is measured (`looking.py`, the tests): the share of dark, nothing burnt out, detail in three sizes, how much moves from one frame to the next. With the flash limiter on, the music moves both looks less.
+
 ### Room looks as layers (2026-12-23; built so far: steps 1 and 2)
 
 **What a person gets.** Lines, eyes, the block wall, neon and the hands are also sources in the grid, beside films, models and scenes of figures: `gen:room_lines`, `gen:room_eyes`, `gen:room_blocks`, `gen:room_neon`, `gen:room_hands`. A cell holds one look with its own controls
