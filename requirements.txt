@@ -34,3 +34,5 @@ onnxruntime>=1.17          # "Voice" as a sound source (CPU)
 av>=14                     # PyAV: the tests compare Stage's own clip reader with FFmpeg's; nothing else uses it
 pytest>=8
 playwright>=1.40           # panel browser tests use your installed Chrome
+psutil>=5.9                # one test looks for programs left running
+# opencv-contrib-python    # in place of opencv-python: the cut-out's optional edge filter (refine_edges) and its test need it

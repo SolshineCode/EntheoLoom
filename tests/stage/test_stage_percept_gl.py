@@ -208,11 +208,11 @@ def test_the_render_targets_of_a_morph_are_let_go_a_few_seconds_after_the_last_o
     loaded(env, "slab", "pillar")
     ready(env, "slab", "pillar")                                          # (the fields too: a field morph has targets of its own)
     mods = env["comp"]._models
-    shot(env, mdraw("model:pillar", tr(0.5, mode=8)))
     shot(env, mdraw("model:pillar", tr(0.5, mode=0)))
+    shot(env, mdraw("model:pillar", tr(0.5, mode=8)))
     held = mods.percepts.bytes()
     assert held > 0 and mods.morphs.target_bytes() > 0
-    now = time.monotonic()
+    now = max(t["t_used"] for t in mods.percepts._tgts.values())           # the last use, however long a picture takes here
     mods.tidy(now + 0.5 * percepts.IDLE_S)
     assert mods.percepts.bytes() == held                                  # still warm
     mods.tidy(now + percepts.IDLE_S + 1.0)

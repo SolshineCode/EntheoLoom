@@ -389,7 +389,8 @@ def test_zoom_blur_streaks_toward_its_centre(env):
 def test_posterize_quantises_to_its_levels(env):
     out = one(env, "ramp", [fxe("posterize", levels=3)])
     vals = np.unique(np.round(out[45, :, 0] * 255))                 # the output's own 8-bit values, not rounded to 1/2
-    assert len(vals) == 3 and np.abs(vals - np.array([0, 127.5, 255])).max() <= 1.0, vals
+    level = np.round(vals / 127.5)                                  # (the middle one is 127.5: 127 and 128 are both right)
+    assert set(level) == {0, 1, 2} and np.abs(vals - 127.5 * level).max() <= 1.0, vals
 
 
 def test_threshold_and_solarize(env):

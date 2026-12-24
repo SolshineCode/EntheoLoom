@@ -56,6 +56,7 @@ import numpy as np
 
 from .. import effects as _fx
 from .. import model as _md
+from ..lean.bench import is_software_renderer
 from . import flashlimit as _fl
 from . import isf_gl as _isf_gl
 from . import models as _models
@@ -436,6 +437,9 @@ class Compositor:
         self._aniso_ok = (not self._disable_gpu_timer) and (
             ver >= 460 or "GL_EXT_texture_filter_anisotropic" in exts or "GL_ARB_texture_filter_anisotropic" in exts
         )
+        # Software OpenGL (llvmpipe) says it can, but a tunnel shimmers twice as much with it as with mipmaps alone (0.076 against 0.038)
+        name = str((getattr(ctx, "info", None) or {}).get("GL_RENDERER", ""))
+        self._aniso_ok = self._aniso_ok and not is_software_renderer(name)
         r = _finite(preview_rate) if preview_rate is not None else None
         self.preview_rate = r if r is not None and r > 0.0 else None
         self.size = (int(size[0]), int(size[1]))

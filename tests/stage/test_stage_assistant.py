@@ -850,15 +850,19 @@ def test_stop_cancels_the_running_request_and_kills_the_backend(rig):
     b = sb.FakeBackend([answer()], delay=10)
     a, _ = make(rig, b)
     i = a.ask("long one")
-    time.sleep(0.05)
+    end = time.time() + 20
+    while not b.calls and time.time() < end:                                  # running: the first prompt takes a slow computer seconds
+        time.sleep(0.01)
+    assert b.calls == 1
     t = time.perf_counter()
     assert a.stop() is True
     e = wait_for(a, i, secs=2)
-    assert e["status"] == "stopped" and time.perf_counter() - t < 1.5 and b.cancelled == 1
+    assert e["status"] == "stopped" and time.perf_counter() - t < 1.5       # said at once...
     end = time.time() + 2
     while a.state()["busy"] and time.time() < end:
         time.sleep(0.01)
-    assert a.state()["busy"] is False and a.stop() is False
+    assert a.state()["busy"] is False and b.cancelled == 1                    # ...and the tool is ended by its own thread
+    assert a.stop() is False
 
 
 def test_the_timeout_reaches_the_backend(rig):

@@ -2637,7 +2637,8 @@ untested there.
   new lens, else the free fit when its leave-one-out error is under half the lens fit's (keystone is on). The gating
   number is the leave-one-out error, never the RMS.
 - **What a fit says about itself.** `lens_sure` (the lens is kept for later objects only when the points' depth
-  share is at least 0.2 and the focal length's standard error at most 15 %); "this face can be read two ways" (a
+  share is at least 0.2, the focal length's standard error at most 15 %, and more than one point is off the face the
+  others share); "this face can be read two ways" (a
   flat point set is refined from its mirrored reading too; the lower error wins and a near tie warns);
   "keystone seems to be on"; "the lens seems to have changed"; a point behind the projector is refused.
 - **The camera, `stage/render/models.py`.** `pose_view(p, size, points)` turns P into `mv` (GL axes) and `proj`
