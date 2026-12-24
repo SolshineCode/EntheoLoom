@@ -794,7 +794,7 @@ class MappingStore:
     def packet(self):
         """The live packet's `mapping` key (rebuilt only when something changed)."""
         from .facing import words
-        state = (self.saved_state(), self.render_mode, words(self.room), self.room.below, tuple(self.room.drop.packet().items()))
+        state = (self.saved_state(), self.render_mode, words(self.room), self.room.below, tuple(self.room.drop.packet().items()), self.room.depth_says)
         if self._packet is None or self._packet[0] != state:
             o = self.output()
             self._packet = (state, dict(
@@ -802,7 +802,7 @@ class MappingStore:
                 outline=self.aids["outline"], surface_grid=self.aids["surface_grid"], pattern=self.aids["pattern"], heat=self.aids["heat"],
                 outputs=[dict(name=x.name, size=list(x.size), surfaces=len(x.set.surfaces), blend=blend_active(x.blend))
                          for x in self.outputs],
-                undo=len(o.set._undo), redo=len(o.set._redo), saved=state[0], path=state[1], facing=state[2], below=[list(x) for x in state[3]], drop=dict(state[4]),
+                undo=len(o.set._undo), redo=len(o.set._redo), saved=state[0], path=state[1], facing=state[2], below=[list(x) for x in state[3]], depth_look=state[5], drop=dict(state[4]),
                 objects=self.objcal.packet(),
                 windows=[dict(window=k, output=k, size=list(v) if v else None)
                          for k, v in sorted(getattr(self, "windows", {}).items())]))

@@ -420,7 +420,7 @@ _FIELDS = {
     "rect": _rect,
     "color": _color,
     "look": lambda v: _choice(v, _room.LOOKS, "look"),
-    "look_own": lambda v: _choice(v, _room.LOOKS, "look_own"),      # its own choice, put aside while the room look dresses everything (op "dress")
+    "look_own": lambda v: None if v is None else _choice(v, _room.LOOKS, "look_own"),      # its own choice, put aside while the room look dresses everything (op "dress")
     "role": lambda v: _choice(v, ROLES, "role"),
     "fairy": lambda v: _choice(v, _hiding.CHOICES, "fairy"),
     "inset": lambda v: _num(v, 0.0, MAX_INSET, "inset"),
@@ -579,6 +579,12 @@ def new_surface(sid, output=DEFAULT_OUTPUT, name=None, corners=None):
                 corners=[list(map(float, p)) for p in (corners or full_quad(output))], mask=[],
                 source=dict(mode="full", rect=[0.0, 0.0, 1.0, 1.0]), content="main",
                 color=list(COLORS[(int(sid) - 1) % len(COLORS)]), opacity=1.0, brightness=1.0, glow=0.0, feather=0.0)
+
+
+# Which fields of a surface hold places on the projector's picture. When the picture is moved back onto the wall (stage.rig.drift.turned) all of the first must go along, or the
+# numbers move and the light does not. A new field belongs in one of the two: tests/stage/test_rig_turned.py fails until it is there.
+PLACES = ("corners", "mask", "cut", "warp", "warp_b", "auto")
+NO_PLACES = ("id", "name", "order", "enabled", "shape", "source", "content", "color", "opacity", "brightness", "glow", "feather", *EXTRAS)
 
 
 def _drop_defaults(s):

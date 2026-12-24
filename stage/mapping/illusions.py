@@ -261,7 +261,7 @@ vec4 plant_(int k, vec3 P, vec3 N, vec2 at){
   vec3 to = lamp[k] - P; float far = length(to), slant = dot(N, to / far); if (slant <= 0.02) return vec4(0.0);
   vec4 q = thrown[k] * vec4(P, 1.0); if (q.w <= 0.0) return vec4(0.0);
   vec2 uv = q.xy / q.w * 0.5 + 0.5; if (any(lessThan(uv, vec2(0.002))) || any(greaterThan(uv, vec2(0.998)))) return vec4(0.0);
-  float turn = 6.2832 * fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715))) + 0.5 * float(k)), bias = 0.012;
+  float turn = 1.5708 * (mod(floor(at.x), 2.0) + 2.0 * mod(floor(at.y), 2.0)) + 0.4 * float(k), bias = 0.012;      // four neighbours look in four directions; SOFT_FS puts them together
   mat2 R = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)); vec2 open = open_[k] / max(q.w, 0.05) * size[k];
   float n = 0.0, sum = 0.0;
   for (int i = 0; i < 10; i++) { float r = sqrt((float(i) + 0.5) / 10.0), a = 2.39996 * float(i); float d = map_(k, uv + R * vec2(cos(a), sin(a)) * r * 1.2 * open); if (d < far - bias) { n += 1.0; sum += d; } }
@@ -330,6 +330,11 @@ void main(){
 }""" % dict(C=CAST)
 
 
+SOFT_FS = """#version 330
+uniform sampler2D pic; out vec4 o;
+void main(){ vec2 t = 1.0 / vec2(textureSize(pic, 0)), uv = gl_FragCoord.xy * t; o = 0.25 * (texture(pic, uv + 0.5 * t) + texture(pic, uv - 0.5 * t) + texture(pic, uv + vec2(0.5, -0.5) * t) + texture(pic, uv + vec2(-0.5, 0.5) * t)); }"""      # each of four neighbours counts the same
+
+
 class Illusions:
     """The drawing part, one for a window's context."""
 
@@ -339,6 +344,8 @@ class Illusions:
         self.cast = ctx.program(vertex_shader=SHADOW_VS, fragment_shader=SHADOW_FS)
         self.lamp = ctx.program(vertex_shader=_FULL, fragment_shader=LAMP_FS)
         self.cast_vao, self.lamp_vao = ctx.vertex_array(self.cast, []), ctx.vertex_array(self.lamp, [])
+        self.soft = ctx.program(vertex_shader=_FULL, fragment_shader=SOFT_FS)
+        self.soft_vao, self.smooth = ctx.vertex_array(self.soft, []), None
         self.shadows, self.cast_fbos = [], []
         depth = ctx.depth_renderbuffer((CAST, CAST))
         for _ in (0, 1):
@@ -349,7 +356,7 @@ class Illusions:
         self.space, self.texs, self.target, self.plant = None, (), None, None
 
     def release(self):
-        for o in (*(self.plant or ())[:2], self.cast_vao, self.lamp_vao, self.cast, self.lamp, *self.cast_fbos, *self.shadows, *self.texs, *(self.target or ())[1:]):
+        for o in (*(self.plant or ())[:2], self.soft_vao, self.soft, *(self.smooth or ())[1:], self.cast_vao, self.lamp_vao, self.cast, self.lamp, *self.cast_fbos, *self.shadows, *self.texs, *(self.target or ())[1:]):
             o.release()
 
     def _use(self, sp):
@@ -425,9 +432,22 @@ class Illusions:
         self.target[1].use()
         ctx.viewport = (0, 0, *size)
         self.lamp_vao.render(self.mgl.TRIANGLES, vertices=3)
+        got = self.target[2]
+        if s["turned"]:
+            if self.smooth is None or self.smooth[0] != size:
+                for o in (self.smooth or ())[1:]:
+                    o.release()
+                t = ctx.texture(size, 4)
+                t.repeat_x = t.repeat_y = False
+                self.smooth = (size, ctx.framebuffer([t]), t)
+            self.target[2].use(6)
+            self.soft["pic"].value = 6
+            self.smooth[1].use()
+            self.soft_vao.render(self.mgl.TRIANGLES, vertices=3)
+            got = self.smooth[2]
         if back is not None:
             back.use()
-        return self.target[2]
+        return got
 
 
 def lamp_matrix(at, to, points=None, pad=0.03):
