@@ -1320,7 +1320,7 @@ def test_an_old_show_without_the_new_fields_loads_unchanged():
     l = c.layers[0]
     assert l.transition["beats"] == 2.0 and l.transition["unit"] == "beats"
     assert (l.ignore_column, l.fader_start, l.autopilot["action"]) == (False, False, "off")
-    assert c.decks[0].column_opts(0) == {"launch_unit": None}
+    assert c.decks[0].column_opts(0) == {"launch_unit": None, "room": None}
 
 
 def test_damaged_new_fields_load_as_defaults():
