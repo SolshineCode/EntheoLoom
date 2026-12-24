@@ -130,17 +130,31 @@ def test_no_seam_where_two_glows_meet(env):
     assert img.max() <= 1.0 and img[H // 2 - 2:H // 2 + 2, W // 2 - 3:W // 2 + 3].std() < 0.1
 
 
+def test_the_atlas_halves_exactly_as_often_as_it_is_halved():
+    rng = np.random.default_rng(1)
+    for sizes in ([], [(78, 76)], [(5, 3), (17, 9), (33, 40)], [(61, 47)] * 9):
+        pics = {i: rng.uniform(-1, 1, s).astype(np.float16) for i, s in enumerate(sizes)}
+        a, at = textlayer.pack(pics)
+        assert a.shape[0] % 8 == 0 and a.shape[1] % 8 == 0
+        for k, p in pics.items():
+            x, y = at[k]
+            assert np.array_equal(a[y:y + p.shape[0], x:x + p.shape[1]], p)
+
+
 @pytest.mark.parametrize("size", [0.05, 0.3, 1.0])
 def test_edges_are_about_one_pixel_wide_at_every_size(ctx, env, size):
     env["comp"].render(plan(layer([tdraw("I", size=size)], blend="alpha")), env["fbo"])
     row = read(env["fbo"])[H // 2, :, 0]
     soft = ((row > 0.05) & (row < 0.95)).sum()
-    assert row.max() > 0.8 and soft <= 4                                          # (at 0.05 the stem is 1.5 pixels wide)
+    stem = 0.1625 * size * H                                                      # of the bundled font's I, in pixels: 1.5 at 0.05
+    # its light adds up to its width wherever the pixels lie (at 0.05 it is halved between two of them, 0.73 each at most)
+    assert soft <= 4 and 0.9 * stem < row.sum() < stem + 0.5 and (stem < 2 or row.max() > 0.95), (stem, row[row > 0.01])
 
 
 def test_accents_and_missing_letters_draw_something(env):
     a, b = shot(env, tdraw("E", size=0.5)), shot(env, tdraw("\u00c9", size=0.5))
-    assert ink(b)[2] < ink(a)[2] - 3 and ink(b)[3] == ink(a)[3]
+    a, b = ink(a, 0.25), ink(b, 0.25)                    # (their foot lights row 121 by exactly 0.5: "over 0.5" would be a toss-up)
+    assert b[2] < a[2] - 3 and b[3] == a[3] == 121
     assert shot(env, tdraw("\U000f1234", size=0.5)).max() > 0.5 and env["comp"].stats()["text"]["missing_letters"] == 1
     assert shot(env, tdraw("A", font="No Such Font", size=0.5)).max() > 0.9 and env["comp"].stats()["text"]["missing_fonts"] == 1
 

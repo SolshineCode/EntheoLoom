@@ -101,7 +101,8 @@ def _make_hap_library(root):
 
 def test_the_whole_program_plays_two_clips_hidden_through_the_http_api(tmp_path):
     """Starts the real program hidden against a small library built here, fills two slots through the HTTP API,
-    cues and goes, and checks the live packet, the monitor picture and the output for warnings. Ends it with
+    cues and goes (--lean off: on software graphics Lean Mode would switch the monitor, the recorder and Spout off),
+    and checks the live packet, the monitor picture and the output for warnings. Ends it with
     Ctrl+Break and checks it leaves promptly and cleanly."""
     pytest.importorskip("glfw")
     pytest.importorskip("stage.render")
@@ -116,7 +117,7 @@ def test_the_whole_program_plays_two_clips_hidden_through_the_http_api(tmp_path)
     lib = tmp_path / "library"
     ids = _make_hap_library(lib)
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--frames", "2400", "--no-audio", "--no-browser",
+    proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--lean", "off", "--frames", "2400", "--no-audio", "--no-browser",
                              "--port", "0", "--library", str(lib), "--state", str(tmp_path / "state")],
                             cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=flags)
     lines = []
@@ -831,7 +832,7 @@ def _record_through_the_program(tmp_path, audio_args, settings, seconds=3.0):
     lib = tmp_path / "library"
     ids = _make_hap_library(lib)
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--frames", "6000", "--no-browser",
+    proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--lean", "off", "--frames", "6000", "--no-browser",
                              "--port", "0", "--library", str(lib), "--state", str(tmp_path / "state")] + audio_args,
                             cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=flags)
     lines = []
@@ -935,6 +936,27 @@ def test_recording_3_seconds_through_the_whole_program_gives_an_h264_mp4_of_3_se
     assert _frame_brightness(ff, out, 1.5) > 15.0                                  # the clips, not a black frame
 
 
+def _pitches(x, sr=48000, part=0.25):
+    """The tone's frequency in each quarter second, by the length of its periods. (Not by one spectrum of it all: where a busy
+    computer made the recorder leave out some late sound, the phase jumps, and that alone moves a spectrum's peak.)"""
+    import numpy as np
+    n, out = int(part * sr), []
+    for i in range(0, len(x) - n + 1, n):
+        y = x[i:i + n].astype(float)
+        up = np.nonzero((y[:-1] < 0) & (y[1:] >= 0))[0]
+        out.append(sr / float(np.median(np.diff(up - y[up] / (y[up + 1] - y[up])))))
+    return np.array(out)
+
+
+def test_pitches_sees_a_bend_and_not_a_jump_of_phase():
+    import numpy as np
+    t = np.arange(48000) / 48000
+    tone = lambda hz, ph=0.0: 0.3 * np.sin(2 * np.pi * hz * t + ph)                                # noqa: E731
+    jump = np.where(t < 0.4, tone(440), np.where(t < 0.7, tone(440, 2.5), tone(440, 4.0)))
+    assert np.abs(_pitches(jump) - 440).max() < 0.1
+    assert np.abs(_pitches(np.where(t < 0.7, tone(440), tone(442))) - 440).max() > 1.9
+
+
 def test_recording_with_the_analysers_input_has_an_aac_track_as_long_as_the_picture(tmp_path):
     """The same through the analyser's own capture: a generated 440 Hz sine goes through LoopbackSource's tap list
     (no sound device), so the file's AAC track holds it, as long as the video."""
@@ -951,8 +973,8 @@ def test_recording_with_the_analysers_input_has_an_aac_track_as_long_as_the_pict
                         "-ar", "48000", "-"], capture_output=True, timeout=60)
     x = np.frombuffer(r.stdout, np.float32)
     assert x.size > 40000 and 0.15 < float(np.sqrt(np.mean(x ** 2))) < 0.3         # the sine (amplitude 0.3), not silence
-    spec = np.abs(np.fft.rfft(x[:48000] * np.hanning(min(48000, x.size))[:x[:48000].size]))
-    assert abs(np.argmax(spec) * 48000 / x[:48000].size - 440) < 3
+    hz = _pitches(x)
+    assert np.abs(hz - 440).max() < 440 * 0.003, hz                 # at its pitch all the way (the recorder may bend it by 0.2 percent)
 
 
 def test_no_midi_flag_and_start_midi(tmp_path):
@@ -1616,45 +1638,51 @@ def test_a_spout_sender_made_in_this_process_shows_on_the_programs_output_throug
     import signal
     import numpy as np
     from PIL import Image
-    try:
-        gl_ctx = moderngl.create_standalone_context(require=330)
-    except Exception as ex:                                              # noqa: BLE001
-        pytest.skip(f"no OpenGL context for the sender: {ex}")
     name = f"StageE2E-{os.getpid()}"
     colour = (200, 60, 30)
-    snd = SpoutGL.SpoutSender()
-    snd.setSenderName(name)
-    tex = gl_ctx.texture((64, 36), 4)
     pic = np.zeros((36, 64, 4), np.uint8)
     pic[..., :3], pic[..., 3] = colour, 255
 
-    def send():
-        tex.write(np.ascontiguousarray(pic[::-1]).tobytes())
-        ok = snd.sendTexture(tex.glo, 0x0DE1, 64, 36, True, 0)
-        gl_ctx.finish()
-        return ok
-    stop_send, proc = threading.Event(), None
+    stop_send, proc, first, began = threading.Event(), None, [], threading.Event()
+
+    def pump():                                                          # a sender keeps sending, as a real one does: its OpenGL is
+        try:                                                             # this thread's own (another thread's draws nothing)
+            gl_ctx = moderngl.create_standalone_context(require=330)
+        except Exception as ex:                                          # noqa: BLE001
+            first.append(f"no OpenGL context for the sender: {ex}")
+            began.set()
+            return
+        snd = SpoutGL.SpoutSender()
+        snd.setSenderName(name)
+        tex = gl_ctx.texture((64, 36), 4)
+        try:
+            while not stop_send.is_set():
+                tex.write(np.ascontiguousarray(pic[::-1]).tobytes())
+                ok = snd.sendTexture(tex.glo, 0x0DE1, 64, 36, True, 0)
+                gl_ctx.finish()
+                if not began.is_set():
+                    first.append("" if ok else "SpoutGL could not send from a standalone context here")
+                    began.set()
+                stop_send.wait(1 / 30)
+        finally:
+            began.set()
+            snd.releaseSender()
+            gl_ctx.release()
+    pumper = threading.Thread(target=pump, daemon=True)
     try:
-        if not send():
-            pytest.skip("SpoutGL could not send from a standalone context here")
+        pumper.start()
+        assert began.wait(30) and first, "the sender did not start"
+        if first[0]:
+            pytest.skip(first[0])
         lib = tmp_path / "library"
         (lib / "clips").mkdir(parents=True)
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-        proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--frames", "6000", "--no-audio", "--no-browser",
+        proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--lean", "off", "--frames", "6000", "--no-audio", "--no-browser",
                                  "--no-midi", "--port", "0", "--library", str(lib), "--state", str(tmp_path / "state")],
                                 cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=flags)
         lines = []
         reader = threading.Thread(target=lambda: [lines.append(l.rstrip("\n")) for l in proc.stdout], daemon=True)
         reader.start()
-
-        def pump():                                                      # a sender keeps sending, as a real one does
-            while not stop_send.is_set():
-                try:
-                    send()
-                except Exception:                                        # noqa: BLE001
-                    return
-                stop_send.wait(1 / 30)
-        pumper = threading.Thread(target=pump, daemon=True)
 
         def wait_for(fn, what, timeout=60.0):
             end = time.time() + timeout
@@ -1689,7 +1717,6 @@ def test_a_spout_sender_made_in_this_process_shows_on_the_programs_output_throug
             st, data = call("GET", path)
             assert st == 200, (path, st, data[:200])
             return json.loads(data)
-        pumper.start()
         sid = f"live:spout:{name}"
         listed = None
         end = time.time() + 15
@@ -1728,11 +1755,8 @@ def test_a_spout_sender_made_in_this_process_shows_on_the_programs_output_throug
         if proc is not None and proc.poll() is None:
             proc.kill()
             proc.wait(timeout=10)
-        try:
-            snd.releaseSender()
-        except Exception:                                                # noqa: BLE001
-            pass
-        gl_ctx.release()
+        if pumper.is_alive():
+            pumper.join(timeout=5)
 
 
 def test_a_setting_reaches_the_renderer_once_per_change():
