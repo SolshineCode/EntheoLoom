@@ -115,6 +115,14 @@ def standing_out(f, walls=None):
     return np.where(m, np.maximum(cv2.resize(behind, z.shape[::-1], interpolation=cv2.INTER_LINEAR) - z, 0), 0).astype(np.float32)
 
 
+def _spread_over(m, n):
+    """Share of true cells within n cells."""
+    a = np.pad(np.cumsum(np.cumsum(m.astype(np.float32), 0), 1), ((n + 1, n), (n + 1, n)), mode="edge")
+    a[:n + 1], a[:, :n + 1] = 0, 0
+    k = 2 * n + 1
+    return (a[k:, k:] - a[:-k, k:] - a[k:, :-k] + a[:-k, :-k]) / (k * k)
+
+
 def rim_of(f, height):
     """`rim` when no outlines were drawn: from the scan's own steps in depth."""
     try:
@@ -149,7 +157,16 @@ def space(f, light=None, walls=None, noisy=False, rim=None, leaves=None):
     leaf = np.zeros(n.shape[:2], np.float32)
     if light is not None:                                                                     # what stands before the wall and is green lets light through
         g = np.sqrt(np.clip(light, 0, 1))
-        leaf = np.clip(height / 0.03, 0, 1) * np.clip(14 * (g[..., 1] - 0.5 * (g[..., 0] + g[..., 2])), 0, 1)
+        leaf = np.clip(height / 0.03, 0, 1) * np.clip(11 * (g[..., 1] - 0.5 * (g[..., 0] + g[..., 2])), 0, 1)
+        if leaves is not None:                                                                # a leaf is one as a whole, or not at all: its brown edge too, and no green glass beside it
+            ky, kx = leaves.shape[0] / leaf.shape[0], leaves.shape[1] / leaf.shape[1]
+            w = leaves[(np.arange(leaf.shape[0]) * ky + ky / 2).astype(int)][:, (np.arange(leaf.shape[1]) * kx + kx / 2).astype(int)]
+            number, green = np.rint(w[..., 3]).astype(int), leaf > 0.45
+            many, of = np.bincount(number.ravel()), np.bincount(number.ravel(), green.ravel())
+            whole = (of / np.maximum(many, 1) > 0.55) & (many > 60)
+            stem = (number == 0) & (w[..., 0] > 0)
+            near = _spread_over(green & stem, 6) if stem.any() else 0
+            leaf = np.where(number > 0, whole[number], np.where(stem, near > 0.08, 0)).astype(np.float32)
     return Space(f, np.concatenate([n, leaf.astype(np.float32)[..., None]], -1), light, rim if rim is not None else rim_of(f, height), leaves, _heart(f, height, leaf), places(f)[::12, ::12][f.data[::12, ::12, 2] > 0.5])
 
 
