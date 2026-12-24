@@ -101,3 +101,10 @@ def test_the_bake_marks_a_clip_that_flickers(made):
     assert "flickers" in d["tags"] and "6 times" in c["licence_notes"] and d["provenance"]["extra"]["flashing"]["safe"] is False
     with pytest.raises(ValueError, match="flickers"):
         run(made)
+
+
+def test_a_turning_transition_says_in_its_entry_how_often_a_point_changes(made):
+    folder = made[0] / "clips" / "blocks-corner-calm-120-hd"
+    H.mark(folder, dict(swings=0, flashes=0.0, area=0.0, most=1.0, safe=True, whole=0.0, changes=dict(black=2, white=2)))
+    c = json.loads((folder / "blocks-corner-calm-120-hd.credits.json").read_text())
+    assert "more than 2 times" in c["licence_notes"] and "2 over black, 2 over white" in c["licence_notes"]

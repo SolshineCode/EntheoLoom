@@ -150,6 +150,12 @@ def mark(folder, measured):
         note = FLICKERS.format(share=round(100 * measured["area"]), **measured)
         c["licence_notes"] = " ".join(x for x in (note, c.get("licence_notes", "")) if x)
         d["provenance"]["extra"]["warning"] = note
+    if "changes" in measured:                                             # a transition whose points change once in and once out
+        n = measured["changes"]
+        d["provenance"]["extra"]["flashing"]["changes"] = n
+        note = f"No point of the picture changes more than {max(n.values())} times in the whole transition: {n['black']} over black, {n['white']} over white. Large changes of light in its worst second: {measured['swings']}."
+        c["licence_notes"] = " ".join(x for x in (note, c.get("licence_notes", "")) if x)
+        d["provenance"]["extra"]["description"] = note
     for path, what in ((side, d), (cred, c)):
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(what, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -176,6 +182,8 @@ def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_
                         yield f
                 res = runner.bake_one(rec, root, frame_renderer=watched)
                 slug, m = res.slug, meter.result(rec.fps, loops=rec.params["scene"] not in ("wipe", "turn"))
+                if rec.params["scene"] == "turn":
+                    m["changes"] = meter.changes()
                 mark(root / "clips" / slug, m)
                 if not m["safe"]:
                     say(f"WARNING {slug}: {FLICKERS.format(share=round(100 * m['area']), **m)}")

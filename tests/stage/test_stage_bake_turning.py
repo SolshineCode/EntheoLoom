@@ -84,6 +84,7 @@ def test_the_bakes_own_gate_lets_it_through(film):
         m.add(f)
     r = m.result(FPS, loops=False)
     assert r["safe"] and r["swings"] <= 2 and r["area"] == 0.0, r
+    assert m.changes() == dict(black=2, white=2), "and it can say so in the clip's own description"
 
 
 @pytest.mark.parametrize("way", ["front", "ring"])

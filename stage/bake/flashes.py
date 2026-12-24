@@ -65,6 +65,21 @@ class Meter:
         most, first = max(((sum(a <= e < a + n for e in at), -a) for a in at), default=(0, 0))
         return most, -first / fps
 
+    def changes(self):
+        """How often any one point turns from getting darker to getting brighter, or back, by a tenth in the whole clip: {"black": most, "white": most or None}, by what lies behind it."""
+        def most(pictures):
+            b = np.array(pictures)
+            low, high, way, n = b[0].copy(), b[0].copy(), np.zeros(b[0].shape, np.int8), np.zeros(b[0].shape, np.int32)
+            for x in b:
+                low, high = np.minimum(low, x), np.maximum(high, x)
+                up = (way != 1) & (x > low + STEP)
+                down = (way != -1) & (x < high - STEP) & ~up
+                n += up | down
+                way[up], way[down] = 1, -1
+                high[up], low[down] = x[up], x[down]
+            return int(n.max())
+        return dict(black=most(self.fine), white=most(self.white) if self.white else None)
+
     def result(self, fps, loops=True):
         """dict(swings: see above, a second, at worst; when: where that second begins, in seconds; safe: not more than three of them, nor `area` over a quarter, nor more than three of these: flashes: a second, together, at worst; area: share of the picture with more than three changes and back in some second, each
         spot by itself; most: in the worst spot; whole: the largest jump of the whole picture's brightness from one picture to the next)."""
