@@ -411,7 +411,7 @@ export function initFigures(page) {
   const P = page;
   el.page = page;
   el.figs = h('div', { class: 'figs' }); el.ready = h('div', { class: 'readys' });
-  el.gal = h('section', { class: 'panel gal', 'aria-label': 'Figures and ready-made scenes' }, h('h2', {}, 'Figures'), el.figs, h('h2', {}, 'Scenes to start from'), el.ready);
+  el.gal = h('section', { class: 'panel gal', 'aria-label': 'Figures and ready-made scenes', title: 'Figures and ready-made scenes: tap one to begin' }, h('h2', {}, 'Figures'), el.figs, h('h2', {}, 'Scenes to start from'), el.ready);
   el.back = svg('svg', { class: 'roomback', 'aria-hidden': 'true' }); el.front = svg('svg', { class: 'roomfront', 'aria-label': 'The things in the room' });
   el.img = h('img', { class: 'roomshot', alt: 'Preview of the scene' });
   el.wait = h('p', { class: 'dim roomwait', role: 'status' }, 'Looking at the room...');
@@ -426,7 +426,7 @@ export function initFigures(page) {
   el.onwall = h('p', { class: 'onwall', role: 'status', hidden: true });
   el.off = btn('Take it off', () => send('off'), 'tall', { title: 'Stops the scene on the wall', hidden: true });
   el.keep = btn('Keep in the grid', (e) => keepIn(e.currentTarget), 'tall', { title: 'Puts this scene into a cell of the grid, to launch, cue or combine it like any clip' });
-  const stage = h('section', { class: 'panel figstage', 'aria-label': 'Preview' }, h('div', { class: 'picbar' }, h('b', { class: 'pv' }, 'PREVIEW'), el.note, el.names, el.roombtn, el.undo, el.redo), h('div', { class: 'picwrap' }, el.pic, el.menu));
+  const stage = h('section', { class: 'panel figstage', 'aria-label': 'Preview', title: 'The preview: tap a thing in the room and choose what the figure does with it' }, h('div', { class: 'picbar' }, h('b', { class: 'pv' }, 'PREVIEW'), el.note, el.names, el.roombtn, el.undo, el.redo), h('div', { class: 'picwrap' }, el.pic, el.menu));
   const wall = h('div', { class: 'sendrow' }, el.onwall, el.go, el.off, el.keep);
   el.name = h('button', { type: 'button', class: 'scenename', title: 'Tap to rename the scene', onclick: () => textDialog({ title: 'Name of the scene', label: 'Name', value: D.scene.name, ok: 'Rename', maxlength: 40, onOk: (v) => { if (v.trim()) change((s) => { s.name = v.trim(); }); } }) });
   const saveAs = (n) => (D.own.includes(n) ? confirmDialog({ title: 'There is a scene \u201c' + n + '\u201d already', lines: ['Saving replaces it.'], ok: 'Replace', onOk: () => send('save', { name: n }) }) : send('save', { name: n }));
@@ -440,7 +440,7 @@ export function initFigures(page) {
   const saybox = h('div', { class: 'saybox' }, h('span', { class: 'clabel' }, 'Or say it'), h('div', { class: 'row-inline' }, el.say, btn('Add', say, '', { title: 'Make a rule of this sentence' })), el.said);
   el.more = h('div', { class: 'morebox', hidden: true });
   el.moreb = btn('More: size, colour, look', () => { more = !more; el.more.hidden = !more; el.moreb.setAttribute('aria-expanded', String(more)); }, 'moreb', { title: 'Size, colour and look of a figure', 'aria-expanded': 'false' });
-  el.rulesbox = h('section', { class: 'panel figrules', 'aria-label': 'What happens' }, h('div', { class: 'rh' }, el.name, el.save), el.rules, el.add, saybox, el.moreb, el.more);
+  el.rulesbox = h('section', { class: 'panel figrules', 'aria-label': 'What happens', title: 'What happens in this scene, as sentences: tap any underlined word to change it' }, h('div', { class: 'rh' }, el.name, el.save), el.rules, el.add, saybox, el.moreb, el.more);
   P.append(stage, el.gal, el.rulesbox, wall);
   const at = (e) => { const g = e.target.closest('[data-n]'); return g ? Number(g.getAttribute('data-n')) : null; };
   el.front.addEventListener('click', (e) => { const n = at(e); if (n !== null) tapThing(e.detail && window.matchMedia('(pointer: coarse)').matches ? nearThing(e.clientX, e.clientY, n) : n); });
