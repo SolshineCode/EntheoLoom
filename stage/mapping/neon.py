@@ -799,7 +799,9 @@ void main(){
     c = c * (1.7 + 0.7 * up) + (0.75 * col + 0.25) * up * up * 0.12 * (0.35 + 0.65 * smoothstep(0.0, 0.25, g.z - 1000.0));
     // and the skin itself glows in its colour, deep where it turns away, palm and back alike: the hands lead
     c = min(c, vec3(1.6)) + col * (0.04 + 0.20 * pow(clamp(dot(sn.xyz, vec3(-0.42, 0.18, 0.89)), 0.0, 1.0), 3.0) + 0.05 * up)      // from a little to the side, so that knuckles and tendons show
-        * (0.80 + 0.30 * beat.y + 0.35 * beat.z) * risen; }
+        * (0.80 + 0.30 * beat.y + 0.35 * beat.z) * risen * (kin >= 0.0 ? 0.30 : 1.0);
+    if (kin >= 0.0) {                                                  // hands that play are dark within: light lies on what turns away, so that one sees their form and not a coat of paint
+      float f_ = clamp(sn.z, 0.0, 1.0); c = c * (1.0 - 0.50 * smoothstep(0.30, 0.95, f_)) + mix(col, vec3(1.0), 0.30) * (0.95 * pow(1.0 - f_, 2.4)) * risen * smoothstep(0.0, 0.25, g.z - 1000.0); } }
   if (!body && act.x > 0.0) {                                          // played: it opens from the middle, or shape by shape; one group of shapes answers each beat
     float r0 = act.z < 0.5 || big > 0.12 ? length(px - heart) / W : 0.08 + 0.80 * hash(vec2(own * 47.0, 5.0)), there = smoothstep(0.0, 0.09, act.y - r0), a_ = min(1.45 * act.x, 1.0);
     float turn = mod(act.w - floor(4.0 * hash(vec2(own * 71.0, 8.0))), 4.0), beat_ = exp(-1.1 * turn);

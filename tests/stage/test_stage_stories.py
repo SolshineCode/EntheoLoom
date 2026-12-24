@@ -77,7 +77,7 @@ def test_the_leaf_gives_its_light_to_the_pot(seen):
     assert s.r.play.error == "" and s.r.play.log[0][1] == "stroke"
     first = next(i for i, r in enumerate(rows) if r[2])
     assert all(r[1] is None or (r[1].runs == () and r[1].fill == 0.0) for r in rows[:first]), "nothing answers before the touch"
-    hush = [r[1].hush if r[1] is not None else 0.0 for r in rows]
+    hush = [r[1].hush * (1.0 - r[1].back) if r[1] is not None else 0.0 for r in rows]
     assert hush[first - 1] > 0.98 and hush[0] == 0.0 and hush[-1] < 0.03, "the room is quiet when it touches, and comes back"
     light = [r[1] for r in rows[first:] if r[1] is not None]
     runs = [q for q in light if q.runs and q.runs[0].bright > 0.05]
@@ -91,10 +91,24 @@ def test_the_leaf_gives_its_light_to_the_pot(seen):
     assert 18 < (rows[-1][0] - rows[0][0]) * 0.6 < 40
 
 
+def test_the_plant_thanks_leaf_by_leaf_and_the_room_comes_back_from_there():
+    from stage.mapping.stories import uniforms
+    _, rows = told("leaf")
+    light = [r[1] for r in rows if r[1] is not None and r[1].veins]
+    when = [next(i for i, q in enumerate(light) if q.veins[k][1] > 0.5) for k in range(3)]
+    full = next(i for i, q in enumerate(light) if q.fill > 0.75)
+    back = next(i for i, q in enumerate(light) if q.back > 0.3)
+    assert full < min(when) and max(when) < back, "first it drinks, then it opens, then the room comes back"
+    assert min(np.diff(sorted(when))) > 25, "one after the other"
+    assert light[back].level == 1.0, "and its own light is still there then"
+    home = [uniforms(q)["home"] for q in light]
+    assert home[0][2] <= -home[0][3] + 1e-6 and home[-1][2] >= math.hypot(1920, 1080) * W / 1920 and all(b[2] >= a[2] - 1e-6 for a, b in zip(home, home[1:]))
+
+
 def test_nothing_in_a_story_jumps():
     for name in Y.STORIES:
         _, rows = told(name)
-        q = [(r[1].fill * r[1].level, r[1].hush, *[r[1].level * g.bright for g in (*r[1].runs, *(Y.NONE,) * 3)[:3]], *[r[1].level * b[3] for b in (*r[1].blooms, *((0, 0, 0, 0),) * 3)[:3]]) if r[1] is not None else (0,) * 8 for r in rows]
+        q = [(r[1].fill * r[1].level, r[1].hush * (1.0 - r[1].back), *[r[1].level * v[1] for v in (*r[1].veins, *((None, 0.0),) * 3)[:3]], *[r[1].level * g.bright for g in (*r[1].runs, *(Y.NONE,) * 3)[:3]], *[r[1].level * b[3] for b in (*r[1].blooms, *((0, 0, 0, 0),) * 3)[:3]]) if r[1] is not None else (0,) * 11 for r in rows]
         assert np.abs(np.diff(np.array(q, float), axis=0)).max() < 0.08, name        # a full rise takes at least 0.4 s
 
 

@@ -72,7 +72,7 @@ def _pose(thumb, index, middle, ring, little, spread=0.3, lift=-0.80, lean=0.0, 
 
 # Soft hands: most of a finger's bend is at the knuckle, less at the middle joint, least at the end; from finger to finger it changes a little. What touches lies lowest.
 POINT = _pose((0.10, 0.18, 0.12), (0.52, 0.12, 0.08), (0.30, 0.30, 0.20), (0.24, 0.38, 0.25), (0.18, 0.46, 0.30), 0.12, -0.34, 0.0, 0.10)
-SOFT = _pose((0.08, 0.15, 0.10), (0.48, 0.14, 0.09), (0.30, 0.20, 0.13), (0.22, 0.26, 0.17), (0.15, 0.34, 0.22), 0.15, -0.36, 0.0, 0.08)
+SOFT = _pose((0.06, 0.14, 0.09), (0.42, 0.14, 0.09), (0.20, 0.40, 0.26), (0.15, 0.52, 0.34), (0.10, 0.62, 0.41), 0.16, -0.36, 0.0, 0.14)      # the index lies on it with its pad; from finger to finger they curl a little more
 FLAT = _pose(0.0, 0.0, 0.0, 0.0, 0.0, 0.26, -0.30, 0.0, 0.0)
 FOUR = _pose((0.02, 0.10, 0.10), (0.38, 0.26, 0.17), (0.36, 0.33, 0.22), (0.35, 0.32, 0.21), (0.36, 0.20, 0.13), 0.15, -0.28, 0.0, 0.0)
 READY = _pose((0.05, 0.10, 0.10), (0.42, 0.22, 0.14), (0.26, 0.28, 0.18), (0.20, 0.36, 0.24), (0.15, 0.44, 0.29), 0.20, -0.35, 0.0, 0.2)
@@ -373,7 +373,7 @@ class Player:
         return max((shot.slide for shot in self.shots if shot is not None), default=0.0)
 
     def dress(self, s):
-        """What a frame's numbers (neon.settings) need so that one can read what the hands do: their outline and a colour of their own, as in a held gesture, and the wall steps back behind them."""
+        """What a frame's numbers (neon.settings) need so that one can read what the hands do: a colour of their own, dark within and lit at their rims, and the wall steps back behind them."""
         k, n, busy = self.much, len(s["bodies"]), self.busy()
         if s["touches"]:
             s["touches"]["duck"] = max(s["touches"]["duck"], busy)
@@ -383,7 +383,7 @@ class Player:
             out = float((m[:3, 3] - shot.root.at) @ m[:3, 1]) / shot.root.k ** 2 if shot is not None else 0.0      # cm of the forearm
             fade.append(_soft((out + LONG - 5.0) / 8.0))
             roots.append(min(-out, -2.0) if shot is not None else -1e6)      # the arm begins in the dark where it leaves the wall; what lies behind that is not drawn
-        s.update(kin=self._kin(s), roots=tuple(roots) or None, bare=k, cast=(0.0, 0.0), palms=(-1e5,) * 4, held=max(s["held"], k),      # no light leaves the palm by itself: it would look like a touch before the touch
+        s.update(kin=self._kin(s), roots=tuple(roots) or None, bare=k, cast=(0.0, 0.0), palms=(-1e5,) * 4,      # no light leaves the palm by itself: it would look like a touch before the touch
                  bright=tuple((1.0 + 0.55 * (self.shots[i].turn if self.shots[i] is not None else 0.0)) * f for i, f in zip((0, 1)[-n:], fade)) if n else ())
 
     def _kin(self, s):

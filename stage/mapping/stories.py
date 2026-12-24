@@ -1,7 +1,7 @@
 """Small stories of twenty to forty seconds with the real things: a hand touches a plant, and the light goes on from there by itself.
 
     leaf    A hand comes out of the wall and strokes a leaf from its tip to its stem. The leaf fills with light and trembles; the light runs down the stem, as a drop would, and the pot fills
-            with it from below. What one should feel: that the plant was waiting for it, and drinks.
+            with it from below. Then the plant thanks: one after the other its leaves open their veins, and out of its light the room comes back. What one should feel: that the plant was waiting for it, and drinks.
     pot     A hand is laid on the pot, two where there is a wall for both arms. Under it the pot fills with light. When it is full the hands let go, and the light rises through the stems into
             one leaf after the other. What one should feel: warmth that is given, and goes on without the one who gave it.
 
@@ -42,6 +42,9 @@ class Light(NamedTuple):
     blooms: tuple = ()         # leaves that glow: (x px, y px, radius px, 0..1)
     fill: float = 0.0          # how full the pot is
     hush: float = 0.0          # how far the rest of the room has gone dark
+    veins: tuple = ()          # (things.Leaf, how far its veins are open 0..1) ...
+    back: float = 0.0          # how far the room has come back, from the plant outwards, 0..1
+    size: tuple = (1920, 1080)
 
 
 def _smooth(x):
@@ -254,15 +257,16 @@ class Story:
         play, x, pot = self.play, self.plant, self.pot
         w, h = t.output
         inner = lambda l: 0.04 * w < l.tip[0] < 0.96 * w and 0.05 * h < l.tip[1] < 0.95 * h
-        leaves = sorted((l for l in x.leaves if inner(l)), key=lambda l: -math.dist(l.base, l.tip) * l.width)
+        leaves = sorted((l for l in x.leaves if inner(l)), key=lambda l: -math.dist(l.base, l.tip) * l.width * _long(way(t, x, l.base)))      # a long way is a drop that one sees run
         self.ways = tuple(way(t, x, l.base, pot) for l in leaves[:MANY])
         self.shown = tuple(leaves[:MANY])
         if self.name == "leaf":
             for l in leaves[:MANY]:
                 whole = way(t, x, l.tip, pot, 48)                      # from its tip through its middle to the stem
                 k = max(int(np.argmin(np.hypot(*(whole - l.base).T))), 4)
-                path = tuple(map(tuple, even(whole[:k + 1], 9, 1)[1:-1].tolist()))
-                for play.size in (1.0, 0.86, 0.74):                    # rather a smaller hand at the large leaf than a giant at a small one
+                path = tuple(map(tuple, even(whole[:k + 1], 9, 1)[2:-1].tolist()))
+                fits = 2.5 * math.dist(l.base, l.tip) / max(0.5 * w * play.room.values["room_hand_big"], 1.0)      # no giant beside a small leaf
+                for play.size in sorted((1.0, 0.86, 0.74, 0.62), key=lambda q: abs(q - fits)):
                     for hand in (int(l.tip[0] > 0.5 * w), int(l.tip[0] <= 0.5 * w)):
                         target = Target(x, *path[0], path=path, long=self.TOUCH["leaf"], pace=PACE)
                         root = play._root_for("stroke", target, hand, t, space, hands)
@@ -311,12 +315,12 @@ class Story:
             s = (self.play.beat - self.plan.hit) * self.plan.beat
             if self.over or self.plan.done < 1 or s < 0:
                 self.hush = max(self.hush, _smooth((s + self.plan.come) / (self.plan.come - 0.2))) if not self.over else self.hush
-                return Light(self.plant, self.pot, 0.0, hush=self.hush * fade)
+                return Light(self.plant, self.pot, 0.0, hush=self.hush * fade, size=self.size)
             self.start = 0.0
         self.start += dt
         light, end = (self._leaf if self.name == "leaf" else self._pot)(self.start)
         self.level = (1.0 - _smooth((self.start - end) / 6.0)) * fade
-        return light._replace(level=self.level, hush=self.level)
+        return light._replace(level=self.level, hush=1.0 if light.back >= 1.0 else self.level if self.over else 1.0, size=self.size)
 
     @property
     def done(self):
@@ -327,7 +331,7 @@ class Story:
         return Run(p, long_, long_ * _smooth(u / seconds), 0.30 * long_, _smooth(u / 0.9) * (1.0 - _smooth((u - seconds) / 1.6)))
 
     def _pace(self, p):
-        return min(max(_long(p) / (0.085 * self.size[0]), 3.6), 6.5)     # seconds a light takes for a way
+        return min(max(_long(p) / (0.062 * self.size[0]), 3.6), 7.0)     # seconds a light takes for a way
 
     def _glow(self, l, much):
         a, b = np.array(l.base), np.array(l.tip)
@@ -337,8 +341,12 @@ class Story:
         l, p = self.leaf, self.ways[self.shown.index(self.leaf)]
         d, off = self._pace(p), self.TOUCH["leaf"] - 0.7
         there = off + 0.80 * d                                         # the curve of the way is nearly flat at its end: it is there before its time is over
-        bloom = self._glow(l, _smooth(s / 2.6) * (1.0 - 0.85 * _smooth((s - off - 0.5) / 4.0)))
-        return Light(self.plant, self.pot, 1.0, (self._run(p, s - off, d),) if s > off else (), (bloom,), _smooth((s - there) / 5.0)), there + 8.0
+        thanks, order = there + 3.6, sorted(range(len(self.shown)), key=lambda k: _long(self.ways[k]))
+        opens = [_smooth((s - thanks - 1.3 * order.index(k)) / 2.8) for k in range(len(self.shown))]
+        blooms = [self._glow(q, max(0.55 * o, _smooth(s / 2.6) * (1.0 - 0.85 * _smooth((s - off - 0.5) / 4.0)) if q is l else 0.0)) for q, o in zip(self.shown, opens)]
+        last = thanks + 1.3 * (len(order) - 1) + 1.6
+        return Light(self.plant, self.pot, 1.0, (self._run(p, s - off, d),) if s > off else (), tuple(blooms), _smooth((s - there) / 5.0),
+                     veins=tuple(zip(self.shown, opens)), back=_smooth((s - last) / 6.5)), last + 6.5
 
     def _pot(self, s):
         full, runs, blooms, last = 5.4, [], [], 0.0
@@ -348,13 +356,13 @@ class Story:
             if u > 0:
                 runs.append(self._run(p[::-1], u, d))
             blooms.append(self._glow(l, _smooth((u - 0.80 * d) / 2.6)))
-        return Light(self.plant, self.pot, 1.0, tuple(runs), tuple(blooms), _smooth((s - 0.3) / 5.0)), last + 4.5
+        return Light(self.plant, self.pot, 1.0, tuple(runs), tuple(blooms), _smooth((s - 0.3) / 5.0), veins=tuple((l, b[3]) for l, b in zip(self.shown, blooms)), back=_smooth((s - last - 1.2) / 6.5)), last + 7.7
 
 
 # ------------------------------------------------------------------ for the shader
 
 GLSL = """
-uniform vec4 stem[%(N)d], run_[%(M)d], bloom[%(M)d]; uniform vec4 told, fill_;      // ways: x, y, how far along | head, tail, brightness, px | leaves that glow: x, y, radius, brightness | how much, clock, the plant, the pot | the light's surface in the pot (px, y down), brightness, how quiet the rest is
+uniform vec4 stem[%(N)d], run_[%(M)d], bloom[%(M)d]; uniform vec4 vein[2 * %(M)d], home; uniform vec4 told, fill_;      // ways: x, y, how far along | head, tail, brightness, px | leaves that glow: x, y, radius, brightness | how much, clock, the plant, the pot | the light's surface in the pot (px, y down), brightness, how quiet the rest is, the pot's middle | vein: base, tip; half its width, how far open | home: the plant's foot, the circle round it where the room is back, how soft its rim is
 vec3 story_(vec2 px, int id, float d, float S){                        // a story's light: d px to the part's outline
   vec3 o = vec3(0.0); bool plant = abs(told.z - float(id)) < 0.5, pot = abs(told.w - float(id)) < 0.5;
   for (int r = 0; r < %(M)d; r++) if (run_[r].z > 0.003) {
@@ -365,11 +373,16 @@ vec3 story_(vec2 px, int id, float d, float S){                        // a stor
     o.y += run_[r].z * (on * 0.55 * exp(-sq_(best / (0.20 * S))) + drop * (0.9 * exp(-sq_(best / (0.38 * S))) + 0.14 * exp(-best / (1.4 * S)))) * (plant ? 1.0 : 0.6);
   }
   if (plant) for (int r = 0; r < %(M)d; r++) if (bloom[r].w > 0.003) o += vec3(2.2, 0.0, 0.75 + 0.5 * exp(-d / (1.2 * S))) * bloom[r].w * exp(-sq_(length(px - bloom[r].xy) / bloom[r].z));
+  if (plant) for (int r = 0; r < %(M)d; r++) if (vein[2 * r + 1].y > 0.003) {      // a midrib, and veins that leave it to both sides, open from the stem to the tip
+    vec2 v = vein[2 * r].zw - vein[2 * r].xy; float l = length(v), u = dot(px - vein[2 * r].xy, v) / (l * l), y = abs(dot(px - vein[2 * r].xy, vec2(-v.y, v.x)) / l), h = vein[2 * r + 1].x, open_ = 1.25 * vein[2 * r + 1].y;
+    if (u < -0.08 || u > 1.08 || y > 1.6 * h) continue;
+    float q = (u * l - 0.75 * y) / (0.95 * S), e = abs(fract(q) - 0.5) * 0.95 * S * 0.8, there = smoothstep(0.0, 0.18, open_ - u - 0.35 * y / h);
+    o += vec3(-0.35, 0.95 * exp(-sq_(y / (0.17 * S))) + 0.62 * exp(-sq_(e / (0.10 * S))) * smoothstep(1.5 * h, 0.5 * h, y), 0.25) * there; }
   if (pot && fill_.y > 0.003) {
-    float x = (px.y - fill_.x) / S + 0.22 * sin(px.x / (2.1 * S) + 1.3 * told.y) + 0.10 * sin(px.x / (0.9 * S) - 1.9 * told.y), in_ = smoothstep(-0.25, 0.25, x);
+    float x = (px.y - fill_.x) / S + 0.45 * sin(1.6 * told.y) * clamp((px.x - fill_.w) / (4.0 * S), -1.0, 1.0) + 0.20 * sin(px.x / (2.1 * S) + 1.3 * told.y) + 0.08 * sin(px.x / (0.9 * S) - 1.9 * told.y), in_ = smoothstep(-0.25, 0.25, x);
     o += fill_.y * (vec3(0.9, 0.0, 0.16 + 0.34 * exp(-max(x, 0.0) / 2.5)) * in_ + vec3(0.0, 0.30, 0.25) * exp(-sq_(x / 0.32)));
   }
-  o *= told.x; o.x -= fill_.z * (plant || pot ? 0.25 : 0.93);         // the rest of the room is quiet meanwhile
+  o *= told.x; o.x -= fill_.z * smoothstep(0.0, 1.0, (length(px - home.xy) - home.z) / home.w) * (plant ? 0.55 : pot ? 0.80 : 0.97);         // the rest of the room is quiet meanwhile
   return o; }
 """ % dict(M=MANY, K=STEPS, N=MANY * STEPS)
 
@@ -377,14 +390,20 @@ vec3 story_(vec2 px, int id, float d, float S){                        // a stor
 def uniforms(light, clock=0.0):
     """For GLSL. light: Light or None."""
     stem, run, bloom = np.zeros((MANY * STEPS, 4), "f4"), np.zeros((MANY, 4), "f4"), np.zeros((MANY, 4), "f4")
+    vein = np.zeros((2 * MANY, 4), "f4")
     if light is None:
-        return dict(stem=stem, run_=run, bloom=bloom, told=(0.0,) * 4, fill_=(0.0,) * 4)
+        return dict(stem=stem, run_=run, bloom=bloom, vein=vein, home=(0.0, 0.0, 0.0, 1.0), told=(0.0,) * 4, fill_=(0.0,) * 4)
     for k, r in enumerate(light.runs[:MANY]):
         s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(r.way, axis=0).T))])
         stem[k * STEPS:(k + 1) * STEPS] = np.column_stack([r.way, s, np.zeros(STEPS)])
         run[k] = r.head, r.tail, r.bright, 0.0
     for k, b in enumerate(light.blooms[:MANY]):
         bloom[k] = b
+    for k, (l, much) in enumerate(light.veins[:MANY]):
+        vein[2 * k], vein[2 * k + 1] = (*l.base, *l.tip), (0.5 * l.width, much, 0.0, 0.0)
+    x0, x1, wide = light.pot.box[0], light.pot.box[2], 2400.0 * light.size[0] / 1920.0
+    soft = 0.45 * wide
+    home = *light.plant.foot, (wide + soft) * light.back - soft, soft
     y0, y1 = light.pot.box[1], light.pot.box[3]
     y = y1 + 4.0 - (y1 - y0 + 8.0) * light.fill
-    return dict(stem=stem, run_=run, bloom=bloom, told=(light.level, clock % 1000.0, light.plant.order + 1.0, light.pot.order + 1.0), fill_=(y, _smooth(light.fill / 0.12), light.hush, 0.0))
+    return dict(stem=stem, run_=run, bloom=bloom, vein=vein, home=home, told=(light.level, clock % 1000.0, light.plant.order + 1.0, light.pot.order + 1.0), fill_=(y, _smooth(light.fill / 0.12), light.hush, 0.5 * (x0 + x1)))
