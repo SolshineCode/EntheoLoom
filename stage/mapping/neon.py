@@ -465,7 +465,7 @@ void main(){ float edge_ = 0.0;                 // how close the lines lie is me
     float f = o_.y, h = max(length(vec2(dFdx(f), dFdy(f))), 1e-6); if (abs(f) < 0.13) { t = 0.5 * f; g = 0.5 * h; edge_ = 1.0; } }      // the rim of a nail
   vec3 m = normalize(n), to = look * (dir - eye_);
   if (kind == 1) { vec3 f = cross(dFdx(look * dir), dFdy(look * dir)); f /= max(length(f), 1e-12); if (dot(f, to) > 0.0) f = -f; m = normalize(mix(f, m, smoothstep(0.35, 0.80, dot(m, f)) + 1e-3)); }      // where skin is much bent its slope and the way it was laid to face part: there the slope itself is asked
-  if (dot(m, to) > 0.0) m = -m;
+  if (dot(m, to) > 0.0) m = kind == 1 ? normalize(m - to * dot(m, to) / dot(to, to) * 1.001) : -m;      // a smoothed slope that points a hair away is laid edge on: turned round it would take the light of the other side
   a = vec4(t, g, kind == 0 ? floor(o_.y + 0.5) + 1.0 : 1000.0 + 4.0 * whose + (kind == 1 ? clamp(max(skin_.y, 0.66 * edge_), 0.0, 1.0) : 1.0), length(dir - eye_) * unit); b = vec4(m, bright * smoothstep(root + 1.0, max(min(root + 11.0, -1.0), root + 3.0), o_.x)); gl_FragDepth = clamp(d, 0.0, 1.0); }"""
 SHADE_FS = """#version 330
 in float d; out vec2 o;                                              // the shadow; the things themselves are put beside it by SMALL_FS
