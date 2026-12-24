@@ -1,10 +1,10 @@
 """Room scenes in Stage: saving what is on the wall, putting a scene onto the mapping that is there now, and going back.
 
-    command {op: ...}  render thread:   save {name, private?, proportion?}      put {id, main?, unit?}      back      rename {id, name}      remove {id}
+    command {op: ...}  render thread:   save {name, private?, proportion?}      look {id, main?} (id null: no more)      put {id, main?, unit?}      back      rename {id, name}      remove {id}
     frame()            render thread, every frame: what the worker has got ready is done here, all at once
-    packet(), text     what others read
+    packet(), text     what others read; picture(id) the still of a scene, picture(None) how the scene that is looked at would look here
 
-Files: <state>/scenes/<id>.json the scenes; <state>/scenes/before/<time>.json what was there before one was put on, the newest ten. The very first of them is never dropped: whoever tries twenty scenes
+Files: <state>/scenes/<id>.json the scenes, <id>.jpg what the program picture was then; <state>/scenes/before/<time>.json what was there before one was put on, the newest ten. The very first of them is never dropped: whoever tries twenty scenes
 still comes back to where the evening began.
 
 A scene plays on layers of its own in the deck "Room scenes" (model.scene_put). The main output only."""
@@ -17,6 +17,7 @@ import zlib
 from ..clock import LAUNCH_UNITS
 from ..play.desk import AI
 from . import pack as P
+from . import picture as V
 
 KEEP, MOST = 10, 200
 SUFFIX = ".json"
@@ -28,6 +29,7 @@ class Desk:
         self.done, self.busy, self.says, self.on, self.asked = [], "", [], None, 0      # done: what the worker hands to the render thread; on: (id, name) of the scene that was put on last
         self.packs, self.before = {}, []                                 # before: the ways back, oldest first: (path, what was there)
         self.rev, self.text = 0, ("", "{}")
+        self.seen, self.jpg, self.stills, self.looking, self.look_at = None, None, {}, False, 0.0      # seen: what is looked at: {id, main, chosen, says, choices, rev, n}
         self._load()
 
     # ------------------------------------------------------------------ files
@@ -37,6 +39,11 @@ class Desk:
                 self.packs[f.stem] = P.clean(json.loads(f.read_text(encoding="utf-8")))
             except (OSError, ValueError, RecursionError):
                 continue                                                 # it stays on the disk, somebody may mend it
+        for i in self.packs:
+            try:
+                self.stills[i] = (self.folder / (i + ".jpg")).read_bytes()
+            except OSError:
+                continue
         old = self.folder / "before"
         for f in sorted(old.glob("*" + SUFFIX)) if old.is_dir() else ():
             try:
@@ -49,8 +56,8 @@ class Desk:
 
     def _changed(self):
         self.rev += 1
-        d = dict(scenes=[dict(id=i, name=p["name"], private=p["private"], tempo=p["tempo"], kind=p["main"]["kind"] if p["main"] else None, layers=len(p["layers"])) for i, p in sorted(self.packs.items(), key=lambda x: x[1]["name"].lower())],
-                 on=self.on[0] if self.on else None, back=len(self.before), says=self.says, busy=self.busy)
+        d = dict(scenes=[dict(id=i, name=p["name"], private=p["private"], tempo=p["tempo"], kind=p["main"]["kind"] if p["main"] else None, layers=len(p["layers"]), still=i in self.stills) for i, p in sorted(self.packs.items(), key=lambda x: x[1]["name"].lower())],
+                 on=self.on[0] if self.on else None, back=len(self.before), before=self.before[-1][1].get("name") if self.before else None, says=self.says, busy=self.busy, look={k: v for k, v in self.seen.items() if k != "rev"} if self.seen else None)
         t = json.dumps(d)
         self.text = (f"{zlib.crc32(t.encode()):08x}", t)
 
@@ -96,12 +103,67 @@ class Desk:
                 self.done.append((n, then))
         self.e._post_job(run)
 
+    def picture(self, i=None):
+        """Any thread."""
+        return self.jpg if i is None else self.stills.get(i)
+
+    def _still(self):
+        """The program picture as it is now, small; None when nobody can say. It is made only while somebody asks, so the first answer may be an old one."""
+        fn, end = getattr(self.e, "monitor_jpeg_at", None), time.monotonic() + 3.0
+        while fn is not None and time.monotonic() < end:
+            got = fn("output")
+            if got is not None and got[1] < 1.0:
+                return bytes(got[0])
+            time.sleep(0.05)
+        return None
+
+    # ------------------------------------------------------------------ a look at it, before
+    def _op_look(self, c):
+        if c.get("id") is None:
+            self.seen = self.jpg = None
+            return
+        i, _ = self._pack(c)
+        main = c.get("main")
+        if main is not None and (isinstance(main, bool) or not isinstance(main, int)):
+            raise ValueError("main is the number of a surface")
+        self.seen = dict(id=i, main=None, chosen=main, says=[], choices=[], rev=None, n=self.seen["n"] if self.seen else 0)
+        self._look()
+
+    def _look(self):
+        """Works out the picture for self.seen and the mapping as it is."""
+        want, sset, self.looking, self.look_at = self.seen, self._set(), True, time.monotonic()
+        pack, still, rev, here = self.packs[want["id"]], self.stills.get(want["id"]), sset.rev, P.S.SurfaceSet.from_dict(copy.deepcopy(sset.to_dict()))
+
+        def run():
+            try:
+                main = want["chosen"] if any(s["id"] == want["chosen"] for s in here.surfaces) else None
+                f = P.fit(pack, here, main)
+                surfaces = f.surfaces or [P.S.new_surface(1, here.output, name="Picture")]
+                got = dict(main=f.main, chosen=main, says=f.says, choices=V.choices(here)), V.pack_jpg(V.draw(V.unpack_jpg(still), surfaces, here.output, f.main))
+            except Exception as ex:                                      # noqa: BLE001  the picture is never worth more than the show
+                got = dict(main=None, says=[str(ex)[:200] if isinstance(ex, ValueError) else f"The preview did not work ({type(ex).__name__})."], choices=[]), None
+            with self.lock:
+                self.done.append((None, (want, rev, *got)))
+        self.e._post_job(run)
+
+    def _looked(self, want, rev, got, jpg):
+        self.looking = False
+        if want is self.seen:
+            self.seen, self.jpg = dict(want, **got, rev=rev, n=want["n"] + 1), jpg
+            self._changed()
+
     def frame(self):
+        s = self.seen
+        if s is not None and not self.looking and s["rev"] != self._set().rev and time.monotonic() - self.look_at > 0.5:
+            self._look() if s["id"] in self.packs else self._op_look({})      # another choice, or the mapping was changed while somebody looks
         if not self.done:
             return
         with self.lock:
             done, self.done = self.done, []
         for n, then in done:
+            if n is None:
+                self._looked(*then)
+                continue
             if n != self.asked:
                 continue
             self.busy = ""
@@ -138,6 +200,7 @@ class Desk:
 
         def job():
             p = P.clean(json.loads(json.dumps(P.capture(sset, layers, room, tempo, name, private))))
+            still = self._still()
 
             def then():
                 if len(self.packs) >= MOST:
@@ -145,6 +208,9 @@ class Desk:
                 i = self._new_id(name)
                 self.packs[i] = p
                 self._keep(i)
+                if still:
+                    self.stills[i] = still
+                    self.e._post_job(lambda: self._keep_still(i, still))
                 self.on, self.says = (i, name), [f'Saved as "{name}". It is private: nothing of it leaves this computer.' if private else f'Saved as "{name}".']
             return then
         self._work("saving", job)
@@ -155,6 +221,13 @@ class Desk:
         while i in self.packs or (self.folder / (i + SUFFIX)).exists():
             i, n = f"{base}-{n}", n + 1
         return i
+
+    def _keep_still(self, i, data):
+        """Worker thread."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        tmp = self.folder / (i + ".jpg.tmp")
+        tmp.write_bytes(data)
+        tmp.replace(self.folder / (i + ".jpg"))
 
     def _keep(self, i):
         self.e._write(self.folder / (i + SUFFIX), copy.deepcopy(self.packs[i]), "scene_pack", 0)
@@ -167,8 +240,13 @@ class Desk:
     def _op_remove(self, c):
         i, p = self._pack(c)
         del self.packs[i]
-        f = self.folder / (i + SUFFIX)
-        self.e._post_job(lambda: f.unlink(missing_ok=True))
+        self.stills.pop(i, None)
+        if self.seen and self.seen["id"] == i:
+            self.seen = self.jpg = None
+        if self.on and self.on[0] == i:
+            self.on = None
+        for f in (self.folder / (i + SUFFIX), self.folder / (i + ".jpg")):
+            self.e._post_job(lambda f=f: f.unlink(missing_ok=True))
         self.says = [f'"{p["name"]}" is deleted.']
 
     # ------------------------------------------------------------------ onto this room

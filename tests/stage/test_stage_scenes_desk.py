@@ -191,3 +191,46 @@ def test_names_and_files(studio, tmp_path):
     assert not (f / "one.json").exists() and json.loads((f / "one-2.json").read_text("utf-8"))["name"] == "Two"
     d = json.loads(e.scenes_api()[1])
     assert [s["name"] for s in d["scenes"]] == ["Two"] and d["scenes"][0]["private"] is True
+
+
+def test_a_look_before_changes_nothing_and_follows_the_mapping(studio):
+    from stage.scenes import picture as V
+    e = elsewhere(studio)
+    was, was_grid = shape(e), grid(e)
+
+    def looked(n):
+        end = time.time() + 20
+        while not (e.scenes.seen and e.scenes.seen["n"] >= n and e.scenes.jpg) and time.time() < end:
+            time.sleep(0.02)
+            e.go()
+        return json.loads(e.scenes_api()[1])["look"]
+    e.go(cmd("look", id="one"))
+    d = looked(1)
+    assert d["choices"][0]["part"] >= d["choices"][1]["part"] and d["main"] == d["choices"][0]["id"] and any("shows the main picture" in t for t in d["says"])
+    assert V.unpack_jpg(e.scenes.picture()).shape == (450, 720, 3)
+    e.go(cmd("look", id="one", main=3))
+    assert looked(2)["main"] == 3 and "Cloth" in looked(2)["says"][0]
+    assert shape(e) == was and grid(e) == was_grid and e.scenes.before == []
+    time.sleep(0.6)
+    e.go(dict(cmd="surf", op="remove", id=3))
+    assert looked(3)["main"] != 3                                                         # what was chosen is gone: it says what it takes instead
+    e.go(cmd("look", id=None))
+    assert json.loads(e.scenes_api()[1])["look"] is None and e.scenes.picture() is None and errors(e) == []
+
+
+def test_the_picture_that_was_there_is_kept_with_the_scene(studio, tmp_path):
+    import numpy as np
+    from stage.scenes import picture as V
+    e = studio
+    jpg = V.pack_jpg(np.full((270, 480, 3), (200, 40, 90), np.uint8))
+    e.monitor_jpeg_at = lambda name: (jpg, 0.1) if name == "output" else None
+    settle(e.go(cmd("save", name="Pink")))
+    f = tmp_path / "state" / "scenes" / "pink.jpg"
+    end = time.time() + 10
+    while not f.exists() and time.time() < end:
+        time.sleep(0.02)
+    assert f.read_bytes() == jpg == e.scenes.picture("pink")
+    out = V.draw(V.unpack_jpg(jpg), e.scenes.packs and shape(e), (1280, 800), 2)
+    assert np.abs(out[225, 330].astype(int) - (200, 40, 90)).max() < 12 and out[225, 40].max() < 12      # the cloth shows it, the wall beside it only glows at its edge
+    e.go(cmd("remove", id="pink"))
+    assert e.scenes.picture("pink") is None

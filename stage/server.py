@@ -1091,6 +1091,15 @@ class StageServer:
             return self._json({"unchanged": True})
         return 200, "application/json; charset=utf-8", text.encode("utf-8"), {"Cache-Control": "no-store"}
 
+    def r_scenes_picture(self, h, q, body):
+        """?id=<scene>: the small picture it was saved with. Without: how the scene that is looked at would look in this room."""
+        desk = getattr(self.engine, "scenes", None)
+        i = q.get("id", [None])[0]
+        data = desk.picture(i) if desk is not None else None
+        if not data:
+            raise _Reply(404, "not found")
+        return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
+
     def r_figures(self, h, q, body):
         fn = getattr(self.engine, "figures_api", None)
         if fn is None:
@@ -1108,7 +1117,7 @@ class StageServer:
         return self._json(fn())
 
     def _midi_routes(self):
-        return {"/api/midi": ("GET", self.r_midi), "/api/figures": ("GET", self.r_figures), "/api/scenes": ("GET", self.r_scenes), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
+        return {"/api/midi": ("GET", self.r_midi), "/api/figures": ("GET", self.r_figures), "/api/scenes": ("GET", self.r_scenes), "/api/scenes/picture.jpg": ("GET", self.r_scenes_picture), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
                 "/api/automap/photo.jpg": ("GET", self.r_automap_photo), "/api/automap/view": ("POST", self.r_automap_view),
                 "/api/room/seen": ("GET", self.r_room_seen), "/api/room/seen/photo": ("POST", self.r_room_seen_photo),
                 "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}
