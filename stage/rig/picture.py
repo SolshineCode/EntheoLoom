@@ -9,8 +9,10 @@ drops out, and so does the depth of the room. Many marks that agree give the one
     moved(turn, size)          how far that is, in projector px, and which way
     projector_view(scan)       the room as the PROJECTOR sees it: the picture on which a person sees at once whether the map fits
 
-On five scans of one real room, made on two days, the marks gave 0.3 and 0.4 px for two pairs in which nothing had moved, and closed to about 2 px over three scans when
-things had. Laying two such views over each other by their light alone was off by 3 to 4 px on the same unmoved pairs, while calling itself 0.96 sure: not used.
+On five scans of one real room, made on two days, the marks gave 0.4 px for the two pairs in which nothing had moved, and agreed with each other to about 1.5 px over three
+scans when things had (5 to 9 at the corners after a move of 26). With three stills instead of a scan (worked out from those scans, not yet photographed) the answer lay within 1 px of
+the scan's for small moves and 5 px, 18 at a corner, after the large one: put back, then check again. Laying two such views over each other by their light alone was off by 3
+to 4 px on the unmoved pairs while calling itself 0.96 sure: not used.
 
 A bare room without marks gives no answer, and says so. Ordinary arithmetic on pictures: no network, no model, no account."""
 from typing import NamedTuple
@@ -18,7 +20,8 @@ from typing import NamedTuple
 import numpy as np
 
 AGREE, PARTS = 40, 7           # marks that must agree, and how many of the 24 parts of the picture they must lie in
-SHARE = 0.18                   # of the pairs: fewer is chance
+SHARE = 0.30                   # of the pairs: fewer is chance
+FIRST = 12                     # agreeing marks that are enough to look again more closely
 FAR = 0.17                     # of the picture's width: further it is not looked for
 STILL = 2.0                    # projector px: less than this is the error of the measurement
 WIDE = 960                     # px across a projector's view
@@ -59,6 +62,37 @@ def marks(view, most=12000):
     return Marks(at[m], px[m], look[m], tuple(view["size"]))
 
 
+def _fitted(p, q):
+    """(H, which pairs agree) or (None, none)."""
+    import cv2
+    H, good = cv2.findHomography(p, q, cv2.USAC_MAGSAC, 4.0, maxIters=20000, confidence=0.9999)
+    if H is None or not np.isfinite(H).all():
+        return None, np.zeros(len(p), bool)
+    return H, good.ravel() > 0
+
+
+def _guided(a, b, H, reach=14.0):
+    """Pairs again, now that it is known roughly where each mark must be: only marks there are asked, so that also a mark with twins elsewhere finds its own. (i, j)."""
+    want, i_, j_ = _go(H, a.projector), [], []
+    cell = lambda p: np.floor(p / reach).astype(int)
+    at = {}
+    for j, c in enumerate(map(tuple, cell(b.projector))):
+        at.setdefault(c, []).append(j)
+    for i, (c, w) in enumerate(zip(cell(want), want)):
+        near = [j for dx in (-1, 0, 1) for dy in (-1, 0, 1) for j in at.get((c[0] + dx, c[1] + dy), ())]
+        if not near:
+            continue
+        near = np.array(near)
+        near = near[np.linalg.norm(b.projector[near] - w, axis=1) < reach]
+        if len(near):
+            d = np.linalg.norm(b.look[near] - a.look[i], axis=1)
+            k = int(d.argmin())
+            if d[k] < 0.62 and (len(d) < 2 or d[k] < 0.88 * np.partition(d, 1)[1]):
+                i_.append(i)
+                j_.append(near[k])
+    return np.array(i_, int), np.array(j_, int)
+
+
 def compare(old, new):
     """Fit of two views, or of their Marks."""
     import cv2
@@ -77,10 +111,13 @@ def compare(old, new):
     p, q = a.projector[i], b.projector[j]
     if len(p) < AGREE:
         return Fit(None, 0, len(p), 0, 0.0, None)
-    H, good = cv2.findHomography(p, q, cv2.USAC_MAGSAC, 4.0, maxIters=20000, confidence=0.9999)
-    if H is None or not np.isfinite(H).all():
+    H, good = _fitted(p, q)
+    if good.sum() >= FIRST:
+        i, j = _guided(a, b, H)
+        p, q = a.projector[i], b.projector[j]
+        H, good = _fitted(p, q) if len(p) >= AGREE else (None, good)
+    if H is None or len(good) != len(p):
         return Fit(None, 0, len(p), 0, 0.0, None)
-    good = good.ravel() > 0
     parts = len(np.unique((p[good] / (w / 6.0, h / 4.0)).astype(int), axis=0))
     off = float(np.median(np.linalg.norm(_go(H, p[good]) - q[good], axis=1))) if good.any() else 0.0
     c = _go(H, [(0, 0), (w, 0), (w, h), (0, h)])
@@ -142,18 +179,28 @@ def check(cam, scan, average=None):
     even = cam.photo(L.flat(size, MK.LEVEL), n)
     coded = cam.photo(MK.pattern(size, "large"), n)
     cam.light.black()
-    out = dict(moved=None, who="unknown", turn=None, typical=None, worst=None, way="", agree=0, of=0, parts=0, webcam=None, view=None)
+    return answer(scan, dark, even, coded, size)
+
+
+def answer(scan, dark, even, coded, size):
+    """What `check` says, from its three photos; `read`: the coded squares that were found (a stage.rig.markers.Reading), or None."""
+    from . import markers as MK
+    out = dict(moved=None, who="unknown", turn=None, typical=None, worst=None, way="", agree=0, of=0, parts=0, webcam=None, view=None, read=None)
+    img = np.clip(np.rint(coded), 0, 255).astype(np.uint8)
     try:
-        got = MK.read(np.clip(np.rint(coded), 0, 255).astype(np.uint8), size)
+        got = MK.read(img, size)
     except MK.NoMatch as ex:
         return dict(out, words=f"The coded squares could not be read. {ex}")
-    v = MK.view(got, np.clip(np.rint(coded), 0, 255).astype(np.uint8))
+    v = MK.view(got, img)
     if v["ok"].shape != even.shape:
         import cv2
         even, dark = (cv2.resize(a, v["ok"].shape[::-1], interpolation=cv2.INTER_AREA) for a in (even, dark))
     v.update(white=even, black=dark)
+    out.update(view=v, read=got)
+    if scan is None:
+        return dict(out, words="There is no scan of this room yet, so whether the map fits cannot be told.")
     f = compare(scan, v)
-    out.update(agree=f.agree, of=f.of, parts=f.parts, webcam=f.webcam, view=v)
+    out.update(agree=f.agree, of=f.of, parts=f.parts, webcam=f.webcam)
     if f.turn is None:
         return dict(out, words="Too few of the room's own marks were found again to say whether the picture still fits. Look at the wall, or scan again.")
     d = moved(f.turn, size)

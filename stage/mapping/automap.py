@@ -726,7 +726,7 @@ class AutoMap:
             return d if d["moved"] is not None else drift.check(cam, old)      # a bare wall: by the dots alone
         d = self._session(size, camera, "drift", use)
         with self.lock:
-            self.drift = {k: v for k, v in d.items() if k not in ("dots", "view")}
+            self.drift = {k: v for k, v in d.items() if k not in ("dots", "view", "read")}
         self._over("drift", d["words"])
 
     def _job_refresh(self, turn, words):
