@@ -71,6 +71,21 @@ def test_browser_the_panel_says_what_neon_in_depth_is_doing(browser, fresh):  # 
     assert not bad, bad
 
 
+def test_browser_the_panel_says_that_the_room_is_being_worked_out(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    says = page.locator('[data-ui="mapping.room_space_says"]')
+    page.wait_for_timeout(500)
+    assert says.is_hidden()
+    mock.mapping.room.space_says = "working"
+    says.wait_for(state="visible")
+    assert "being worked out" in says.inner_text()
+    mock.mapping.room.space_says = "nothing in the map is a cloth"
+    assert tw(lambda: "cannot be shown: nothing in the map is a cloth." in says.inner_text())
+    mock.mapping.room.space_says = ""
+    says.wait_for(state="hidden")
+    assert not bad, bad
+
+
 def slide(page, label, value):
     page.get_by_label(label, exact=True).evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }", str(value))
 

@@ -94,6 +94,16 @@ class Source:
         with self.lock:
             return self.place
 
+    def says(self, kinds):
+        """For the panel, about the looks that are wanted now: "working", why they cannot be shown, or "" when all is well."""
+        with self.lock:
+            busy, place, error = self._busy, self.place, self.error
+        if error:
+            return (error.partition(": ")[2] or error) if error.split(":")[0].endswith("Error") else error
+        if place is None:
+            return "working" if busy else ""
+        return "nothing in the map is a cloth: choose Cloth under In the room for the surface it shall open in" if "sanctuary" in kinds and place.window is None else ""
+
     def _work(self):
         import time
         while True:
