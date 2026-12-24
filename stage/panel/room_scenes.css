@@ -1,0 +1,25 @@
+/* Room scenes (room_scenes.js), a section of the Library */
+.rs-pane { display: flex; flex-direction: column; gap: 10px; overflow-y: scroll; }         /* always with its bar: one that comes and goes would change the width, and with it the layout, for ever */
+.rs-pane[hidden] { display: none; }
+.rs-pane > * { flex: none; }
+.rs-says { margin: 0; padding: 0 0 0 18px; line-height: 1.45; }
+.rs-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.rs-card { border: 1px solid var(--line, #3a3f4a); border-radius: 10px; overflow: hidden; background: rgba(255, 255, 255, .03); }
+.rs-card.on { border-color: var(--next, #8ac4ff); }
+.rs-pick { display: grid; gap: 3px; width: 100%; padding: 0 0 8px; border: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.rs-pick > img, .rs-none { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #101216; }
+.rs-pick > b, .rs-pick > .dim { padding: 0 10px; overflow-wrap: anywhere; }
+.rs-pick:focus-visible { outline: 2px solid var(--next, #8ac4ff); outline-offset: -2px; }
+.rs-more { display: flex; gap: 6px; padding: 0 10px 10px; }
+.rs-more .btn { flex: 1; min-height: 36px; }
+.rs-look { display: grid; grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr); gap: 12px; align-items: start; border: 1px solid var(--next, #8ac4ff); border-radius: 10px; padding: 10px; }
+.rs-pic { position: relative; min-height: 90px; display: grid; place-items: center; }
+.rs-pic img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.rs-pic .pv { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 5px; background: var(--next, #8ac4ff); color: #0c1016; font-size: 12px; }
+.rs-side { display: grid; gap: 10px; }
+.rs-main { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rs-main .btn { min-height: 40px; }
+.rs-main .btn.on { background: var(--next, #8ac4ff); color: #0c1016; }
+.rs-put { min-height: 52px; font-weight: 700; }
+@container rs (max-width: 620px) { .rs-look { grid-template-columns: minmax(0, 1fr); } }
+.rs-lookhost { container: rs / inline-size; }

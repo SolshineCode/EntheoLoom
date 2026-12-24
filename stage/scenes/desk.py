@@ -29,7 +29,7 @@ class Desk:
         self.done, self.busy, self.says, self.on, self.asked = [], "", [], None, 0      # done: what the worker hands to the render thread; on: (id, name) of the scene that was put on last
         self.packs, self.before = {}, []                                 # before: the ways back, oldest first: (path, what was there)
         self.rev, self.text = 0, ("", "{}")
-        self.seen, self.jpg, self.stills, self.looking, self.look_at = None, None, {}, False, 0.0      # seen: what is looked at: {id, main, chosen, says, choices, rev, n}
+        self.seen, self.jpg, self.stills, self.looking, self.look_at, self.known = None, None, {}, False, 0.0, (None, {})      # seen: what is looked at: {id, main, chosen, says, choices, rev, n}
         self._load()
 
     # ------------------------------------------------------------------ files
@@ -137,9 +137,10 @@ class Desk:
         def run():
             try:
                 main = want["chosen"] if any(s["id"] == want["chosen"] for s in here.surfaces) else None
-                f = P.fit(pack, here, main)
+                seen = self._shapes(here, rev)
+                f = P.fit(pack, here, main, seen)
                 surfaces = f.surfaces or [P.S.new_surface(1, here.output, name="Picture")]
-                got = dict(main=f.main, chosen=main, says=f.says, choices=V.choices(here)), V.pack_jpg(V.draw(V.unpack_jpg(still), surfaces, here.output, f.main))
+                got = dict(main=f.main, chosen=main, says=f.says, choices=V.choices(here, seen)), V.pack_jpg(V.draw(V.unpack_jpg(still), surfaces, here.output, f.main))
             except Exception as ex:                                      # noqa: BLE001  the picture is never worth more than the show
                 got = dict(main=None, says=[str(ex)[:200] if isinstance(ex, ValueError) else f"The preview did not work ({type(ex).__name__})."], choices=[]), None
             with self.lock:
@@ -180,6 +181,13 @@ class Desk:
     def _set(self):
         return self.e.mapping.outputs[0].set
 
+    def _shapes(self, sset, rev):
+        """Worker thread: what is seen of each surface. It takes a while in a room with many shapes, and is the same until the mapping changes."""
+        rev = (id(self._set()), rev)
+        if self.known[0] != rev:
+            self.known = rev, P.look_at(sset) if sset.surfaces else {}
+        return self.known[1]
+
     def _playing(self):
         """[(layer, deck, column)] of the cells that play."""
         return [(int(i), *p["cell"]) for i, p in sorted(self.e.transport.state()["playing"].items(), key=lambda x: int(x[0])) if p.get("cell")]
@@ -193,13 +201,13 @@ class Desk:
             slot = comp.decks[d].slots.get((l, k))
             if slot is not None:
                 layers.append(dict(layer=comp.layers[l].to_json(), slot=slot.to_json(), proportion=[p for p in want if isinstance(p, str)]))
-        bank, sset = comp.bank.to_json(), P.S.SurfaceSet.from_dict(copy.deepcopy(self._set().to_dict()))
+        bank, rev, sset = comp.bank.to_json(), self._set().rev, P.S.SurfaceSet.from_dict(copy.deepcopy(self._set().to_dict()))
         if not layers and not sset.surfaces:
             raise ValueError("nothing plays and nothing is mapped: there is no scene to save yet")
         room, tempo, private = {k: v for k, v in bank.items() if k.startswith(P.ROOM)}, round(float(self.e._clock_state.bpm), 3) if self.e._clock_state is not None else None, c.get("private") is not False
 
         def job():
-            p = P.clean(json.loads(json.dumps(P.capture(sset, layers, room, tempo, name, private))))
+            p = P.clean(json.loads(json.dumps(P.capture(sset, layers, room, tempo, name, private, self._shapes(sset, rev)))))
             still = self._still()
 
             def then():
@@ -260,7 +268,7 @@ class Desk:
         rev, copy_ = sset.rev, P.S.SurfaceSet.from_dict(copy.deepcopy(sset.to_dict()))
 
         def job():
-            f = P.fit(p, copy_, main)
+            f = P.fit(p, copy_, main, self._shapes(copy_, rev))
             return lambda: self._put(i, p, f, rev, unit)
         self._work("fitting it to this room", job)
 

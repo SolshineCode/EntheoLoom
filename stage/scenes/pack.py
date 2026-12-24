@@ -89,9 +89,9 @@ def style_of(s):
     return out
 
 
-def capture(sset, layers=(), room=None, tempo=None, name="Room scene", private=True):
+def capture(sset, layers=(), room=None, tempo=None, name="Room scene", private=True, seen=None):
     """layers: [{"layer": json, "slot": json}] from the bottom up."""
-    seen = look_at(sset) if sset.surfaces else {}
+    seen = seen if seen is not None else look_at(sset) if sset.surfaces else {}
     on = [s for s in sset.surfaces if s["id"] in seen]
     shows = [s for s in on if _shows(s)]
     main = max(shows, key=lambda s: seen[s["id"]].area, default=None)
@@ -229,12 +229,12 @@ def _style_for(pack, kind, n):
     return None, None
 
 
-def fit(pack, sset, main=None):
-    """main: the id of a surface that shall be the main one; else the largest that is seen, one of the kind the scene was made for first."""
+def fit(pack, sset, main=None, seen=None):
+    """seen: what look_at(sset) gave, when it is known already. main: the id of a surface that shall be the main one; else the largest that is seen, one of the kind the scene was made for first."""
     out, says = copy.deepcopy(sset.surfaces), []
     if not out:
         return Fit([], None, ["Nothing is mapped yet: the scene plays as one plain picture."], 1.0)
-    seen = look_at(sset)
+    seen = look_at(sset) if seen is None else seen
     m, able = pack["main"], [s for s in out if s["id"] in seen and s["enabled"] and seen[s["id"]].area > 0]
     if main is not None and all(s["id"] != main for s in out):
         raise ValueError("that surface is not there any more")
@@ -271,8 +271,9 @@ def fit(pack, sset, main=None):
         s["source"].setdefault("rect", [0.0, 0.0, 1.0, 1.0])
     if m is None and pack["parts"]:
         says.append("The scene has no main picture; every surface shows its part.")
-    for kind, of in borrowed.items():
-        says.append(f"The scene knows no {_word(kind, 2)}: they get what the {_word(of, 2)} had.")
+    for of in dict.fromkeys(borrowed.values()):
+        new = [_word(k, 2) for k, o in borrowed.items() if o == of]
+        says.append(f"The scene knows no {' or '.join(filter(None, (', '.join(new[:-1]), new[-1])))}: they get what the {_word(of, 2)} had.")
     if dark:
         says.append("Dark, because the scene has nothing for them: " + ", ".join(dark[:4]) + (f" and {len(dark) - 4} more" if len(dark) > 4 else "") + ".")
     here = {v.thing.kind for v in seen.values()}

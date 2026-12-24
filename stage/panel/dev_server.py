@@ -79,7 +79,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "focus_chart", "figures",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "scene_pack", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "focus_chart", "figures",
                "room_go", "livehands", "mudra", "hands_play", "fairy", "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
                "objcal", "automap"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
@@ -1584,6 +1584,8 @@ class Handler(BaseHTTPRequestHandler):
                 m.lights_look()
                 m.lights.watch()
                 return self.js(m.lights.preview())
+            if method == "GET" and path == "/api/scenes":                 # room scenes: the mock has none (the tests of the section use the real engine)
+                return self.js(dict(scenes=[], on=None, back=0, before=None, says=[], busy="", look=None))
             if method == "GET" and path == "/api/figures":
                 m.figures.watch()
                 rev, text = m.figures.text

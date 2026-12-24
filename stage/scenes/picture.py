@@ -56,8 +56,8 @@ def unpack_jpg(data):
     return None if a is None else a[..., ::-1].copy()
 
 
-def choices(sset, most=8):
+def choices(sset, seen=None, most=6):
     """[{id, name, kind, part}]: the surfaces that can be the main one, the largest first; part: the percentage of the projector's picture that is seen of it."""
     from .pack import look_at
-    seen = sorted(look_at(sset).items(), key=lambda x: -x[1].area) if sset.surfaces else []
-    return [dict(id=i, name=v.thing.name, kind=v.thing.kind, part=max(round(100 * v.area), 1)) for i, v in seen if v.area > 0.005][:most]
+    seen = sorted((look_at(sset) if seen is None else seen).items(), key=lambda x: -x[1].area) if sset.surfaces else []
+    return [dict(id=i, name=v.thing.name, kind=v.thing.kind, part=max(round(100 * v.area), 1)) for i, v in seen if v.area > 0.02][:most]

@@ -180,7 +180,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 .selblock { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--line); }
 
 /* browser */
-.tabs3 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; flex: none; }
+.tabs3 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; flex: none; }
 .pane { display: flex; flex-direction: column; gap: 8px; }
 .libbar { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
