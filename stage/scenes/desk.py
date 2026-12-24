@@ -199,7 +199,7 @@ class Desk:
                 if isinstance(v, dict) and isinstance(v.get("base"), (int, float)):
                     v["base"] = v["base"] * f.stretch
         playing = self._playing()
-        d, col, rows = e.comp.apply(dict(cmd="scene_put", layers=layers, room=p["room"]))
+        d, col, rows = e.comp.scene_put(dict(layers=layers, room=p["room"]))
         if f.surfaces:
             e.mapping.command(dict(cmd="surf", op="replace", output=0, surfaces=f.surfaces))
         for l, *_ in playing:
@@ -237,7 +237,7 @@ class Desk:
         e, (f, d) = self.e, self.before[-1]
         comp = P.md_check(d["comp"])                                      # first everything that can fail
         now = self._playing()
-        e.comp.apply(dict(cmd="scene_back", comp=comp))
+        e.comp.scene_back(comp)
         self.before.pop()
         e._post_job(lambda: f.unlink(missing_ok=True))
         if d["surfaces"]:

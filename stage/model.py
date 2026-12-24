@@ -1258,7 +1258,7 @@ class Composition:
         if cmd == "column_set":
             d = self._deck(c.get("deck"))
             return ("column", c["deck"], _int(c.get("column"), 0, d.columns - 1, "column"))
-        return ("scene",) if cmd in ("scene_put", "scene_back") else ("all",)
+        return ("all",)
 
     def _snap(self, scope):
         kind = scope[0]
@@ -1562,8 +1562,28 @@ class Composition:
         self.decks.append(Deck(_name(c.get("name"), f"Deck {len(self.decks) + 1}"), self.decks[0].columns))
         return len(self.decks) - 1
 
-    # room scenes (stage.scenes)
-    def _c_scene_put(self, c):
+    # room scenes (stage.scenes): methods, no commands. Only their desk calls them, which keeps the way back first
+    def _as_one_step(self, fn):
+        """fn() as ONE undo step that takes the Room look and the fairies back too."""
+        before = self._snap(("scene",))
+        out = fn()
+        self.revision += 1
+        self._undo.append((("scene",), before))
+        del self._undo[:-UNDO_DEPTH]
+        self._merge = None
+        self._redo.clear()
+        return out
+
+    def scene_put(self, c):
+        return self._as_one_step(lambda: self._scene_put(c))
+
+    def scene_back(self, comp):
+        """The whole grid as it was, but for master, crossfader and macros."""
+        if not isinstance(comp, dict):
+            raise ValueError("there is nothing to go back to")
+        self._as_one_step(lambda: self._restore(comp, room=True))
+
+    def _scene_put(self, c):
         """{layers: [{layer, slot}], room: {control: json}} of a clean pack: into a column of the deck "Room scenes", on layers of its own on top, made the first time. ONE undo step; nothing that is
         in the grid already is replaced. Returns (deck, column, [layer, ...])."""
         new = [(Layer.from_json(l["layer"], SCENE_LAYER), ClipSlot.from_json(l["slot"])) for l in c.get("layers") or ()]
@@ -1610,12 +1630,6 @@ class Composition:
                 for spec in room.drivers(n):
                     self.bank.add_driver(n, spec)
         return d, col, rows
-
-    def _c_scene_back(self, c):
-        """{comp}: the whole grid as it was, but for master, crossfader and macros. ONE undo step."""
-        if not isinstance(c.get("comp"), dict):
-            raise ValueError("there is nothing to go back to")
-        self._restore(c["comp"], room=True)
 
     def _c_deck_select(self, c):
         self.deck = _int(c.get("deck"), 0, len(self.decks) - 1, "deck")
