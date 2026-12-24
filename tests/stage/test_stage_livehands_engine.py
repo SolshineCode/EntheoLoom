@@ -97,7 +97,8 @@ def test_scenes_with_rules_hear_every_gesture_and_cannot_stop_its_trigger(hands)
     def event(*a):
         heard.append(a)
         raise RuntimeError("a scene went wrong")
-    env.figures = type("F", (), dict(event=staticmethod(event)))()
+    env.figures = getattr(env, "figures", None) or type("F", (), {})()      # the program's own part for figures, where it has one: the frame needs all of it
+    env.figures.event = event
     slot_cell(env, 0, 1)
     cmd(env, trigger=dict(gesture="fist", do="next"))
     cmd(env, on=True)
