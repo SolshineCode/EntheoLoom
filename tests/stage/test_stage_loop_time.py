@@ -164,3 +164,18 @@ def test_swings_are_counted_in_seconds_and_over_the_worse_background():
         return m.result(fps, loops=False)["swings"]
     assert blink(24, 1) == blink(30, 1) == blink(60, 1) <= 3 < blink(24, 3)
     assert blink(30, 3, alpha=True) > 3, "black that comes and goes is nothing over black and a flash over white"
+
+
+def test_a_head_that_faces_the_viewer_stays_within_ten_degrees_and_looks_straight_before_the_burst():
+    import math
+    from stage.bake import scene as SC
+
+    class P(SC._Player):
+        def __init__(self, scene):
+            self.s, self.secs, self.v = scene, scene.beats * 60.0 / scene.bpm, {}
+    w = P(SC.Scene("wipe", model="m", beats=16, calm=True, facing=True))
+    turns = [math.degrees(w._look(b / 10, 9.9)) for b in range(160)]
+    assert max(map(abs, turns)) <= 10 and all(abs(t) < 1e-6 for t in turns[70:80]), "the half second before beat 8"
+    c = P(SC.Scene("blocks", room="corner", model="m", beats=16, facing=True))
+    assert abs(math.degrees(c._look(0, 9.9)) + 14) < 0.01 and abs(c._look(0, 0) - c._look(16, 0)) < 1e-9
+    assert P(SC.Scene("blocks", room="corner", model="m", beats=16))._look(3, 0.3) == 0.3, "the older clips can be made again as they were"

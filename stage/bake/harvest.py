@@ -28,16 +28,24 @@ def _bricks(title, model="", colours=0.0, tags=(), calm=False):
     return dict(title=title, beats=16 if calm else 8, scene=dict(scene="wipe", model=model, colours=colours, calm=calm), tags=_B + ("transition",) + tuple(tags) + (("calm",) if calm else ("fast",)), parts=())
 
 
+def _facing(scene):
+    """The same with a head that keeps looking at the viewer: the ones to use."""
+    return dict(scene, title=scene["title"] + ", Faces You", scene=dict(scene["scene"], facing=True), tags=scene["tags"] + ("facing",))
+
+
 SCENES = {
     "blocks-front": _blocks("Moving Blocks, Wall", "front", beats=8),
     "blocks-corner": _blocks("Moving Blocks, Room Corner", "corner", beats=8),
     "blocks-corner-calm": dict(_blocks("Moving Blocks, Room Corner, Calm", "corner", beats=8, tags=("calm",)), scene=dict(scene="blocks", room="corner", calm=True)),
     "jaguar-pixel-front": _blocks("Jaguar in the Blocks, Pixel Art, Wall", "front", JAGUAR, 1.0, tags=("jaguar", "pixel-art")),
     "jaguar-pixel-corner": _blocks("Jaguar in the Blocks, Pixel Art, Corner", "corner", JAGUAR, 1.0, tags=("jaguar", "pixel-art")),
+    "jaguar-pixel-corner-facing": _facing(_blocks("Jaguar in the Blocks, Pixel Art, Corner", "corner", JAGUAR, 1.0, tags=("jaguar", "pixel-art"))),
+    "jaguar-stone-corner-facing": _facing(_blocks("Jaguar in the Blocks, Stone, Corner", "corner", JAGUAR, 0.0, tags=("jaguar", "stone"))),
     "jaguar-stone-front": _blocks("Jaguar in the Blocks, Stone, Wall", "front", JAGUAR, 0.0, tags=("jaguar", "stone")),
     "jaguar-stone-corner": _blocks("Jaguar in the Blocks, Stone, Corner", "corner", JAGUAR, 0.0, tags=("jaguar", "stone")),
     "bricks-plain-calm": _bricks("Brick Transition, Calm", calm=True),
     "bricks-jaguar-pixel-calm": _bricks("Brick Transition, Jaguar, Pixel Art, Calm", JAGUAR, 1.0, ("jaguar", "pixel-art"), True),
+    "bricks-jaguar-pixel-calm-facing": _facing(_bricks("Brick Transition, Jaguar, Pixel Art, Calm", JAGUAR, 1.0, ("jaguar", "pixel-art"), True)),
     "bricks-jaguar-stone-calm": _bricks("Brick Transition, Jaguar, Stone, Calm", JAGUAR, 0.0, ("jaguar", "stone"), True),
     "bricks-plain": _bricks("Brick Transition, Fast"),
     "bricks-jaguar-pixel": _bricks("Brick Transition, Jaguar, Pixel Art, Fast", JAGUAR, 1.0, ("jaguar", "pixel-art")),

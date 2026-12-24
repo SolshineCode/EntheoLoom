@@ -90,6 +90,7 @@ class Scene:
     bpm: float = 120.0
     layer: str = "whole"
     gesture: str = ""              # for "mudra": which one (stage.mapping.mudras); layer "hands" is the gesture alone, "whole" before a quiet set
+    facing: bool = False           # the head keeps looking at the viewer; without it, it swings by seventeen degrees and stands square to its wall
     calm: bool = False             # the beat swells instead of striking
     values: dict = field(default_factory=dict)      # controls of the Room look that differ from the scene's own
 
@@ -261,7 +262,7 @@ void main(){
             s = B.settings(dict(v, room_strength=strength), g, st.t, dt, st.beat, model=st.model, rise=up, rays=1)                 # four or sixteen samples a pixel come from the size
             if self.s.model:                                                # the head sinks away; the wall goes on breathing
                 s["depth"] = v["room_depth"] * (1.0 + 0.55 * st.beat["bass"] + 0.25 * st.beat["level"])
-                s["push"], s["turn"] = up, self._look(beat)
+                s["push"], s["turn"] = up, self._look(beat, s["turn"])
             self._stage(s, g)
             self.rest.use()
             b.draw(g, self.big if show else (64, 36), s)                 # nobody sees the run-up, only the blocks' places count
@@ -275,9 +276,11 @@ void main(){
         p = self._smaller(p)
         return self._smaller(one(v["room_strength"] * 1.9, 0.0), False, p)      # the same picture in more light, less what the base shows already
 
-    def _look(self, beat):
+    def _look(self, beat, turn):
         """Which way the head looks, in radians: at the viewer, and never more than ten degrees past them; straight at them for the half second before it bursts. In the corner it
         stands on a wall that is turned, so it is turned back by as much."""
+        if not self.s.facing:
+            return turn
         swing = math.radians(9.0) * math.sin(math.tau * beat / self.s.beats)
         if self.s.kind == "wipe":
             left = (0.5 - beat / self.s.beats) * self.secs                 # seconds to the burst, halfway
@@ -309,7 +312,9 @@ void main(){
                     size = self.big
                 run = dict(phase=i / max(self.n - 1, 1), shows=False, soft=0.35, x=0.0, y=0.0, dir=1)
                 self.rest.use()
-                b.draw(g, size, dict(B.settings(v, g, st.t, self.dt, st.beat, model=st.model, run=run, rays=1), easy=float(self.s.calm), turn=self._look(beat)), None, run=run)
+                s = dict(B.settings(v, g, st.t, self.dt, st.beat, model=st.model, run=run, rays=1), easy=float(self.s.calm))
+                s["turn"] = self._look(beat, s["turn"])
+                b.draw(g, size, s, None, run=run)
                 if i >= self.start and i % every == 0:
                     yield self._smaller(b.target[2], True)
         finally:
