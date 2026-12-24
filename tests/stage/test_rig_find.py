@@ -143,7 +143,7 @@ def test_nothing_measured_gives_no_proposals():
 # ------------------------------------------------------------------ drift
 
 def moved(kind, scene="uneven", **kw):
-    r = sim.Room(scene, **{**SMALL, **dict(dict(texture=0.25, ambient=0.05), **kw)}, events=[{"kind": kind, "from": 60.0}] if kind else [])
+    r = sim.Room(scene, **{**SMALL, **dict(dict(texture=0.25, ambient=0.05), **kw)}, events=[{"kind": k, "from": 60.0} for k in (kind or "").split()])
     cam = capture.Shooter(L.Light(r.display, r.clock), r.camera, r.clock)
     cam.measure_delay()
     s = SC.scan(cam)
@@ -180,7 +180,14 @@ def test_a_shoved_projector_is_told_and_the_correction_puts_the_picture_back(sce
 
 def test_a_moved_webcam_is_not_corrected():
     _, d = moved("knock")
-    assert d["who"] == "camera" and d["turn"] is None and "still fits" in d["words"]
+    assert d["who"] == "camera" and d["turn"] is None and "Only the webcam" in d["words"]
+
+
+def test_when_both_have_moved_it_never_says_that_the_mapping_fits():
+    """What really happened: laptop and projector were both carried a little, and the webcam's own movement hid the projector's."""
+    _, d = moved("knock shove")
+    assert d["who"] == "both" and d["turn"] is None and d["moved"]
+    assert "Both" in d["words"] and "can no longer be trusted" in d["words"] and "Scan again" in d["words"] and "fits" not in d["words"]
 
 
 @pytest.mark.parametrize("kind", ["knock", "shove"])

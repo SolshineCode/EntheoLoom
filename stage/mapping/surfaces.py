@@ -577,6 +577,12 @@ def new_surface(sid, output=DEFAULT_OUTPUT, name=None, corners=None):
                 color=list(COLORS[(int(sid) - 1) % len(COLORS)]), opacity=1.0, brightness=1.0, glow=0.0, feather=0.0)
 
 
+# Which fields of a surface hold places on the projector's picture. When the picture is moved back onto the wall (stage.rig.drift.turned) all of the first must go along, or the
+# numbers move and the light does not. A new field belongs in one of the two: tests/stage/test_rig_turned.py fails until it is there.
+PLACES = ("corners", "mask", "cut", "warp", "warp_b", "auto")
+NO_PLACES = ("id", "name", "order", "enabled", "shape", "source", "content", "color", "opacity", "brightness", "glow", "feather", *EXTRAS)
+
+
 def _drop_defaults(s):
     """Defaults of the optional fields are not written down: a file without them stays as it was."""
     for k, v in EXTRAS.items():

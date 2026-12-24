@@ -423,13 +423,9 @@ class AutoMap:
         o = self.store.output()
         out = []
         for s in o.set.surfaces:
-            t = turned({k: x for k, x in s.items() if k != "auto"}, self.drift["turn"], o.size)
+            t = turned(s, self.drift["turn"], o.size)
             if t is None:
                 raise ValueError(f"'{s['name']}' would leave the projector's picture: put the projector back by hand, or scan again")
-            if s.get("auto"):
-                f = turned(dict(s["auto"]["found"], id=1), self.drift["turn"], o.size)
-                if f is not None:
-                    t["auto"] = dict(s["auto"], found=MS.shape_of(f))
             out.append(t)
         if not out:
             raise ValueError("there are no surfaces to move")

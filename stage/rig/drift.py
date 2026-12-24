@@ -7,7 +7,7 @@ projector's picture (a perspective), so it corrects every surface at once, also 
 
 If the CAMERA moved, the dots seem to have moved too, though the picture on the wall is where it was. The room's own look
 (what the camera sees with the projector dark, and stains or posters in the white picture) tells the two apart: it moves with
-the camera only. When there is too little to see, `who` is "unknown" and the words say what to look at."""
+the camera only. What the camera's movement does not explain is the projector's: then `who` is "both". When there is too little to see, `who` is "unknown" and the words say what to look at."""
 import numpy as np
 
 from . import light as L
@@ -141,8 +141,13 @@ def check(cam, scan, average=None):
     out.update(moved=True, turn=H.tolist(), room=[round(dx, 2), round(dy, 2), round(sure, 2)], left=round(float(np.median(left)), 2))
     shift, dots = float(np.hypot(dx, dy)), float(np.nanmedian(gone[ok]))
     by = f"about {out['typical']:.1f} pixels, {out['worst']:.1f} at the worst"
+    # what is left of the dots' movement once the webcam's own is taken out is the projector's: a webcam that moved is no proof that the projector did not
+    rest = float(np.nanmedian(np.linalg.norm(seen[ok] - want[ok] - (dx, dy), axis=1)))
+    out["rest"] = round(rest, 2)
+    if sure > ALIKE and shift > 0.3 * dots and rest > max(0.3 * dots, 0.6):
+        return dict(out, who="both", turn=None, words="Both the webcam and the projector's picture seem to have moved. The mapping can no longer be trusted. Look at the wall. Scan again if the picture is beside its places.")
     if sure > ALIKE and shift > 0.5 * dots:
-        return dict(out, who="camera", turn=None, words=f"The webcam has moved, not the picture ({by} as the webcam sees it). Your mapping still fits. "
+        return dict(out, who="camera", turn=None, words=f"Only the webcam seems to have moved ({by} as the webcam sees it), which does not change the picture on the wall. "
                                                         "Scan again before the next automatic change.")
     if sure > ALIKE and shift < 0.3 * dots:
         return dict(out, who="projector", words=f"The projector's picture has moved by {by}. It can be put back.")
@@ -150,35 +155,68 @@ def check(cam, scan, average=None):
                                           "wall: if the picture no longer fits, put it back; if it still fits, leave it.")
 
 
+EDGE = 1.5                     # projector px: what ends this near the picture's edge ends there
+
+
+def moved_places(points, turn, size):
+    """Projector places carried by `turn`. What ended at the edge of the picture (or beyond it) goes on ending there: a wall reaches as far as the light does, wherever that is."""
+    a = np.asarray(points, float).reshape(-1, 2)
+    q = np.hstack([a, np.ones((len(a), 1))]) @ np.asarray(turn, float).T
+    q = q[:, :2] / q[:, 2:]
+    for k, most in enumerate(size):
+        low, high = a[:, k] <= EDGE, a[:, k] >= most - EDGE
+        q[low, k], q[high, k] = np.minimum(a[low, k], 0.0), np.maximum(a[high, k], float(most))
+    return q
+
+
 def turned(surface, turn, size):
-    """A surface moved by `turn`: its corners and mask; a grid goes with the corners, its points corrected for the rest.
-    None when it would leave the projector's reach."""
+    """A surface moved by `turn`: every field that holds projector places (stage.mapping.surfaces.PLACES), so its corners, mask, free cut-out with its holes, both grids and what
+    the scan had found. None when it would leave the projector's reach."""
     import json
 
+    from stage.mapping import cutout as K
+    from stage.mapping import measured as MS
     from stage.mapping import surfaces as S
     from stage.mapping import warp as W
     from stage.mapping import warp_layers as L
-    H = np.array(turn, float)
-
-    def go(p):
-        q = np.hstack([np.asarray(p, float), np.ones((len(p), 1))]) @ H.T
-        return q[:, :2] / q[:, 2:]
     s = json.loads(json.dumps(surface))
     old = S.clean_surface(s, size, strict=True)
-    s["corners"] = go(old["corners"]).tolist()
-    if s.get("mask"):
-        s["mask"] = go(old["mask"]).tolist()
-    if s.get("warp"):
-        back = np.linalg.inv(np.array(S.homography(W.UNIT, s["corners"])))
-        px = W.points_px(old)
+
+    def grid(corners, key):
+        """The grid's points for the new corners, so that each lands where it must; what lies on top stays on top. None when it cannot."""
+        px = W.points_px(dict(old, warp=old[key]))
         if px is None:
             return None
-        q = np.hstack([go(px), np.ones((len(px), 1))]) @ back.T
-        s["warp"]["pts"] = (q[:, :2] / q[:, 2:] - np.array(L.offsets(old["warp"]))).tolist()      # what lies on top stays on top
+        q = np.hstack([moved_places(px, turn, size), np.ones((len(px), 1))]) @ np.linalg.inv(np.array(S.homography(W.UNIT, corners))).T
+        return (q[:, :2] / q[:, 2:] - np.array(L.offsets(old[key]))).tolist()
+
     try:
+        s["corners"] = moved_places(old["corners"], turn, size).tolist()
+        if not S.is_convex(s["corners"]):
+            return None
+        if s.get("mask"):
+            s["mask"] = moved_places(old["mask"], turn, size).tolist()
+        if s.get("cut"):
+            w, h = size
+            rings = [np.clip(moved_places(r, turn, size), 0, (w, h)) for r in old["cut"]["rings"]]
+            rings = [r.round(3).tolist() for r in rings if abs(S.signed_area(r.tolist())) > 1.0]      # what has left the picture altogether
+            if not rings:
+                return None
+            s["cut"] = K.clean(dict(old["cut"], rings=rings), size)
+        for key in ("warp", "warp_b"):
+            if s.get(key):
+                pts = grid(s["corners"], key)
+                if pts is None:
+                    return None
+                s[key]["pts"] = pts
+        if s.get("auto"):
+            f = turned(dict({k: v for k, v in s["auto"]["found"].items() if k in S.PLACES + S.NO_PLACES}, id=1), turn, size) if s["auto"].get("found") else None
+            s["auto"] = dict(s["auto"], found=MS.shape_of(f)) if f is not None else None
+            if f is None:
+                s.pop("auto")                                              # what was measured has left the picture: from now on it counts as made by hand
         return S.clean_surface(s, size, strict=True)
     except ValueError:
         return None
 
 
-__all__ = ["check", "turned", "dot_field", "camera_shift", "straight"]
+__all__ = ["check", "turned", "moved_places", "dot_field", "camera_shift", "straight"]
