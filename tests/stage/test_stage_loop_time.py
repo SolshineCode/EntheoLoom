@@ -149,3 +149,18 @@ def test_what_brightens_here_and_darkens_there_counts_as_swings_too():
     fast, slow = film(8), film(1)
     assert fast["swings"] > 3 and not fast["safe"] and fast["flashes"] <= 3, "both halves cancel in the sum, not for an eye"
     assert film(0)["swings"] == 0 and film(0)["safe"] and slow["swings"] < fast["swings"]
+
+
+def test_swings_are_counted_in_seconds_and_over_the_worse_background():
+    import numpy as np
+    from stage.bake.flashes import Meter
+
+    def blink(fps, times, alpha=None):
+        m = Meter()
+        for i in range(2 * fps):
+            on = int(i * 2 * times / fps) % 2
+            f = np.full((90, 160, 3), 0, np.uint8) if alpha else np.full((90, 160, 3), 220 if on else 30, np.uint8)
+            m.add(np.dstack([f, np.full((90, 160), 230 if on else 0, np.uint8)]) if alpha else f)
+        return m.result(fps, loops=False)["swings"]
+    assert blink(24, 1) == blink(30, 1) == blink(60, 1) <= 3 < blink(24, 3)
+    assert blink(30, 3, alpha=True) > 3, "black that comes and goes is nothing over black and a flash over white"

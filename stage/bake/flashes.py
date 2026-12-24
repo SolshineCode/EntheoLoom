@@ -15,16 +15,22 @@ FINE = (160, 90)                # for the swings
 
 class Meter:
     def __init__(self):
-        self.rows, self.fine = [], []
+        self.rows, self.fine, self.white = [], [], []
+
+    @staticmethod
+    def _light(rgb):
+        import cv2
+        return ((cv2.resize(np.ascontiguousarray(rgb), FINE, interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0) ** 2.2).mean(-1)
 
     def add(self, frame):
-        """One picture, uint8 RGB or RGBA (over black)."""
+        """One picture, uint8 RGB or RGBA. A clip with transparency is measured over black, and its swings over white too; the worse one counts."""
         import cv2
         f = np.asarray(frame)
         over = f[..., :3]
         if f.shape[2] == 4:
             over = (over.astype(np.uint16) * f[..., 3:] // 255).astype(np.uint8)
-        self.fine.append((cv2.resize(np.ascontiguousarray(over), FINE, interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0).__pow__(2.2).mean(-1))
+            self.white.append(self._light(over + (255 - f[..., 3:])))       # what lies behind it decides how strongly it flickers: black and white are the two ends
+        self.fine.append(self._light(over))
         most = max(1, f.shape[1] // 480)                                   # every so-manieth pixel: a cell still has a hundred or more
         if most > 1:
             f = f[: f.shape[0] // most * most, : f.shape[1] // most * most]
@@ -35,8 +41,10 @@ class Meter:
         lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4) @ np.array([0.2126, 0.7152, 0.0722], np.float32)
         self.rows.append(cv2.resize(lin.astype(np.float32), CELLS, interpolation=cv2.INTER_AREA).ravel())
 
-    def _swings(self, fps, loops):
-        b, k, n = np.array(self.fine), max(1, int(round(0.2 * fps))), max(1, int(round(fps)))
+    @staticmethod
+    def _swings(pictures, fps, loops):
+        """(how many, where) in real time: a fifth of a second and a second are so many pictures as the clip's own rate says."""
+        b, k, n = np.array(pictures), max(1, int(round(0.2 * fps))), max(1, int(round(fps)))
         if loops:                                                          # over the seam as well
             b = np.concatenate([b, b[:min(len(b), n + k)]])
         if len(b) <= k:
@@ -85,5 +93,5 @@ class Meter:
                 last = way_
         flashes = max((sum(a <= e < a + n for e in events) for a in events), default=0) / 2.0
         whole = float(np.abs(np.diff(x.mean(1))).max())
-        swings, when = self._swings(fps, loops)
+        swings, when = max((self._swings(b, fps, loops) for b in (self.fine, self.white) if b), key=lambda s: s[0])
         return dict(swings=swings, when=round(when, 2), flashes=flashes, safe=bool(max(swings, flashes) <= MOST), area=round(float(together), 4), most=round(float(worst.max()), 1), whole=round(whole, 4))
