@@ -95,8 +95,9 @@ def test_the_plant_thanks_leaf_by_leaf_and_the_room_comes_back_from_there():
     from stage.mapping.stories import uniforms
     _, rows = told("leaf")
     light = [r[1] for r in rows if r[1] is not None and r[1].veins]
-    when = [next(i for i, q in enumerate(light) if q.veins[k][1] > 0.5) for k in range(3)]
     full = next(i for i, q in enumerate(light) if q.fill > 0.75)
+    assert light[60].veins[0][1] > 0.8 and max(v[1] for v in light[full].veins) < 0.35, "the leaf that is stroked shows its veins, and rests again"
+    when = [next(i for i, q in enumerate(light) if i > full and q.veins[k][1] > 0.5) for k in range(3)]
     back = next(i for i, q in enumerate(light) if q.back > 0.3)
     assert full < min(when) and max(when) < back, "first it drinks, then it opens, then the room comes back"
     assert min(np.diff(sorted(when))) > 25, "one after the other"
@@ -202,3 +203,25 @@ def test_switching_off_ends_a_story():
     for _ in range(6 * 30):
         s.step()
     assert s.r.play.story is None and s.r.touches.story is None
+
+
+def test_the_leaf_is_the_lamp_and_the_hand_gives_first():
+    from stage.mapping import neon as N
+    s = Stand(plant(), bpm=100.0, room_play_life=0.0)
+    for _ in range(5):
+        s.step()
+    s.r.play.tell("leaf")
+    rows = []
+    for _ in range(18 * 30):
+        s.step()
+        p = next(iter(s.r.play.plans.values()), None)
+        d = dict(touches=None, bodies=s.bodies, held=0.0, tone=(0.2, 0.5), steps=1, fronts=[-9.0], space=s.r.space((W, Hh)))
+        s.r.play.dress(d)
+        if p is not None and s.r.play.shots[p.hand] is not None:
+            rows.append(((s.beat - p.hit) * p.beat, d["glow_a"][3], d["gift_a"][3], d["gift_b"][3], np.linalg.norm(np.array(d["glow_a"][:3]) - d["gift_a"][:3]) / d["glow_b"][3]))
+    a = np.array(rows)
+    t, lamp, gift, way, near = a.T
+    assert lamp[t < -0.1].max() == 0.0 and lamp[(t > 1.2) & (t < 2.3)].min() > 0.9 and lamp[t > 6.0].max(initial=0.0) < 0.2, "dark, awake, and dim again when its light runs off"
+    assert gift[(t > -1.1) & (t < -0.2)].min() > 0.9 and gift[t > 0.55].max() == 0.0 and (np.diff(way[(t > -1.6) & (t < 0)]) <= 1e-9).all() and way[np.argmin(np.abs(t))] < 0.5, "it is at the fingertip when that touches"
+    assert near[np.argmin(np.abs(t - 1.0))] < 12, "the lamp hangs where the leaf is"
+    assert np.abs(np.diff(lamp)).max() < 0.08 and np.abs(np.diff(gift)).max() < 0.14
