@@ -656,7 +656,7 @@ class OutputView:
             hands = cell.sweeps.hands if x.kind == "hands" else None
             s = N.settings(cell.values, cell.sweeps, cell.t, main.space(tuple(o.size)), cell.watch, "", hands)
             if x.kind == "hands":
-                s.update(alone=True)
+                s.update(alone=True, clears=0.72)                      # what is below them dims near them, as the neon wall does
             tex = self._neon.draw(sset, size, s, None)
         if tex is None:
             return

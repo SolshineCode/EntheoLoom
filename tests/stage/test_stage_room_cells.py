@@ -149,6 +149,19 @@ def test_blocks_leave_the_things_their_picture_and_blackout_is_black(ctx):  # no
     show.st.dark = False
 
 
+def test_what_lies_below_hands_dims_near_them_and_only_there(ctx):  # noqa: F811
+    show = show_of(ctx, WALL)
+    a = show.draw(item("hands", 3, hand_big=0.7, act=0.0, sweep=0.0), frames=150)
+    n = show.out._neon
+    body = np.frombuffer(n.space[0].read(), np.float32).reshape(*a.shape[:2], 4)[::-1, :, 2] > 0.5
+    far = lambda k: ~np.array([[body[max(y - k, 0):y + k + 1, max(x - k, 0):x + k + 1].any() for x in range(a.shape[1])] for y in range(a.shape[0])])
+    beside = ~body & ~far(3)
+    assert np.median(a[beside].max(-1)) < 130, "a hand has dark round it"
+    away = far(max(a.shape[1] // 4, 1))
+    assert not away.any() or np.median(a[away].max(-1)) > 170, "and the film keeps its light further off"
+    assert body.mean() > 0.03
+
+
 def test_opacity_master_and_the_blends(ctx):  # noqa: F811
     pytest.importorskip("cv2")
     show = show_of(ctx, WALL, grey=100)

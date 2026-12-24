@@ -987,6 +987,7 @@ mapped, the better it looks: it draws what is really there.
 Neon, the wall of blocks and the hands are also generators: **Room: neon lines**, **Room: wall of blocks** and **Room: hands**. Put one into a cell and launch it like a clip. Each has its own controls in the clip panel, and several can play at once, one over the other.
 
 - A picture to try: a film in layer 1, **neon lines** in layer 2, the **wall of blocks** in layer 3, the **hands** in layer 4. The film and the lines shine through the joints between the blocks, and the hands stand before everything. **Gap** makes the joints wider.
+- Near the hands, whatever lies below them dims, so that they are easy to see.
 - The layer's opacity, transitions and the blends **alpha**, **add**, **screen** and **multiply** work on them; other blends cover. Effects and masks do not yet.
 - They are drawn onto the real walls after the films. So a film in a layer **above** a look still lies below it on the wall. The cell then says **! under a look**, and the strip of its layer says which one.
 - They are on the main output only, not in the preview and not in recordings, and not in Lean Mode. At most 4 at once. The **Room look** card is separate: it lies underneath them.
