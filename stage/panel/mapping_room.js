@@ -19,6 +19,7 @@ const WALL_LOOK = { room_kind: 2, room_shape: 2, room_stand: 0.85, room_block: 0
   room_turn: 0.2, room_ripple: 0.1, room_light_x: 0.3, room_light_y: 0.45, room_light2: 0.35, room_music: 0.3 };
 const READY = [['One stone', 0, 'The model in the same stone as the wall: only light and shadow show it.'], ['Pixel art', 1, 'Every block takes the model\'s own colour, and glowing parts glow. For a model that has colours.']];
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
+const HALL = ['room_sway', 'room_plants'];
 const NEON = ['room_act', 'room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_lift', 'room_true'];
 const DEPTH = ['room_near', 'room_far', 'room_pass', 'room_pass_bars'];
 const HANDS = ['room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_apart', 'room_hand_y', 'room_hand_turn', 'room_hand_life', 'room_hand_skin'];
@@ -28,7 +29,10 @@ const KINDS = [['Lines', 0, 'Bands of colour that flow round the outlines.'], ['
   ['Blocks', 2, 'The walls become blocks that push out into the room, lit from the side.'], ['Lamp', 3, 'On a trunk, a bush, rocks: a lamp wanders round and the true form throws shadows. Needs a scan of the form, or outlines drawn by hand.'],
   ['Waves', 4, 'On a trunk, a bush, rocks: thick bands of light that bend over the true form.'], ['Crystals', 5, 'On a trunk, a bush, rocks: crystals grow out of the surface.'],
   ['Neon', 6, 'Only the real contours light up: thin lines, dashes, rosettes and rings, with soft fronts that switch their colours.'],
-  ['Neon in depth', 7, 'Lines along the true form: leaves from stem to tip, folds in the cloth, sparks that go behind the plant. Needs a scan of the room; it is worked out for a minute first.']];
+  ['Neon in depth', 7, 'Lines along the true form: leaves from stem to tip, folds in the cloth, sparks that go behind the plant. Needs a scan of the room; it is worked out for a minute first.'],
+  ['Shadows of light', 8, 'The room is dark, and the shadows of the real plants shine: a golden and a blue plant step out from behind them, wander and pass through each other. For a room measured with rig space.'],
+  ['Sanctuary', 9, 'The cloth opens on a hall of light, right from where you sit. For a room measured with rig space.'],
+  ['Two lamps', 10, 'Two lamps nobody sees, a golden and a blue one, wander through the room, and the plants\' shadows with them. For a room measured with rig space.']];
 const EYES = ['room_count', 'room_blink', 'room_watch', 'room_x', 'room_y'];
 
 function control(name) {
@@ -164,6 +168,7 @@ export function roomCard() {
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
     dressEl, dropRow(), changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
+    nfold('roomhall', 'SHADOWS AND SANCTUARY', 'mapping.room_hall', () => '', [...HALL.map(control), h('p', { class: 'dim hint', text: 'Brightness, speed and music are the ones above, Second lamp is under BLOCKS. Where you watch from: SEEN FROM; at 0 it is the place the room was scanned from. All three are also sources for a layer of the grid.' })]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
     nfold('roomdepth', 'NEON IN DEPTH', 'mapping.room_depth_neon', () => '', [...DEPTH.map(control), h('p', { class: 'dim hint', text: 'Brightness, colour, speed and music are the ones above. After a new scan or a change of the mapping the lines are worked out again, beside the show.' })]),
     nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), ...mudraPicker(), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),
