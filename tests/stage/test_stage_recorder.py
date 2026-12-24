@@ -357,6 +357,7 @@ def test_av_sync_through_the_analyser_tap_over_10_minutes_with_drift_and_a_gap(d
         stop.wait(5)
 
     src = LoopbackSource(an, log=lambda *a: None, capture=capture, tap_clock=lambda: now["t"])
+    src._apart.lag = float("inf")                          # (ten minutes in a moment: the analysis may be far behind)
     tap = rec.default_audio_factory("input", engine_audio=src)
     assert isinstance(tap, rec.TapSource)
     tap.add(sync.push)
@@ -474,6 +475,16 @@ def test_a_drifting_sound_card_is_followed_without_a_jump(ppm):
     x, off = track(60, lambda t: 0.003, drift=ppm * 1e-6)
     assert max(abs(o) for at, o in off if at > 2) < 0.012 and np.abs(pitch(x) - 440.0).max() < 1.1
     assert np.abs(np.diff(x)).max() < 0.0585
+
+
+def test_sound_that_comes_slower_and_slower_has_no_holes():
+    """A busy laptop, 2026-12-23: every block came, but only 70 in the time of 100. At a quarter second behind, a device that
+    had gone was assumed, and a quarter second of silence written into the music, again and again."""
+    late = lambda t: max(0.0, 0.3 * (t - 1.0)) if t < 4.0 else max(0.0, 0.9 - 2.0 * (t - 4.0))      # noqa: E731
+    x, off = track(12, late)
+    loud = np.abs(x[:11 * 48000]).reshape(-1, 480).max(1)
+    assert loud.min() > 0.9, f"silence at {np.nonzero(loud < 0.9)[0] / 100} s"
+    assert np.abs(pitch(x) - 440.0).max() < 1.1 and max(abs(o) for at, o in off if at > 1) < 0.012
 
 
 def test_a_device_that_goes_while_a_cut_waits_loses_no_sound():

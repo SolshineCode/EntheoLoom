@@ -584,15 +584,17 @@ class AudioSync:
       ahead    a block cannot come before it was heard, so the track IS too long: that much sound is left out at once, over
                a short crossfade. (A busy computer handed the start over late; the first `hold` s are kept back and placed
                by the least delayed block, but all of them may be late.)
-      behind   may only be a stretch of late blocks, which needs nothing. When it lasts `sure` windows, blocks were lost:
-               a hole of that length.
-    A device gap (d above `gap` s, or nothing at all for `gap` s, seen by tick) becomes silence."""
+      behind   may only be a stretch of late blocks, which needs nothing: a hole is worse to hear than sound that is a
+               little out. Only when it is over `lost` s for `sure` windows on end were blocks lost: a hole of that length.
+    A device gap (no block at all for `gap` s, seen by the next one or by tick) becomes silence. Blocks that come later and
+    later, but come, are none: taken for one, a busy laptop's recording had a quarter second of silence every second."""
 
     FADE = 480                                             # samples of a crossfade
 
-    def __init__(self, t0, sink, sr=SR, gap=0.25, soft=0.002, bend=0.002, hold=0.2, jump=0.03, sure=5):
+    def __init__(self, t0, sink, sr=SR, gap=0.25, soft=0.002, bend=0.002, hold=0.2, jump=0.03, lost=0.1, sure=5):
         self.t0, self.sink, self.sr = t0, sink, sr
         self.gap, self.soft, self.bend, self.jump, self.sure = gap * sr, soft * sr, bend, jump * sr, sure
+        self.lost, self.quiet, self.last = lost * sr, gap, t0        # `last`: when the last block came
         self.pos, self.align = 0, True
         self.m_cur, self.m_win, self.win_t = math.inf, None, None
         self.silence = 0
@@ -653,6 +655,7 @@ class AudioSync:
         n = len(a)
         if n == 0:
             return
+        came, self.last = t - self.last, t
         if self.held and t - self.held_t >= self.hold:
             self._place(t)
         if self.cut:
@@ -663,7 +666,7 @@ class AudioSync:
                 self._leave_out(t)
             return
         d = (t - self.t0) * self.sr - (self.pos + n)
-        if self.align or d > self.gap:
+        if self.align or (d > self.gap and came > self.quiet):
             self.align = True
             if not self.held:
                 self.held_t = t
@@ -679,7 +682,7 @@ class AudioSync:
             self.win_t = t
         if t - self.win_t >= 1.0:
             self.m_win, self.m_cur, self.win_t = self.m_cur, math.inf, t
-            self.behind = self.behind + 1 if self.m_win > self.jump else 0
+            self.behind = self.behind + 1 if self.m_win > self.lost else 0
             if self.behind >= self.sure:
                 self._hole(a, int(round(self.m_win)), t)
                 return
@@ -698,7 +701,7 @@ class AudioSync:
                 return
             self._place(now)
         behind = (now - self.t0) * self.sr - self.pos
-        if behind > self.gap * 1.2:
+        if behind > self.gap * 1.2 and now - self.last > self.quiet:
             if self.cut:                                   # the device went while sound was waiting for a cut
                 self._leave_out(now)
                 behind = (now - self.t0) * self.sr - self.pos
@@ -716,6 +719,22 @@ class AudioSync:
             self.pos = n_total
 
 
+class _Tap:
+    """A listener that must not wait for the analysis (stage.audio.LoopbackSource looks for `no_wait`). Equal to its function."""
+    no_wait = True
+
+    def __init__(self, fn):
+        self.fn = fn
+
+    def __call__(self, block, t):
+        self.fn(block, t)
+
+    def __eq__(self, other):
+        return self is other or self.fn == other
+
+    __hash__ = None
+
+
 class TapSource:
     """Subscribe to Stage's own capture thread (stage.audio.LoopbackSource.taps): one capture feeds both the analyser
     and the recorder, so what is heard in the file is what the picture reacted to. (The original's EngineTap.)"""
@@ -725,7 +744,7 @@ class TapSource:
 
     def add(self, fn):
         self.fns.append(fn)
-        self.source.taps.append(fn)
+        self.source.taps.append(_Tap(fn))
 
     def remove(self, fn):
         for lst in (self.fns, self.source.taps):
