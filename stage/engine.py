@@ -267,6 +267,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.figures = Desk(self, self.state_dir / "figures.json")       # figures that play with the room (stage.play)
         self.mapping.room.room_file = self.state_dir / "room3d.json"      # the measured room, put there by `entheoloom rig room --use`
         self.mapping.room.form_file = self.state_dir / "form.npz"        # the measured form of trunks and the like: `entheoloom rig form --use`
+        self.mapping.room.space_file = self.state_dir / "space.npz"      # the whole room, for the illusions: `entheoloom rig space --use`
         self.mapping.seen.set_ = lambda v: self.submit(dict(cmd="batch", cmds=[dict(cmd="set", path=f"comp/{k}", value=round(x, 4), adjust="live") for k, x in v.items()]))
         self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
@@ -1189,6 +1190,7 @@ class Engine(TimelineMixin, LooksMixin):
                         room.touches.touched(Touch(t.thing, t.x, t.y, t.how if t.how in ("knock", "drum", "land", "pluck", "brush") else "knock", t.much, t.who), t.answer)
                 x = x._replace(source=dict(x.source, show=show._replace(marks=())))
             out.append(x)
+        out = self._drop_hands(out, layers)
         if any(x.kind in _over.DRAWN for x in out) or room.cells is not None:
             if room.cells is None:
                 from .mapping.room_cells import Cells
@@ -1664,10 +1666,66 @@ class Engine(TimelineMixin, LooksMixin):
             self.transport.wall_done, room.gone = False, True
             self.comp.apply(dict(cmd="set", path="comp/room_on", value=0.0))
         room.bar = (self._plan.get("beat") or 0.0) / 4.0
+        room.drop.clock(self._plan.get("beat"), self.transport.bar_len, self.transport.bpm)
         room.frame(self._plan.get("room") or {}, dt, wall=wall, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
         if room.due is not None:
             self._put_on_look(room)
+        if room.drop.broke and room.drop.hands is not None and not room.drop.hands.get("sent"):      # the chosen hands are there already, unseen (_drop_hands): now they really play
+            room.drop.hands["sent"], at = True, self.comp.find_slot(room.drop.hands["uid"])
+            if at is not None:
+                self.transport.launch_cell(at[0], at[1], at[2], unit="now", transition=dict(kind="cut"))
+
+    def _cmd_drop(self, cid, c, ts):
+        """{unit?: bar 2bars 4bars 8bars phrase, on?}: the wall goes dark for the last two beats and bursts open on the next line, and hands come out on it (stage.mapping.drop). Again before that, or
+        with on false: taken back."""
+        room, unit, on = self.mapping.room, c.get("unit") or "bar", c.get("on")
+        waits = room.drop.left() is not None
+        if on is not None and not isinstance(on, bool):
+            raise ValueError("on is true or false")
+        if on is not None and on == waits:
+            return
+        if not waits:
+            if unit not in ("bar", "2bars", "4bars", "8bars", "phrase"):
+                raise ValueError("a drop lands on a bar, 2bars, 4bars, 8bars or a phrase")
+            if not self.tempo_state()["known"]:
+                raise ValueError("Drop: nobody knows yet where the bar is. Tap the tempo (TAP, then RESYNC on the one), or follow MIDI or Link")
+            hands = self._chosen_hands()
+            if hands is None and not room.on and not any(x.kind in ("neon", "blocks", "hands") for x in room.over):
+                raise ValueError("Drop: no look is on the wall. Switch the Room look on, or launch one of its clips")
+            room.drop.clock(self._plan.get("beat"), self.transport.bar_len, self.transport.bpm)
+            room.drop.press(self.transport._unit_len(unit), hands)
+        else:
+            room.drop.press()
+
+    def _chosen_hands(self):
+        """A cell with hands that is selected in the panel or cued, when none are out: dict(uid). They come out on a drop."""
+        room = self.mapping.room
+        if room.lean or room.cells is not None and room.cells.hands() or room.on and room.sweeps.hands.on:
+            return None
+        cells = [self._selection()[1]] + [[q.deck, i, q.column] for i, l in enumerate(self.comp.layers) for q in (self.transport._cued.get(l.uid),) if q is not None and q.deck is not None]
+        for at in cells:
+            s = self.comp.decks[at[0]].slots.get((at[1], at[2])) if at is not None else None
+            if s is not None and s.clip_id == "gen:room_hands":
+                return dict(uid=s.uid)
+        return None
+
+    def _drop_hands(self, out, layers):
+        """Adds the chosen hands to what lies over the wall, from the dark on: first unseen, while they find their place, then as they break through. Nothing is launched before the bar line."""
+        drop = self.mapping.room.drop
+        if drop.hands is None or drop.state not in ("dark", "open") or drop.t > 0.2 or any(x.uid == drop.hands["uid"] for x in out):
+            return out
+        at = self.comp.find_slot(drop.hands["uid"])
+        if at is None:
+            return out
+        from .mapping import room_layers as _over
+        i, s = at[1], at[3]
+        layer = next((l for l in layers if isinstance(l, dict) and l.get("layer") == i), {})
+        seen = drop.come is not None and drop.come[0] == "out" or drop.state == "open"
+        much = min(max(float(layer.get("opacity") or 0.0), 0.0), 1.0) if seen else 0.0031
+        x = _over.Item("hands", dict(clip_id=s.clip_id, uid=s.uid, gen=s.gen_values(0.0, {})), much, layer.get("blend") if layer.get("blend") in _over.BLENDS else "alpha", s.uid, i)
+        n = sum(y.layer <= i for y in out)
+        return [*out[:n], x, *out[n:]]
 
     def _cmd_figures(self, cid, c, ts):
         """{op, ...}: the Figures tab's working scene (stage.play.desk)."""
@@ -2030,11 +2088,6 @@ class Engine(TimelineMixin, LooksMixin):
             return
         for c in cmds:
             self._pilot_submit(c)
-        if self.mapping.room.play.on and any(c.get("cmd") == "go" for c in cmds):      # hands that play knock the new scene in
-            try:
-                self.mapping.room.play.ask("knock", when="bar")
-            except ValueError:
-                pass
         want = sp.wants_direction()
         hook = self.showpilot_ai
         if want is not None:
@@ -3527,6 +3580,7 @@ _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "t
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["fairy"])         # one act of a fairy (stage.mapping.fairies)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["room_go", "hands_play"])       # another Room look, through a transition (stage.transport.launch_look)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["drop"])          # the wall goes dark and bursts open on a bar line (stage.mapping.drop)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["mudra"])         # what the hands on the wall hold (stage.mapping.mudras)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)

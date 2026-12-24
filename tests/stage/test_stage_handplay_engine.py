@@ -13,7 +13,12 @@ from test_stage_things import room  # noqa: E402
 
 def furnished(env):  # noqa: F811
     m = env.mapping
-    m.command(dict(cmd="surf", op="replace", surfaces=json.loads(json.dumps(room().output().set.surfaces))))
+    rows, (w, h) = json.loads(json.dumps(room().output().set.surfaces)), m.output().size
+    for s in rows:                                                       # as large as this output: beside the mapped surfaces no hand plays
+        s["corners"] = [[x * w / 320, y * h / 200] for x, y in s["corners"]]
+        if "cut" in s:
+            s["cut"]["rings"] = [[[x * w / 320, y * h / 200] for x, y in r] for r in s["cut"]["rings"]]
+    m.command(dict(cmd="surf", op="replace", surfaces=rows))
     m.room.things = T.Finder(threaded=False)
     m.room.things.want(m.output().set)
     return m
@@ -21,6 +26,7 @@ def furnished(env):  # noqa: F811
 
 def test_switched_on_asked_and_chosen_by_one_command(env):  # noqa: F811
     m = furnished(env)
+    m.room.play.threaded = False                                         # this test runs faster than time
     send(env, dict(cmd="hands_play", on=True, do="knock", at="back wall"))
     base = env.comp.bank.base
     assert base("room_play") == 1.0 and base("room_on") == 1.0 and base("room_kind") == 6.0 and errors(env) == []
@@ -28,6 +34,7 @@ def test_switched_on_asked_and_chosen_by_one_command(env):  # noqa: F811
         run(env)
         if m.room.play.log:
             break
+    assert m.room.play.log, (m.room.play.error, m.room.play.plans, m.room.play.asked, [o.x[18] for o in m.room.sweeps.hands.each])
     assert m.room.play.log[0][1] == "knock" and m.room.play.log[0][2] == 1
     assert "hands play with the room" in m.packet()["facing"] and "Back wall" in m.packet()["facing"]
     send(env, dict(cmd="hands_play", things=["pot", "small leaf"]))

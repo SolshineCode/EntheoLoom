@@ -28,6 +28,34 @@ def test_the_panel_knows_every_control_with_its_range_and_words():
     assert set(re.findall(r"(\w+): '", words.split("LOOK_WORDS = {")[1].split("}")[0])) == set(R.LOOKS)
 
 
+def test_browser_a_room_look_that_the_map_does_not_show_says_so_and_one_button_dresses_everything(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    for _ in range(3):
+        mock.submit(dict(cmd="surf", op="add"))
+    looks = lambda: [s.get("look", "auto") for s in map_surfaces(mock)]
+    assert tw(lambda: len(map_surfaces(mock)) == 3)
+    row = page.locator('[data-ui="mapping.room_dress"]')
+    for s in map_surfaces(mock)[1:]:
+        mock.submit(dict(cmd="surf", op="set", id=s["id"], look="film"))
+    assert tw(lambda: looks() == ["auto", "film", "film"])
+    page.wait_for_timeout(700)
+    assert row.is_hidden(), "nothing to say while the room look is off"
+    page.get_by_role("button", name="Flowing lines on the mapping").click()
+    page.get_by_role("button", name="Room shows neon in depth").click()
+    row.wait_for(state="visible")
+    assert "2 surfaces of 3 have a look of their own" in row.inner_text() and "film" in row.inner_text()
+    assert looks() == ["auto", "film", "film"], "nothing is changed unasked"
+    row.get_by_role("button", name="Let the room look dress everything").click()
+    assert tw(lambda: looks() == ["auto"] * 3)
+    row.get_by_role("button", name="Back to their own looks").click()
+    assert tw(lambda: looks() == ["auto", "film", "film"])
+    assert tw(lambda: "2 surfaces of 3" in row.inner_text())
+    for s in map_surfaces(mock)[1:]:
+        mock.submit(dict(cmd="surf", op="set", id=s["id"], look="auto"))
+    row.wait_for(state="hidden")
+    assert not bad, bad
+
+
 def slide(page, label, value):
     page.get_by_label(label, exact=True).evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }", str(value))
 
@@ -139,6 +167,23 @@ def test_browser_ready_looks_the_rise_and_the_brick_wall_as_a_transition(browser
     page.close()
 
 
+def test_browser_the_drop_is_one_button_that_counts_and_takes_it_back(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    drop = page.locator('[data-ui="mapping.drop"] .btn')
+    assert drop.inner_text() == "Drop" and drop.get_attribute("aria-pressed") == "false" and "two beats" in drop.get_attribute("title")
+    n = len(mock.log)
+    drop.click()
+    assert tw(lambda: drop.inner_text() == "DROP in 4 beats" and drop.get_attribute("aria-pressed") == "true")
+    if os.environ.get("STAGE_SEEN"):
+        page.locator('section[aria-label="Room look"]').screenshot(path=os.path.join(os.environ["STAGE_SEEN"], "drop_button.png"))
+    drop.click()
+    assert tw(lambda: drop.inner_text() == "Drop" and drop.get_attribute("aria-pressed") == "false")
+    assert [c["cmd"] for c in mock.log[n:] if c["cmd"] == "drop"] == ["drop", "drop"]
+    assert tw(lambda: drop.get_attribute("data-midi") == "drop"), "it can be learned to a pad like GO"
+    assert not bad, bad
+    page.close()
+
+
 def test_browser_another_look_behind_the_wall_and_one_that_a_column_brings(browser, fresh):  # noqa: F811
     mock, page, bad = page_of(browser, fresh)
     n = len(mock.log)
@@ -192,7 +237,7 @@ def test_browser_hands_that_play_the_switch_one_action_and_the_things(browser, f
     assert tw(lambda: len(map_surfaces(mock)) == 2)
     a, b = (s["id"] for s in map_surfaces(mock))
     card = page.get_by_role("region", name="Room look", exact=True)
-    card.get_by_text("HANDS PLAY", exact=True).click()
+    card.get_by_text("HANDS PLAY (TRIAL)", exact=True).click()
     sw = card.get_by_role("button", name="Hands play with the room", exact=True)
     sent = lambda: [{k: v for k, v in c.items() if k in ("on", "things", "do", "at", "when")} for c in mock.log if c["cmd"] == "hands_play"]
     sw.click()

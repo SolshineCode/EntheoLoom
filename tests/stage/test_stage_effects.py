@@ -494,7 +494,7 @@ def test_generators_are_listed_in_meta_with_ids():
     assert fx.gen_name("gen:rings") == "rings" and fx.gen_name("gen:nope") is None and fx.gen_name("rings") is None
 
 
-@pytest.mark.parametrize("name", sorted(set(fx.GENERATORS) - {"text", "room_scene", "room_neon", "room_blocks", "room_hands"}))          # these draw nothing until something is typed or a scene is in the cell: test_stage_text_gl, test_stage_play_gl, test_stage_room_cells
+@pytest.mark.parametrize("name", sorted(set(fx.GENERATORS) - {"text", "room_scene", "room_neon", "room_blocks", "room_hands", "room_shadows", "room_sanctuary", "room_lamps"}))          # these draw nothing until something is typed or a scene is in the cell: test_stage_text_gl, test_stage_play_gl, test_stage_room_cells
 def test_every_generator_draws_without_the_clip_cache(env, name):
     cache = env["cache"]
     n_want = len(cache.wanted)

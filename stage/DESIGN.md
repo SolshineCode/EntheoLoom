@@ -1006,6 +1006,7 @@ an edit that changes nothing is not an error and is not an undo step.
 | `dup` | `id` | a copy 24 px down right, its own colour, selected |
 | `remove` | `id` | the last one may go too (no surfaces = unmapped picture) |
 | `clear` | | remove every surface (one undo step) |
+| `dress` | `on` | true: every surface shows the room look (`look` auto) and its own choice is kept beside it as `look_own`; false: each has its own again. One undo step; the choice is saved with the mapping. Never done unasked |
 | `rename` | `id`, `name` (1..40) | |
 | `move` | `id`, `to` (0..63) | draw order |
 | `select` | `id` | not an undo step |
@@ -1103,14 +1104,18 @@ Three parts that know little of each other:
 - `handplay.py`: `ACTS`, each a function of the seconds since its first contact (knock, stroke, drum, press, pinch, draw, hold, throw), and `Player`, which chooses who, what, where and
   when. A reach begins early enough for the contact to fall on the beat; the hands take turns; phrases of 3 to 5 acts end in a rest.
 
-**The fingertip is where the light answers.** `Player.placed` lays the hand down by its fingertip, from the bones as they are bent in that frame, on the projector's own ray through the
-target. `_whole` chooses the direction (16 of them), and a smaller hand if need be, so that the hand is whole in the picture. Hands always pass in front of what is drawn in neon; with the
-block wall the things keep the film, so they lie before the hands.
+**An arm, not a hand that is put somewhere** (`arm.py`). For every act the arm comes out of the wall at one place, reaches the thing with its fingertip in one curve, and goes back in. The arm is
+built from the wall outwards: that place, a straight forearm that slides and swings, a wrist (50 degrees at most, 15 sideways), the hand. `solve` finds the posture that brings the fingertip to the
+target exactly; there is one or there is none. `Player._root_for` looks for a place in a bare wall from which the act can be done as a person would, seen whole and in front of everything, and
+`_rehearsed` tries the whole act in thought: posture, picture, other walls, haste. If nothing fits, another target, the other hand, or nothing. Hands that moved freely go into the wall first.
+`tests/stage/anatomy.py` watches the drawn hands from outside in five rooms and says in how many frames they did what no person could.
+
+**The print of a palm** is the drawn hand itself, taken at the moment it touches (`Touch.shape`, `Neon.stamped`), as soft light that fades.
 
 **A person's own hands** (`Hands.live`) touch too: index and middle fingertip that come onto a thing, and a quick tap towards the wall. Hand play leaves a hand alone that `live` moves.
 
 **Command** `hands_play`: `{on?: bool, things?: [names or ids; [] all], do?: action, at?: thing, when?: now|beat|bar|phrase, hand?: left|right}`. `do` asks for one act, soon. The chosen
-things are kept in the mapping's file (`play_with`). `stage_hands_play` is the same for agents; the Full show, while it runs and the hands play, has them knock when it launches a scene.
+things are kept in the mapping's file (`play_with`). `stage_hands_play` is the same for agents. Hand play is on trial: no pilot switches it on or asks for an act, and the assistant only when the operator does.
 
 ### The room in 3D (`stage/rig/roomfit.py`, `roomout.py`)
 
@@ -1120,6 +1125,25 @@ each step; plain numpy). It starts from the lenses that make each view's epipola
 shows what the model cannot explain. It raises `TooLittle` for one view, one flat wall, or webcams under `APART` degrees apart. `measure` adds flat parts, square walls, points
 and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
 picture at the projector pixel's own place.
+
+### Illusions on a measured room (`stage/mapping/illusions.py`, `sanctuary.py`, `illusion_room.py`; `stage/rig/space.py`)
+
+Three Room looks, `room_kind` 8, 9 and 10 (the shader's looks 19 to 21), also sources of the grid (`gen:room_shadows`, `gen:room_sanctuary`, `gen:room_lamps`).
+
+**Shadows of light** (`illusions.turned`). What the eye believes: the shadows of the real plants are alive and shine. Two lamps that nobody sees begin at the lens, where every shadow hides behind its own thing, and part slowly. Each has its own shadow map of the measured surface, with how much each spot belongs to
+a plant beside the distance; what a lamp cannot reach because a plant stands before it is lit, all else is dark. Which spot of which leaf that is, is known, so the leaf's veins are in its shadow, and light climbs through them from the foot. The dark room is the point: the projector's own shadows cannot be seen
+where there is no light for them to stop.
+
+**Two lamps** (`illusions.settings`). The same lamps and shadows the usual way round: the light every spot gets is worked out for its slope, with the projector's own fall-off taken out. The projector's own shadows stay black, and among lit walls they are the strongest thing in the picture; that is why the other one was made.
+
+**Sanctuary.** What the eye believes: the cloth is a door, and behind it lies a hall. For each pixel the ray from the viewer's seat through the real spot on the cloth is followed into nine arches. It is right from ONE place: with `room_seen` 0 the place the scan was made from, up to 1 the place set with `room_vx`, `room_vy`,
+`room_vz`. It opens in the surface whose `role` is `cloth`. `room_sway` moves the view a little by itself, so that near and far part. Things whose outline is mapped, that are green and that the picture does not cut off are plants (`illusions.plants`, two at most): light runs up in their stems and veins (`room_plants`).
+A leaf before the door stays dark, with a thin line of light on the cloth round it.
+
+**The room.** `<state>/space.npz`, from `entheoloom rig space SCAN SCAN ... --use`: a form file (`forms.load` reads it) with, beside it, how each spot gives light back, the flat walls and the seat. Private, like the scans; it is never saved with a show. `illusion_room.Source` joins it with the map in a thread; until it is
+ready, in Lean Mode, on other windows and without the file the film is shown, and the log says what is missing.
+
+**What counts as good** is measured (`looking.py`, the tests): the share of dark, nothing burnt out, detail in three sizes, how much moves from one frame to the next. With the flash limiter on, the music moves both looks less.
 
 ### Room looks as layers (2026-12-23; built so far: steps 1 and 2)
 
@@ -1154,6 +1178,10 @@ strength by at most its whole range a second (`room_cells.CALM`). Looks are laid
 6. **Films above a look, as the grid shows them.** What it takes: the grid is cut where films and looks alternate; every group of films above a look is rendered by itself, on black with its alpha kept (today the program picture has none that means anything after the last layer), carried onto the surfaces with that alpha, and
    laid over the looks below it. So for each such group one more pass of the compositor and one more surface pass, two more pictures in the program's size, a surface shader that hands alpha on (soft edges, cut-outs, borders), and the show's effects, soft highlights and the flash limiter moved behind the last group, or they would see
    only the lowest. Effect layers then work on their group and what lies below. One extra group a frame is probably what a small card can carry. The mark in the panel goes away where the order is kept.
+
+**The drop** (`drop.py`, command `drop`, `{unit?, on?}`): the wall goes dark for the last two beats and bursts open on the next line. It draws nothing: it takes hold of how far the phrase is open (`Sweeps.act`), which neon and the blocks of a cell follow anyway; looks without a phrase follow with their brightness (`Drop.light`). It lets go
+where the phrase is wide open by itself, so the change-over is not seen. Its time stands in a freeze, and a bar line that passed meanwhile is not made up for off the beat. Hands follow `Drop.come` (in, then out so that the fingers break through on the line). Hands that are only chosen get a cell in the dark, unseen, so that they have found
+their place (`Hands.ready`), and are launched on the line: before that there is nothing to take back.
 
 **Limits.** At most 4 room looks a frame; the upper ones stay (`room.left_out` knows the others; the panel does not say it yet). Looks and figures are on the main output only; preview and recordings do not have them. Without such a cell nothing of this is computed, compiled or
 drawn. **Cost** on the graphics card at 1920 x 1080 (GTX 1650 Ti Max-Q, off screen, a measured room): film alone 0.9 ms, with neon 2.2, with the wall of blocks 3.9, with the hands 5.1. The frame time in the running program is not measured yet.
@@ -1194,6 +1222,12 @@ layout, the texture and the meaning of missing cells are at the top of `forms.py
 
 Drawing: `shape` (this frame's form, at the form's size), then the look for the whole window, handed to `room_form` in the surface pass. `lamp` marches towards the lamp in the projector's own depth picture. `crystals` writes one texel a crystal (place, axis, height) and draws
 them as instanced triangles with 4 samples; for the lamp each pixel asks the eight neighbours. Heights follow the slow loudness and not the kick: with the kick, the edges of tall crystals passed over the same spots 3.5 times a second. Measured at 1920 x 1080 on a GTX 1650 Ti, form over the whole picture: lamp 3.2 ms, waves 0.9, crystals 4.9.
+
+**Neon in depth** (`room_kind` 7, the surface look `depth`, shader number 18; `relief.py`, `strokes.py`, `depthneon.py`, `depthsource.py`). `relief` makes height, facing, flow (the direction in which the facing changes least), steps and thickness from a form and
+the room's walls, on the form's cells. `strokes` turns them and the mapping's outlines into one table of short pieces: rims, leaves (lines at constant shares of a long leaf's width; in a leaf with lobes the shortest ways from the stem to the rim), folds in three scales, height lines, and
+threads whose own distance is the wall's and which are hidden where something is nearer. `depthneon` draws them as instanced capsules with MAX blending (tubes that cross do not add up), over nearly dark bodies, with three widths of glow. All clocks are phases from outside: `State.passed`
+counts waves by the music's bars and does not jump when the clock does. The working out takes a minute of a core, so `depthsource.Source` starts a program of its own below normal priority and keeps the result in `<state>/depth_lines.npz` under a key of scan, outlines and version. It reads
+`<state>/space.npz` first (with the walls), else `form.npz`, else it guesses.
 
 `quick.careful` is `scan.scan` with a time limit; `quick.scan` is the one for a wind: `Steady` is a `Shooter` that never throws a photo away. 42 pictures: stripes with their inverse, white and black three times. `evened` finds each row's gain in the four waves from opposite waves adding up alike and
 divides the bands out. `moved` is judged row by row against what the rest of the row does. `judge` gives the reasons for a NO; `rig form` then keeps the former `form.npz`. `sim_yard.Yard` is the simulated trunk, bush and rock.

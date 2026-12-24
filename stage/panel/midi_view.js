@@ -39,7 +39,7 @@ const cancelLearn = () => cmd({ cmd: 'midi_learn', target: null });
 
 // Elements that act, so they can be learned by right-click or a long press, and pulse while learning.
 const STAMPS = [['button.go', 'go'], ['.gorow .cancel', 'cancel'], ['[data-ui="midbar.tap"]', 'tap'], ['[data-ui="midbar.resync"]', 'resync'],
-  ['.btn.black', 'blackout'], ['#adjust .adj-mode', 'adjust_toggle']];
+  ['[data-ui="mapping.drop"] .btn', 'drop'], ['.btn.black', 'blackout'], ['#adjust .adj-mode', 'adjust_toggle']];
 function stamp() {
   for (const [sel, target] of STAMPS) for (const el of document.querySelectorAll(sel)) if (el.dataset.midi !== target) el.dataset.midi = target;
   const ug = document.querySelectorAll('[data-ui="midbar.undo"] .btn');

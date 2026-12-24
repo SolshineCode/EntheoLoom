@@ -57,9 +57,9 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
-_ROOM_PANEL = frozenset(("room_across", "room_act", "room_big", "room_blink", "room_block", "room_colours", "room_count", "room_dash", "room_depth", "room_edge", "room_fine", "room_from",
+_ROOM_PANEL = frozenset(("room_sway", "room_plants", "room_across", "room_act", "room_big", "room_blink", "room_block", "room_colours", "room_count", "room_dash", "room_depth", "room_edge", "room_fine", "room_from",
                          "room_front", "room_gap", "room_hand_apart", "room_hand_big", "room_hand_life", "room_hand_reach", "room_hand_skin", "room_hand_turn", "room_hand_y", "room_kind",
-                         "room_lift", "room_light2", "room_light_x", "room_light_y", "room_metal", "room_mix", "room_pattern", "room_px", "room_py", "room_ripple", "room_rise_again",
+                         "room_far", "room_lift", "room_near", "room_pass", "room_pass_bars", "room_light2", "room_light_x", "room_light_y", "room_metal", "room_mix", "room_pattern", "room_px", "room_py", "room_ripple", "room_rise_again",
                          "room_rise_hold", "room_rise_s", "room_size", "room_stand", "room_sweep_at", "room_tint", "room_true", "room_turn", "room_vx", "room_vy", "room_vz", "room_walls",
                          "room_watch", "room_wave", "room_width", "room_x", "room_y",
                          *(c[0] for c in _room._play.CONTROLS)))      # hand play: the command hands_play says it all
@@ -146,8 +146,9 @@ COMMANDS = {
     "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
     "room_go": _e("transport", "another room look, {room_kind: 1}", "look", "unit transition"),
+    "drop": _e("transport", "dark, then open; only if asked", "", "unit", adjust=False),
     "fairy": _e("transport", "act " + "|".join(_fairies.WISHES) + "; at, to: things (big leaf); when now|beat|bar|phrase", "act", "at to when"),
-    "hands_play": _e("transport", "touch things: knock stroke drum press pinch draw hold throw", "", "on things do at when hand"),
+    "hands_play": _e("transport", "TRIAL, if asked: touch things: knock stroke drum press pinch draw hold throw", "", "on things do at when hand"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
     "cancel": _e("transport", "drop the cue and anything waiting to launch"),
     "launch_cell": _e("transport", "launch one cell on the next `unit` boundary (no unit: the clip's, column's or global one); op down|up for gate clips", "deck layer column", "unit transition op"),
@@ -339,7 +340,17 @@ def asks_for_hands(text):
 
 def hands_needs_ask(c):
     """Is this a `livehands` command that needs the operator's ask? All of them, except asking for the camera."""
+    if isinstance(c, dict) and c.get("cmd") == "hands_play":                # on trial: only when the operator asks for it
+        return True
     return isinstance(c, dict) and c.get("cmd") == "livehands" and not (c.get("ask") is True and set(c) <= {"cmd", "ask", "g"})
+
+
+_DROP_WORDS = re.compile(r"\bdrop\b|\bburst", re.I)
+
+
+def asks_for_drop(text):
+    """True when the operator's own words ask for a drop (the only time the assistant may press it)."""
+    return isinstance(text, str) and bool(_DROP_WORDS.search(text))
 
 
 def handlers():
@@ -1250,16 +1261,16 @@ def build_manual():
     for c in (c for c in _room.CONTROLS[1:] if c[0] not in _ROOM_PANEL):         # the rest is set by eye, in the panel
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
     ranges.pop("0..1", None)
-    add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
-        + ". Faces and hands look at the audience (room_seen). Unless asked, room_across, room_hand_turn 0, room_turn < 0.5. room_hands ends room_shape.")
+    add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon 7 depth 8 shadows 9 hall 10 lamps, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
+        + ". Faces, hands look at the audience (room_seen). Unless asked, across, hand_turn 0, turn < 0.5. room_hands ends room_shape.")
     add("Fairies: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")
     add("## EFFECTS (fx_add type=<name>; target layer/<i> or clip/<d>/<l>/<c>; at most "
         f"{_md.MAX_EFFECTS} per owner)")
-    add("Every effect also has mix (=1): how much it shows. A control with no range runs 0..1. rgb = three controls "
-        "r g b 0..1 (with a prefix or number: dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
+    add("Every effect also has mix (=1): how much. No range means 0..1. rgb = three controls "
+        "r g b 0..1 (dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
     L.extend(_fmt_group(_fx.EFFECTS, lambda k: k, effect_meaning, compact=True))
     gens = getattr(_fx, "GENERATORS", None)
     if isinstance(gens, dict) and "slot_from_generator" in h:
@@ -1280,20 +1291,20 @@ def build_manual():
         else:
             L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
         if looks:
-            add(", ".join(looks) + ": a Room look as a clip, controls without room_")
+            add("room_X (" + " ".join(k[5:] for k in looks) + "): Room looks as clips; no room_")
     if "slot_from_model" in h:
         add("model looks 0..1: " + "; ".join(f"{k} {v}" for k, v in _MODEL_MEAN.items()))
         add("own_colors 1 shows a model's file colours and its photo texture; a skin replaces them")
     mo = getattr(_fx, "MOTIONS", None)
     if isinstance(mo, dict) and "slot_motion" in h:
         add("")
-        add("## MOTIONS (slot_motion kind=<name> moves a clip about; controls at clip/<deck>/<layer>/<column>/motion/<ctl>)")
+        add("## MOTIONS (slot_motion kind=<name> moves a clip; controls at clip/<deck>/<layer>/<column>/motion/<ctl>)")
         for k, v in mo.items():
             add(f"- {k}: {v.get('label', '')}. " + "; ".join(_fmt_param(p, "x").split(":")[0] for p in v["params"]))
         names = {p.name for v in mo.values() for p in v["params"]}
         add("motion controls: " + "; ".join(f"{n} = {meaning(n, 'motion:x')}" for n in sorted(names) if meaning(n, "motion:x")))
     add("")
-    add("## SELECTIONS (an effect or key on a part of the picture: fx_select / layer_select kind=<name>; controls under .../sel/)")
+    add("## SELECTIONS (for part of the picture: fx_select / layer_select kind=<name>; controls under .../sel/)")
     L.extend(_fmt_group(_fx.SELECTIONS, lambda k: f"sel:{k}", lambda k: _SEL_WHAT.get(k, "")))
     add("")
     if any(n.startswith("tl_") for n in h):
@@ -1997,6 +2008,8 @@ class Assistant:
                     raise _Bad("flying by hand is switched on, moved or set up only when your request asks for it")
                 if hands_needs_ask(c) and not asks_for_hands(entry.get("text", "")):
                     raise _Bad("what the hands do is changed only when your request is about hands or gestures")
+                if c.get("cmd") == "drop" and c.get("on") is not False and not asks_for_drop(entry.get("text", "")):
+                    raise _Bad("the drop is pressed only when your request asks for it")
                 if c.get("cmd") == "copilot" and c.get("on") is True and not asks_for_copilot(entry.get("text", "")):
                     raise _Bad("the co-pilot is switched on only when your request asks for it")
                 if theme_needs_ask(c) and not asks_for_theme(entry.get("text", "")):

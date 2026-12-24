@@ -222,7 +222,7 @@ def test_hands_touch_with_their_fingertips_and_the_scene_hears_of_it(eng):
     eng.go(frames=120)
     eng.go(F("fire", rule="r1", where="wall"))
     seen = []
-    for _ in range(240):
+    for _ in range(420):                                                 # the hands go into the wall, and one comes out where it can reach
         eng.go(frames=1)
         seen += [m for m in shown(eng)[0]["show"].marks if m.age == 0.0]
     assert seen and all(m.how == "knock" and m.answer == "glow" and 0 < m.x < 1 for m in seen)

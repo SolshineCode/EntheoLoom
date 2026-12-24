@@ -9,17 +9,20 @@ draws or needs a graphics card.
 import math
 from typing import NamedTuple
 
-LOOKS = {"gen:room_lines": "lines", "gen:room_eyes": "eyes", "gen:room_blocks": "blocks", "gen:room_neon": "neon", "gen:room_hands": "hands"}
+LOOKS = {"gen:room_lines": "lines", "gen:room_eyes": "eyes", "gen:room_blocks": "blocks", "gen:room_neon": "neon", "gen:room_hands": "hands", "gen:room_shadows": "shadows", "gen:room_sanctuary": "sanctuary", "gen:room_lamps": "lamps"}
 FIGURES = "gen:room_scene"
-DRAWN = ("neon", "blocks", "hands")                  # the looks a cell can hold so far
-KIND = dict(lines=0, eyes=1, blocks=2, neon=6, hands=6)      # their room_kind
+DRAWN = ("neon", "blocks", "hands", "shadows", "sanctuary", "lamps")                  # the looks a cell can hold so far
+KIND = dict(lines=0, eyes=1, blocks=2, neon=6, hands=6, shadows=8, sanctuary=9, lamps=10)      # their room_kind
 _ALL = ("strength", "hue", "range", "music", "speed")
 CONTROLS = dict(                                     # a cell's controls: the Room look's, without `room_`; a number is this cell's own default
     neon=dict.fromkeys(_ALL + ("size", "width", "fine", "dash", "pattern", "act", "sweep", "sweep_at", "lift")),
     blocks=dict(dict.fromkeys(_ALL + ("depth", "shape", "big", "px", "py", "front", "across", "stand", "colours", "metal", "turn", "ripple", "watch", "x", "y", "light_x", "light_y", "light2", "act")), block=0.05, gap=0.3, strength=0.6),
-    hands=dict(dict.fromkeys(_ALL + ("size", "width", "act", "sweep", "hand_big", "hand_reach", "hand_apart", "hand_y", "hand_turn", "hand_life", "hand_skin")), hands=2))
+    hands=dict(dict.fromkeys(_ALL + ("size", "width", "act", "sweep", "hand_big", "hand_reach", "hand_apart", "hand_y", "hand_turn", "hand_life", "hand_skin")), hands=2),
+    shadows=dict.fromkeys(("strength", "hue", "music", "speed", "light2")),
+    lamps=dict.fromkeys(("strength", "hue", "music", "speed", "light2")),
+    sanctuary=dict.fromkeys(("strength", "music", "speed", "sway", "plants")))
 WHOLE = ("hands", "hand_skin", "pattern", "shape")   # these count in whole steps
-LABELS = dict(neon="Room: neon lines", blocks="Room: wall of blocks", hands="Room: hands")
+LABELS = dict(neon="Room: neon lines", blocks="Room: wall of blocks", hands="Room: hands", shadows="Room: shadows of light", lamps="Room: two wandering lamps", sanctuary="Room: sanctuary")
 BLENDS = ("alpha", "add", "screen", "multiply")      # what can be done over the finished picture; any other covers, as alpha does
 ANSWER = ("blocks", "neon")                          # looks that answer a touch with a light of their own (stage.mapping.touches)
 UNDERNEATH = "underneath"                            # the Room look of the whole show, which lies below them all

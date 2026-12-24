@@ -748,12 +748,14 @@ def test_upload_works_with_a_pixel_unpack_buffer_left_bound(ctx, loader, media):
 
 def test_a_stale_gl_error_from_someone_else_does_not_fail_a_clip(ctx, loader, media):   # H1
     from OpenGL import GL as gl
+    from stage import gpu_wait
+    enable = gpu_wait.LOAD(gpu_wait.library_name()).glEnable
     c = ClipCache(ctx, loader)
     try:
         c.want("a", media["long"])
         t0 = time.time()
         while c.status("a").state == "loading":
-            gl.glEnable(0xDEADBEEF)                          # leaves GL_INVALID_ENUM set
+            enable(0xDEADBEEF)                               # leaves GL_INVALID_ENUM set (past PyOpenGL, whose own check may be on when another test came first)
             c.service()
             assert time.time() - t0 < 20
         assert c.status("a").state == "ready", c.status("a")
