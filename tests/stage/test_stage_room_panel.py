@@ -28,6 +28,34 @@ def test_the_panel_knows_every_control_with_its_range_and_words():
     assert set(re.findall(r"(\w+): '", words.split("LOOK_WORDS = {")[1].split("}")[0])) == set(R.LOOKS)
 
 
+def test_browser_a_room_look_that_the_map_does_not_show_says_so_and_one_button_dresses_everything(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    for _ in range(3):
+        mock.submit(dict(cmd="surf", op="add"))
+    looks = lambda: [s.get("look", "auto") for s in map_surfaces(mock)]
+    assert tw(lambda: len(map_surfaces(mock)) == 3)
+    row = page.locator('[data-ui="mapping.room_dress"]')
+    for s in map_surfaces(mock)[1:]:
+        mock.submit(dict(cmd="surf", op="set", id=s["id"], look="film"))
+    assert tw(lambda: looks() == ["auto", "film", "film"])
+    page.wait_for_timeout(700)
+    assert row.is_hidden(), "nothing to say while the room look is off"
+    page.get_by_role("button", name="Flowing lines on the mapping").click()
+    page.get_by_role("button", name="Room shows neon in depth").click()
+    row.wait_for(state="visible")
+    assert "2 surfaces of 3 have a look of their own" in row.inner_text() and "film" in row.inner_text()
+    assert looks() == ["auto", "film", "film"], "nothing is changed unasked"
+    row.get_by_role("button", name="Let the room look dress everything").click()
+    assert tw(lambda: looks() == ["auto"] * 3)
+    row.get_by_role("button", name="Back to their own looks").click()
+    assert tw(lambda: looks() == ["auto", "film", "film"])
+    assert tw(lambda: "2 surfaces of 3" in row.inner_text())
+    for s in map_surfaces(mock)[1:]:
+        mock.submit(dict(cmd="surf", op="set", id=s["id"], look="auto"))
+    row.wait_for(state="hidden")
+    assert not bad, bad
+
+
 def slide(page, label, value):
     page.get_by_label(label, exact=True).evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }", str(value))
 

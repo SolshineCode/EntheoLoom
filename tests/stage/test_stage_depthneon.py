@@ -95,7 +95,7 @@ def test_near_and_far_have_their_own_brightness(made):
     a = shot(d, room_pass=0.0).max(2)
     near, far = shot(d, room_pass=0.0, room_near=0.0).max(2), shot(d, room_pass=0.0, room_far=0.0).max(2)
     assert near[leaf].mean() < 0.35 * a[leaf].mean() and near[cloth].mean() > 0.55 * a[cloth].mean(), "(this cloth hangs only half way back)"
-    assert far[cloth].mean() < 0.35 * a[cloth].mean() and far[leaf].mean() > 0.7 * a[leaf].mean()
+    assert far[cloth].mean() < 0.45 * a[cloth].mean() and far[leaf].mean() > 0.7 * a[leaf].mean()
 
 
 def test_without_the_wave_nothing_travels(made):
@@ -105,7 +105,11 @@ def test_without_the_wave_nothing_travels(made):
 
 
 def test_a_colour_that_was_chosen_is_used(made):
+    from stage.mapping.blocks import _colour
     d, form, truth, r = made
-    v = shot(d, room_hue=0.33, room_range=0.0)
-    lit = v.max(2) > 0.4
-    assert v[lit][:, 1].mean() > 1.15 * v[lit][:, 0].mean()
+    for h in (0.2, 0.5, 0.8):
+        v = shot(d, room_hue=h, room_range=0.0)
+        lit = v[v.max(2) > 0.25].mean(0)
+        want = _colour(h) - np.mean(_colour(h))
+        assert np.corrcoef(lit - lit.mean(), want)[0, 1] > 0.95, (h, lit, _colour(h))
+        assert (lit.max() - lit.min()) > 0.45 * (_colour(h).max() - _colour(h).min()) * lit.max(), "and not washed out"

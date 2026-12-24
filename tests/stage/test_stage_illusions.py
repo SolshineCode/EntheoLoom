@@ -188,17 +188,20 @@ def green(what):
 
 
 def test_turned_round_the_shadow_itself_is_the_light_and_lies_where_geometry_puts_it(shine):
+    import cv2
     f, what = IR.room(("card",))
-    lamp = LAMP
-    a = L.light(shine(I.space(f, plant=green(what)), lamp=lamp, over=dict(size=(0.004, 0.004))))
-    q = corners_of_the_shadow(lamp, what["card"])
-    (x0, y0), (x1, y1) = q.min(0), q.max(0)
-    real = np.repeat(np.repeat(what["card"], 2, 0), 2, 1)
-    yes = (a > 0.4 * np.median(a[int(y0) + 20:int(y1) - 20, int(x0) + 20:int(x1) - 20])) & ~real
-    ys, xs = np.nonzero(yes)
-    larger = (IR.WALL_Z - lamp[2]) / (IR.CARD["z"] - lamp[2])
-    off = np.array([xs.min() - x0, xs.max() + 1 - x1, ys.min() - y0, ys.max() + 1 - y1])
-    assert np.abs(off).max() < max(3.0, 0.8 * IR.STEP * larger), off.round(1)
+    a = L.light(shine(I.space(f, plant=green(what)), lamp=LAMP, over=dict(size=(1e-5, 1e-5))))      # a point: no soft edge
+    q = corners_of_the_shadow(LAMP, what["card"])
+    want = cv2.fillPoly(np.zeros(a.shape, np.uint8), [np.round(q * 16).astype(np.int32)], 1, cv2.LINE_8, 4) > 0
+    got = a > 0.10 * a.max()
+    near = lambda m, d: cv2.dilate(m.astype(np.uint8), np.ones((2 * d + 1,) * 2, np.uint8)) > 0
+    real = near(np.repeat(np.repeat(what["card"], 2, 0), 2, 1), 8)                 # no light of ours falls there, and the scan knows the card's edge to a cell only
+    larger = (IR.WALL_Z - LAMP[2]) / (IR.CARD["z"] - LAMP[2])
+    d = int(np.ceil(max(3.0, 0.8 * IR.STEP * larger)))
+    assert (want & ~real).sum() > 20000
+    assert not (got & ~near(want, d) & ~real).any(), "no light outside the shadow"
+    rim = want & near(~want, 1)
+    assert (near(got, d) | real)[rim].mean() > 0.98, "and it reaches its edge everywhere"
 
 
 def test_turned_round_the_room_is_dark_and_the_projectors_own_shadows_cannot_be_seen(shine):
