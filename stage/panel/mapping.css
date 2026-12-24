@@ -170,3 +170,26 @@
 .mudra-name { font-size: 11px; white-space: normal; text-align: center; }
 .mudra-own { position: relative; display: inline-flex; }
 .mudra-x { position: absolute; right: 0; top: 0; min-width: 28px; min-height: 28px; padding: 0; }
+
+/* the Picture check: seven lights, each with a sign and a word */
+.pc{margin:8px 0}
+.pc-words{margin:6px 0}
+.pc-lights{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px}
+.pc-light{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;align-items:center;padding:8px;border:1px solid var(--line,#333);border-radius:8px}
+.pc-light p{grid-column:1/-1;margin:0;font-size:.92em}
+.pc-light.stop{border-color:#ff6b5e}.pc-light.look{border-color:#ffc14d}
+.pc-state{font-size:.85em;opacity:.85}
+.pc-offer{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px;border:1px solid #ffc14d;border-radius:8px;margin:6px 0}
+.pc-tick{display:block;margin:6px 0}
+.pc-fig{margin:8px 0}.pc-frame{position:relative;max-width:960px}.pc-pic{width:100%;display:block;border-radius:6px;background:#000}
+.pc-arrows{position:absolute;inset:0;pointer-events:none}
+.pc-arrow{position:absolute;font-size:64px;line-height:1;color:#fff;background:rgba(0,0,0,.72);border-radius:12px;padding:4px 14px}
+.pc-arrow.up{top:8px;left:50%;transform:translateX(-50%)}.pc-arrow.down,.pc-arrow.back{bottom:8px;left:50%;transform:translateX(-50%)}
+.pc-arrow.left{left:8px;top:50%;transform:translateY(-50%)}.pc-arrow.right{right:8px;top:50%;transform:translateY(-50%)}
+.auto-gone { margin: 8px 0; }
+.auto-gone img { display: block; width: 100%; max-width: 640px; height: auto; border-radius: 4px; }
+.pc{flex:none;max-height:70%;overflow:auto;border-bottom:1px solid var(--line,#333)}
+.pc-sum{display:flex;gap:8px;align-items:center;cursor:pointer;padding:2px 6px;font-size:.9em;line-height:1.3}
+.pc-signs{display:inline-flex;gap:3px}.pc-sum .pc-sign{width:16px;height:16px;font-size:11px}
+.pc-short{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;opacity:.85}
+.pc[open] .pc-short{display:none}

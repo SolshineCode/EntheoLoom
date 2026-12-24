@@ -203,7 +203,7 @@ body[data-tab="mapping"] .monitors { grid-template-columns: minmax(0, 1fr); grid
 /* ===== tablets on edge and small windows: one column that scrolls; the top bar stays in sight ===== */
 @media (max-width: 1100px) {
   body .app, body[data-tab] .app, body[data-tab] .app.dials-open { display: flex; flex-direction: column; }
-  .topbar { position: sticky; top: 0; z-index: 45; flex-wrap: wrap; background: var(--bg); padding: 4px 2px; margin: -6px 0 0; }
+  .topbar { position: sticky; top: 0; flex-wrap: wrap; background: var(--bg); padding: 4px 2px; margin: -6px 0 0; }
   .tabs { flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; }
   .maintab { flex: 1 0 auto; }
   #who { margin-left: 0; flex: 1 0 auto; }
@@ -230,7 +230,6 @@ body[data-tab="mapping"] .monitors { grid-template-columns: minmax(0, 1fr); grid
   .lane-now, .cp-bar, .lane-last { flex: 1 1 100%; max-width: none; }
   .cp-bar { flex-wrap: wrap; padding: 6px 10px; }
 }
-@media (max-width: 1100px) and (max-height: 500px) { .topbar { position: static; } }
 @media (max-width: 720px) {
   #app .monitors { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto; }
   #app .monitors .mon { height: 104px; grid-row: 1; } #app .monitors > :is(.gorow, .showrow) { grid-column: 1 / -1; }
@@ -261,3 +260,27 @@ body[data-tab="mapping"] #monitors .gorow .gonow { flex-basis: 48px; min-width: 
 /* NO SOUND lies over the meters, which say nothing then: beside them it would push the bar into a second row */
 #midbar .meters { position: relative; }
 #midbar .nosound:not([hidden]) { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
+/* ===== BLACKOUT, FREEZE and who plays lie above everything (safe_top.js): what covers the page starts below their bar ===== */
+#topbar { position: relative; z-index: 110; }
+@media (max-width: 1100px) { #topbar { position: sticky; } }
+body > :is(.dlg-overlay, .drv-overlay, .imp-overlay, .setup-overlay, .wl-overlay, .tm) { top: var(--safe-top, 0px); }
+.midi-banner { top: var(--safe-top, 0px); }
+.popover { max-height: calc(100vh - var(--safe-top, 0px) - 16px); overflow-y: auto; }
+.qs { max-height: calc(100vh - var(--safe-top, 0px) - 60px); }
+.sheet-up #topbar { background: var(--bg); }
+.sheet-up #tabs { opacity: .4; pointer-events: none; }        /* the open sheet is finished first */
+.qs-target { outline: 3px solid var(--orange); outline-offset: 2px; border-radius: 6px; }
+.phone-panic { position: sticky; top: 0; z-index: 110; display: flex; flex-wrap: wrap; gap: 6px; margin: -4px -4px 0; padding: 4px; background: var(--bg); }
+.phone-panic .phone-panic-row { flex: 1 1 250px; }
+.phone-panic .phone-panic-row .btn { min-height: 48px; }
+.phone-panic .whobox { flex: 1 1 250px; }
+.phone-panic .whochip { flex: 1; width: auto; min-height: 40px; }
+.phone-panic .btn.whoact { min-height: 40px; width: 118px; }
+.phone-stale { top: var(--safe-top, 0px); }
+
+/* the Picture check's small light, in the bottom bar of every page */
+.pc-sign{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font-weight:700;color:#000;background:#9aa0a6;flex:none}
+.pc-sign.good{background:#5fd38d}.pc-sign.look{background:#ffc14d}.pc-sign.stop{background:#ff6b5e}
+.pc-mini{display:inline-flex;gap:6px;align-items:center;white-space:nowrap;flex:none}
+.pc-mini[hidden]{display:none}
+.pc-mini.camera{outline:2px solid #ff6b5e}
