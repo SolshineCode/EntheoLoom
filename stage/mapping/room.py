@@ -162,6 +162,7 @@ class State:
         self.drop, self._strength, self._dim = Drop(), DEFAULTS["room_strength"], None   # the wall goes dark and bursts open on a bar line (stage.mapping.drop); the brightness that is asked for
         self.mudras, self.bar = _mudras.Player(), 0.0                  # what the hands hold (stage.mapping.mudras); where the music is, in bars
         self.sweeps.hands.show = self.mudras.tell
+        self.space_says = ""                                          # the illusions: "working" while the room is worked out, or why they cannot be shown; "" all is well or none is wanted
         self.depth_says = ""                                          # neon in depth: "working" while its lines are worked out, or why it cannot be shown; "" all is well or it is not wanted
         self.passed, self._bar_was = 0.0, 0.0                          # how many waves of light have gone from near to far (neon in depth)
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)

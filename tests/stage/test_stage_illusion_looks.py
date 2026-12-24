@@ -126,6 +126,39 @@ def test_the_room_is_prepared_ahead_so_that_the_first_choice_is_not_black(ctx, m
     assert show.said == [], "whoever has no room file hears nothing of it"
 
 
+def test_the_panel_is_told_while_the_room_is_worked_out_and_why_it_cannot_be(ctx, made, monkeypatch, tmp_path):  # noqa: F811
+    show = Show(ctx, store(made))
+    says = lambda: show.st.packet()["space_look"]
+    show.frame()
+    assert says() == ""
+    monkeypatch.setattr(Q.Source, "_work", lambda self: None)
+    show.frame(dict(room_on=1.0, room_kind=0.0))
+    assert says() == "", "worked out ahead: nobody waits for it"
+    show.frame(HALL)
+    assert says() == "working"
+    show.st.dark = True
+    show.frame(HALL, dark=True)
+    assert says() == "working", "in a BLACKOUT too"
+    show.st.dark = False
+    source = show.out._ill.source
+    source._busy, source.error = False, "ValueError: this is a form, not a room"
+    show.frame(HALL)
+    assert says() == "this is a form, not a room"
+    show.st.room.space_file = tmp_path / "none.npz"
+    show.frame(HALL)
+    assert "rig space" in says()
+    show.frame(dict(room_on=1.0, room_kind=0.0))
+    assert says() == "", "another look: nothing to say"
+
+
+def test_without_a_cloth_the_panel_says_so(ctx, made):  # noqa: F811
+    show = Show(ctx, store(made, cloth=False))
+    show.frame(HALL)
+    assert "cloth" in show.st.packet()["space_look"]
+    show.frame(SHADOWS)
+    assert show.st.packet()["space_look"] == ""
+
+
 def test_in_a_layer_of_the_grid_over_the_film(ctx, made):  # noqa: F811
     from stage.mapping.room_cells import Cells
     show = Show(ctx, store(made))

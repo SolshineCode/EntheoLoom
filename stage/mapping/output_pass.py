@@ -670,13 +670,19 @@ class OutputView:
     def _ahead(self, o):
         """The room for the illusions takes seconds to work out, and the wall would be black meanwhile. So it is begun, beside the show, as soon as any Room look is on, also in a BLACKOUT."""
         r = getattr(self.store, "room", None)
-        if r is None or not r.on or r.lean or self.owner is not self or r.space_file is None:
+        if r is None or self.owner is not self:
+            return
+        sset, names, k = self._draw_set(o), _room._ill.LOOKS, int(round(r.values["room_kind"]))
+        kinds = {x.kind for x in r.over if x.kind in names} | ({s.get("look") for s in sset.enabled() if s.get("look") in names} | ({_room.KINDS[k]} & set(names)) if r.on else set())
+        if r.lean or r.space_file is None or not (r.on or kinds):
+            r.space_says = ""
             return
         try:
             if self._ill is None:
                 from . import illusion_room as Q
                 self._ill = Q.Pictures(self.ctx)
-            self._ill.source.get(r.space_file, self._draw_set(o))
+            self._ill.source.get(r.space_file, sset)
+            r.space_says = self._ill.source.says(kinds) if kinds else ""
         except Exception as ex:                                   # never the reason for a broken frame
             self._say_once(f"room for the illusions: {type(ex).__name__}: {ex}")
 
