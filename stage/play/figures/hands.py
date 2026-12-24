@@ -92,6 +92,9 @@ class Troupe:
             near = float(np.abs(a[:, None] - b[None]).max(-1).min())
         for n in (0, 1):
             give = False
+            if n in self.play.clear:                                   # it waits in the wall anyway; giving way by halves would let it peep out
+                self.away[n] = 0.0
+                continue
             if self.pair and len(plans) == 1 and n not in plans:
                 p = plans[1 - n]
                 xs = [p.target.x] + [q[0] for q in p.target.path]

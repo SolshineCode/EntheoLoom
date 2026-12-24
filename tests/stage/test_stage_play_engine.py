@@ -155,6 +155,18 @@ def test_two_rules_that_follow_each_other_quickly_both_get_their_turn(room):
     assert {"knock", "pluck"} <= {m.how for m, _ in touched}, {m.how for m, _ in touched}
 
 
+@pytest.mark.parametrize("act, kind", [("press", "cloth"), ("drum", "ledge")])
+def test_the_hand_that_has_nothing_to_do_does_not_peep_out_of_the_wall(room, act, kind):
+    from stage.mapping import blocks, facing
+    space = facing.Space(blocks.flat(room.output))
+    p, most = Player(Sc.clean(dict(figures=[dict(kind="hands")], rules=[dict(act=act, to=dict(kind=kind), when=dict(on="bars", every=4), beats=8)]))), 0.0
+    for i in range(60 * 30):
+        t = p.frame(i / 30, 1 / 60, {}, room, space=space).troupes["hands"]
+        if i > 60 * 3:                                                                       # they were in the wall by then
+            most = max([most] + [t.hands.each[n].x[18] for n in (0, 1) if n not in t.play.plans])
+    assert most < 0.05, most
+
+
 def test_light_is_cast_once_the_hands_are_out(room):
     _, touched = _touches(room, dict(figures=[dict(kind="hands")], rules=[dict(act="cast", when=dict(on="bars", every=4), beats=6)]), 120, 12)
     assert sum(m.how == "cast" for m, _ in touched) >= 2
