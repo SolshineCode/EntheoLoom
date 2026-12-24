@@ -125,6 +125,7 @@ def shown(surface, kind, room_kind=0.0, things=0.0):
 
 class State:
     """What every window draws this frame, set once a frame by the engine. One clock, so that several projectors agree."""
+    leads = True                                                      # the show's own; a cell's (room_cells.Cell) follows it
 
     def __init__(self):
         self.values = dict(DEFAULTS)
@@ -146,6 +147,8 @@ class State:
         self.answers = None                                           # who answers when a figure touches a thing (room_layers.answers)
         self.cells = None                                             # what the looks in the grid remember (room_cells.Cells), made with the first one
         self.below = ()                                               # ((a layer, the look or the figures it lies under although the grid shows it above, what that is), ...)
+        from .drop import Drop
+        self.drop, self._strength, self._dim = Drop(), DEFAULTS["room_strength"], None   # the wall goes dark and bursts open on a bar line (stage.mapping.drop); the brightness that is asked for
         self.mudras, self.bar = _mudras.Player(), 0.0                  # what the hands hold (stage.mapping.mudras); where the music is, in bars
         self.sweeps.hands.show = self.mudras.tell
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
@@ -208,6 +211,11 @@ class State:
             v = values.get(k)
             if isinstance(v, (int, float)) and math.isfinite(v):
                 self.values[k] = float(v)
+        if self._dim is None or isinstance(values.get("room_strength"), (int, float)):
+            self._strength = self.values["room_strength"]
+        was, self._dim = self._dim, None if int(round(self.values["room_kind"])) == 6 or self.drop.light >= 1.0 else self.drop.light      # neon plays a drop with its phrase, the others with their brightness
+        if self._dim is not None or was is not None:
+            self.values["room_strength"] = self._strength * (1.0 if self._dim is None else self._dim)
         self.level = 0.0 if dark else min(max(float(level), 0.0), 1.0)
         self.dt, self.run = 0.0, wall
         if wall is None:
@@ -223,6 +231,8 @@ class State:
         slow = (CALM_S if limiter else RISE_S) if loud > self.loud else (CALM_S if limiter else FALL_S)
         self.loud += (loud - self.loud) * (1.0 - math.exp(-dt / slow))
         self.dt = dt
+        if self.leads:
+            self.drop.frame(dt, limiter, self.sweeps.played(1.0, self.bar, limiter)[1])
         self._changing(dt)
         if self.values["room_on"] > 0.002:
             self._rising(dt)
@@ -234,7 +244,13 @@ class State:
         if self.values["room_on"] > 0.002:
             self.mudras.frame(dt, self.bar, limiter)
             self.play.frame(dt, sig, limiter)
+            if self.leads:                                             # (a cell of the grid follows the show's, room_cells.Cells)
+                self.sweeps.hands.come = self.drop.come
             self.sweeps.frame(self.play.values(self.values), sig or dict(level=loud), dt, limiter, self.bar)
+            if self.leads:
+                self.sweeps.act = self.drop.act(self.sweeps.act)
+            if self.leads and self.drop.broke and self.sweeps.hands.on:
+                self.sweeps.cast(sure=True)
         else:
             self.play.off()
         self.touches.frame(dt, self.things.now, limiter)

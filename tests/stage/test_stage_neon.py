@@ -295,8 +295,14 @@ def test_hands_come_in_cast_on_strong_beats_and_withdraw_without_a_jump():
     late = a[200:]
     assert np.abs(late[:, 0] - late[:, 1]).max() < 1e-6, "a pair is mirrored"
     assert np.abs(np.diff(late, axis=0)).max((1, 2)).min() > 1e-4, "never still"
+    begun = np.flatnonzero(np.diff(a[:, 0, 16]) > 0.02)                    # the wrist lifts
+    assert len(begun) and np.diff(begun)[np.diff(begun) > 60].size < 4, "they finish a cast, and breathe, before the next one, however many beats there are"
     n = len(s.fronts)
-    s._since = 9.0
+    s._since, s.hands.since = 9.0, 1.0
+    s.cast()
+    assert s.hands.since == 1.0, "one is not broken off for another"
+    s.fronts.pop()
+    s._since, s.hands.since = 9.0, 9.0
     s.cast()
     assert s.hands.since == 0.0 and s.fronts[n:] == [-0.09], "the front leaves when they are out in front"
     for _ in range(600):
@@ -318,7 +324,8 @@ def test_hands_come_out_of_the_wall_at_the_viewer(eye):
         assert np.linalg.norm(m[:3, 3] - c) > 0.45 * Hd.LONG * np.linalg.norm(m[:3, 1]), "at least a palm's length of forearm stands out of the wall"
         near = space.nearness(0)
         wrist, tip = (near @ m @ b[k] @ np.array([*at, 1.0]) for k, at in ((0, (0, 0, 0)), (10, Hd.DIGITS[1]["root"] + Hd.DIGITS[1]["ahead"] * 11)))
-        assert 0.15 < tip < wrist < 1.0, "the fingertips are nearest to the viewer, and never in their face"
+        knuckle = near @ m @ b[0] @ np.array([*Hd.DIGITS[1]["root"], 1.0])
+        assert 0.15 < min(tip, knuckle) < wrist < 1.0 and tip < wrist + 0.01, "the hand reaches at the viewer, curved fingers and all, and never into their face"
         assert near @ m @ np.array([0, -30.0, 0, 1]) > 1.0, "the arm comes out of the wall"
     a, b = Hd.palms(s.hands.bodies(space), space)
     assert a[0] < b[0]
@@ -408,7 +415,7 @@ def test_a_cast_shows_the_palm_to_the_viewer():
     space, best = R.State().space((1920, 1080)), 180.0
     s.hands.cast()
     v = dict(R.DEFAULTS, room_hands=2.0, room_sweep=0.0)
-    for _ in range(40):
+    for _ in range(100):                                                    # a gentle one takes a good second to open
         s.frame(v, {}, 1 / 60)
         b, m = s.hands.bodies(space)[0]
         best = min(best, F.readable(-(m @ b[0])[:3, 2], m[:3, 3], space.eye))
@@ -505,6 +512,74 @@ def test_an_arm_does_only_what_an_arm_can_do_and_two_never_come_out_of_one_place
     assert len(apart) > 200 and min(apart) > 1.3, min(apart)
 
 
+def bends(o):
+    """(4 fingers from the index, 3 joints) radians, as drawn."""
+    return Hd._NIL + Hd._PER * np.asarray(o.x[:15]).reshape(5, 3)[1:]
+
+
+def test_no_finger_is_ever_a_hook():
+    """Straight knuckles and bent tips are a claw. In every frame of sixteen bars, casts and all: the middle joint hardly more bent than the knuckle, the last at most two thirds of the middle one, and no
+    knuckle bent back."""
+    rest, spread = [], []
+    for v, s, _, _ in sixteen_bars(every=1):
+        for o in s.hands.each:
+            a = bends(o)
+            assert (a[:, 1] <= np.maximum(a[:, 0], 0) + Hd.HOOK + 1e-6).all() and (a[:, 2] <= 0.66 * np.maximum(a[:, 1], 0) + 1e-6).all() and a[:, 0].min() > -0.12, a.round(2)
+            spread.append(o.x[15])
+            if s.hands.since > 4.0 and o.x[18] > 0.95:
+                rest.append(a[:, 0])
+    m = np.median(rest, 0)
+    assert (np.diff(m) > 0).all(), "more bent from the index to the little finger"
+    assert np.median(spread) < 0.36 and 0.45 < max(spread) < 1.0, "nearly together, and wide only for a moment"
+
+
+@pytest.mark.parametrize("bend", [np.zeros(5), np.full(5, 0.5), np.full(5, 1.3), np.array([0.1, 0.0, 0.2, 0.9, 1.4]), Hd.REST, Hd.GATHER, Hd.OPEN])
+def test_the_joints_are_coupled_whatever_is_asked_for(bend):
+    x = Hd.soft(bend, np.asarray(bend) + 0.6, np.asarray(bend) + 0.9)       # joints that trail far behind
+    a = Hd._NIL + Hd._PER * x.reshape(5, 3)[1:]
+    assert np.allclose(a[:, 0], bend[1:]) and (a[:, 1] <= a[:, 0] + Hd.HOOK + 1e-9).all() and (a[:, 2] <= 0.66 * a[:, 1] + 1e-9).all()
+    assert np.allclose(Hd.unhooked(x), x), "what is right already stays"
+    claw = np.tile([0.0, 1.0, 1.0], 5)
+    a = Hd._NIL + Hd._PER * Hd.unhooked(claw).reshape(5, 3)[1:]
+    assert (a[:, 1] <= Hd.HOOK + 1e-9).all() and (Hd.unhooked(claw, 0.0) == claw).all(), "and what is told stays as it is told"
+
+
+def test_a_movement_runs_from_the_arm_outwards_and_the_tips_come_last():
+    """The arm, the wrist, the knuckles from the little finger to the index, then joint by joint."""
+    o = Hd._One(1)
+    o.x[18] = 1.0
+    a, b = np.zeros(25), np.zeros(25)
+    b[:15], b[15:18], b[18:25] = 0.5, 0.5, 0.5
+    a[18] = b[18] = 1.0
+    o.x[:], half = a, np.full(25, np.nan)
+    keep, Hd.unhooked = Hd.unhooked, lambda x, much=1.0: x                  # the springs alone
+    try:
+        for k in range(240):
+            o.frame(b, 1 / 60, False)
+            half = np.where(np.isnan(half) & (o.x >= 0.25) & (b > a), k / 60, half)
+    finally:
+        Hd.unhooked = keep
+    arm, wrist = half[20], half[16]
+    knuckles, middle, tips = (half[[3 * i + j for i in (4, 3, 2, 1)]] for j in range(3))      # from the little finger
+    assert arm < wrist < knuckles[0], (arm, wrist, knuckles)
+    assert all((np.diff(x) > 0.01).all() for x in (knuckles, middle, tips)) and (knuckles < middle).all() and (middle < tips).all()
+    assert 0.03 < (wrist - arm) < 0.14 and 0.03 < (tips - middle).mean() < 0.14
+
+
+def test_a_gesture_keeps_its_exact_form():
+    from stage.mapping import mudras as MU
+    s, p = N.Sweeps(), MU.Player()
+    s.hands.show = p.tell
+    p.play(["gyan"])
+    v = dict(R.DEFAULTS, room_hands=2.0)
+    for k in range(420):
+        p.frame(1 / 60)
+        s.frame(v, dict(level=0.5), 1 / 60, bar=k / 120)
+    o = s.hands.each[1]
+    want = p.tell(1).goal
+    assert np.abs(o.x[:15] - want[:15]).max() < 0.01 and o.pose[19] == 0.0, "nothing of the loose hand is mixed in"
+
+
 def test_two_hands_look_the_same_size_whichever_wall_each_lies_on():
     size = [[], []]
     for v, s, space, (bodies, _, _) in sixteen_bars("corner", every=30):
@@ -524,6 +599,24 @@ def test_the_fingers_of_two_hands_do_not_tangle(room):
             a, b = (F.pixels(space, (np.einsum("kij,kj->ki", b[Hd._KB], Hd._KP) @ m.T)[:, :3])[:, 0] for b, m in bodies)
             free.append(b.min() - a.max())
     assert len(free) > 60 and (np.array(free) < 0).mean() < 0.03 and min(free) > -0.02, (min(free), np.median(free))
+
+
+@pytest.mark.parametrize("room", ["flat", "corner", "tall"])
+def test_hands_find_their_place_before_they_are_seen(room):
+    """Or they come out in one place and slide to another. And nobody waits long for them."""
+    s, space, was, step, out = N.Sweeps(), F.Space(rooms()[room], (0.05, 0.1, -0.1)), None, [], None
+    v = dict(R.DEFAULTS, room_hands=2.0, room_hand_big=0.9, room_hand_apart=0.7, room_hand_y=0.3)
+    for k in range(180):
+        s.frame(v, dict(level=0.6), 1 / 60, bar=k / 120)
+        s.hands.bodies(space)
+        fit = np.array(s.hands._fit) if s.hands._fit is not None else None
+        if max(o.x[18] for o in s.hands.each) > 0.05:
+            out = k if out is None else out
+            assert s.hands.ready
+            if was is not None:
+                step.append(np.abs(fit - was).max())
+            was = fit
+    assert out < 45 and max(step) < 1e-6, (out, max(step))
 
 
 def test_a_hand_in_the_wall_darkens_nothing_there():

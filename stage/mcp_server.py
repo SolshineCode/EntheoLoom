@@ -1561,7 +1561,7 @@ def build_server(hub, name="entheoloom-stage"):
                          at: Annotated[Optional[str], Field(description="do: the thing, by name or in words; none: it chooses.")] = None,
                          when: Annotated[Literal["now", "beat", "bar", "phrase"], Field(description="do: the first such moment the hand can reach (it needs about 1.4 s).")] = "bar",
                          hand: Annotated[Optional[Literal["left", "right"]], Field(description="do: which hand of the picture.")] = None, ctx: Ctx = None):
-        """Two drawn hands come out of the wall and play with the real room: they touch its walls, leaves, pots and tables on the beat, and the light on what they touch answers.
+        """ON TRIAL: use it only when the operator asks for it, and never suggest it. Two drawn hands come out of the wall and play with the real room: they touch its walls, leaves, pots and tables on the beat, and the light on what they touch answers.
         Once on they choose by themselves, with rests; `do` asks for one action, e.g. knock on the back wall on the next bar. With no argument but the stage it says what they do and
         which things there are. How lively and how often each action comes: stage_set comp/room_play_life and comp/room_play_<action>, 0..1. Changes the output at once, so it needs a live-allowed stage."""
         return guard(hub.tool_hands_play, stage, on, things, do, at, when, hand, ctx=ctx)

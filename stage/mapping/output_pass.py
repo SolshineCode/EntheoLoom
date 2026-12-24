@@ -509,6 +509,7 @@ class OutputView:
         arms = r.sweeps.hands.openings if r.play.much > 0 else ()
         if r.touches.count or arms:
             s["touches"] = r.touches.solid(g, arms)
+            self._stamp(s["touches"], r.touches, r.space(tuple(self.output().size)))
         tex = self._blocks.draw(g, size, s, self.program_tex)
         return tex
 
@@ -545,6 +546,16 @@ class OutputView:
         g, w = r.geometry(tuple(self.output().size)), r.wall
         s = B.settings(w["values"], g, r.t, r.dt, r.beat, calm=bool(getattr(self.store, "limited", False)), model=w["model"], rays=self.block_rays, run=r.run, rise=w["rise"])
         return self._over.draw(g, size, s, self.program_tex, run=r.run)
+
+    def _stamp(self, uniforms, touches, space):
+        """The shape of a hand that pressed into the blocks, for their shader."""
+        shape = next((a.touch.shape for a in touches.each.values() if a.code == "print"), None)
+        if shape is not None:
+            from . import neon as N
+            if self._neon is None:
+                self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))
+            self._neon.stamped(shape, space).use(12)
+        uniforms["stamp"] = 12
 
     def _neon_picture(self, sset, size, alone=False):
         r = self.store.room
@@ -670,6 +681,7 @@ class OutputView:
             s = B.settings(cell.values, g, cell.t, cell.dt, cell.beat, calm=bool(getattr(self.store, "limited", False)), model=main.model, rays=self.block_rays)
             if answers:
                 s["touches"] = main.touches.solid(g)
+                self._stamp(s["touches"], main.touches, main.space(tuple(sset.output)))
             tex = wall.draw(g, size, dict(s, joints=1.0, missing=0.14), self.program_tex)
         else:
             hands = cell.sweeps.hands if x.kind == "hands" else None
