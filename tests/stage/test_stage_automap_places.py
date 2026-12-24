@@ -109,3 +109,59 @@ def test_a_known_thing_keeps_its_name_and_look_at_a_new_spot(tmp_path, monkeypat
     after = {s["id"]: s for s in r.store.output().set.surfaces}
     kept = [i for i, n in names.items() if n in known]
     assert all(after[i]["name"] == names[i] and after[i]["brightness"] == 0.4 and json.dumps(after[i]["corners"]) != before[i] for i in kept), "name and look stay, the place is new"
+
+
+def _known(tmp_path, shapes, T):
+    """A store with surfaces that an earlier scan made at `shapes`, and the picture has moved by T since."""
+    import numpy as np
+
+    from stage.mapping import measured as MS
+    from stage.mapping import surfaces as S
+    r = Rig(tmp_path)
+    surf = []
+    for k, (name, ring) in enumerate(shapes.items(), 1):
+        s = dict(S.new_surface(k, SIZE, name), cut=dict(rings=[ring]))
+        surf.append(dict(s, auto=dict(scan="old", found=MS.shape_of(s))))
+    r.store.command(dict(cmd="surf", op="replace", surfaces=surf))
+    r.auto._moves = {"old": np.array(T, float)}
+    return r
+
+
+def _box(x, y, w, h):
+    return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+
+
+def _proposals(*rings):
+    from stage.mapping import surfaces as S
+    return [dict(name=f"Thing {k}", surface=dict(S.new_surface(1, SIZE, f"Thing {k}"), cut=dict(rings=[q])), match=None) for k, q in enumerate(rings, 1)]
+
+
+def test_sure_ones_get_their_name_unsure_ones_are_asked_about_and_strangers_get_none(tmp_path):
+    move = [[1, 0, 200.0], [0, 1, 50.0], [0, 0, 1]]
+    r = _known(tmp_path, {"Pot": _box(100, 100, 100, 100), "Fern": _box(300, 100, 100, 100), "Lamp": _box(500, 300, 60, 100), "Gone": _box(850, 100, 90, 90)}, move)
+    p = _proposals(_box(300, 150, 104, 100), _box(545, 180, 100, 110), _box(100, 100, 100, 100))      # the pot; the fern has grown aside; a stranger where the pot WAS
+    lost = r.auto._match(p)
+    assert p[0]["match"] == 1 and p[0]["name"] == "Pot" and p[0]["surface"]["name"] == "Pot"
+    assert p[1]["match"] is None and p[1]["name"] == "Thing 2" and p[1]["maybe"]["name"] == "Fern", "it asks, it does not name"
+    assert p[2]["match"] is None and "maybe" not in p[2]
+    assert set(lost) == {"Fern", "Lamp", "Gone"}
+    r.auto.phase, r.auto.proposals = "review", [dict(q, key=k, view=0, use=True, kind="thing", outline=[]) for k, q in enumerate(p)]
+    r.auto.command(dict(cmd="automap", op="set", i=1, same=True))
+    assert r.auto.proposals[1]["name"] == "Fern" and r.auto.proposals[1]["match"] == 2 and "maybe" not in r.auto.proposals[1]
+    with pytest.raises(ValueError, match="nothing to say yes"):
+        r.auto.command(dict(cmd="automap", op="set", i=0, same=False))
+
+
+def test_two_that_fit_alike_are_never_named(tmp_path):
+    r = _known(tmp_path, {"Left leaf": _box(300, 100, 100, 100)}, [[1, 0, 100.0], [0, 1, 0], [0, 0, 1]])
+    p = _proposals(_box(355, 100, 95, 100), _box(450, 100, 95, 100))
+    r.auto._match(p)
+    assert all(q["match"] is None for q in p)
+
+
+def test_what_the_frame_cut_off_does_not_count_against_it(tmp_path):
+    """The old picture ended in the middle of the cloth. More of it is seen now: it is the same cloth."""
+    r = _known(tmp_path, {"Cloth": _box(500, 300, 460, 240)}, [[1, 0, -300.0], [0, 1, -200.0], [0, 0, 1]])
+    p = _proposals(_box(200, 100, 700, 420))
+    r.auto._match(p)
+    assert p[0]["name"] == "Cloth"

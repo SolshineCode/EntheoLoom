@@ -152,7 +152,7 @@ def test_undo_takes_the_files_back_too_also_the_mappings_own_undo(desk, tmp_path
 def test_without_a_scan_and_without_light(tmp_path):
     d = Desk(tmp_path, scan=False)
     p = d.do()
-    assert states(p)["fits"] == "none" and p["state"] == "good" and not p["can_fix"]
+    assert states(p)["fits"] == "none" and p["state"] == "none" and "not whether the map fits" in p["words"] and not p["can_fix"]            # what was not compared is not called good
     with pytest.raises(ValueError, match="nothing to put back"):
         d.do("fix")
     d.kw["light"] = 0.0002
@@ -298,3 +298,41 @@ def test_the_command_is_checked_and_the_settings_are_cleaned():
         with pytest.raises(ValueError):
             PC.clean(bad)
     assert PC.clean({}) == dict(do="run") and PC.clean_kept(dict(auto=1, camera=[2])) == dict(auto=False, camera=None) and PC.clean_kept(None) == PC.DEFAULTS
+
+
+def _pushed(desk, dx):
+    desk.pc._turn, desk.pc._vague = [[1, 0, dx], [0, 1, 0], [0, 0, 1]], []
+
+
+def test_one_thing_that_leaves_the_picture_does_not_stop_the_rest(desk):
+    from stage.mapping import surfaces as S
+    a, b = dict(S.new_surface(1, SIZE, "Cloth"), cut=dict(rings=[RING])), dict(S.new_surface(2, SIZE, "Lamp"), cut=dict(rings=[[[880, 100], [950, 100], [950, 200], [880, 200]]]))
+    desk.store.command(dict(cmd="surf", op="replace", surfaces=[a, b]))
+    before = json.loads(json.dumps(desk.store.output().set.surfaces))
+    _pushed(desk, 200.0)
+    desk.do("fix")
+    now = {s["name"]: s for s in desk.store.output().set.surfaces}
+    assert now["Cloth"]["cut"]["rings"][0][0][0] == pytest.approx(RING[0][0] + 200, abs=0.01) and now["Cloth"]["enabled"]
+    assert not now["Lamp"]["enabled"] and "Lamp" in desk.pc.words and "outside the picture" in desk.pc.words
+    desk.do("undo")
+    assert desk.store.output().set.surfaces == before
+
+
+def test_when_a_file_cannot_be_written_nothing_has_moved(desk, monkeypatch):
+    from stage.mapping import putback as PB
+    before = json.loads(json.dumps(desk.store.output().set.surfaces))
+    _pushed(desk, 12.0)
+    monkeypatch.setattr(PB, "files", lambda *a: (_ for _ in ()).throw(OSError("the disk is full")))
+    with pytest.raises(ValueError, match="nothing was changed"):
+        desk.pc.command(dict(cmd="check_picture", do="fix"), "panel")
+    p = desk.pc.packet()
+    assert desk.store.output().set.surfaces == before and not p["can_undo"] and p["can_fix"], "it can be tried again"
+
+
+def test_a_map_that_was_not_compared_is_not_called_well():
+    from stage.picturecheck import summary
+    from stage.rig import indicators as I
+    x = [I.light(n, "none" if n in ("fits", "webcam", "way") else "good", "Not checked: there is no scan of this room yet." if n == "fits" else "ok") for n in I.NAMES]
+    assert I.worst(x) == "none" and "All is well" not in summary(x) and "no scan" in summary(x)
+    y = [dict(q, state="good") if q["name"] == "fits" else q for q in x]
+    assert I.worst(y) == "good" and summary(y) == "All is well."

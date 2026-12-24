@@ -153,6 +153,15 @@ def test_closing_ends_the_program_and_leaves_nothing_behind(tmp_path, monkeypatc
     assert begun[0].poll() is not None and not list(tmp_path.glob("*.job.json")) and s.get(tmp_path, sset(WALL, LEAF)) is None
 
 
+def test_what_goes_wrong_in_the_program_reaches_the_person_in_plain_words(tmp_path):
+    from stage.mapping.surfaces import SurfaceSet
+    room(tmp_path)
+    s = DS.Source()
+    s.get(tmp_path, SurfaceSet((1920, 1055)))
+    done(s)
+    assert "the room was measured for 320 x 200" in s.error and "interpreter" not in s.error, s.error
+
+
 def test_the_program_ends_when_its_stage_is_gone(tmp_path):
     import subprocess
     import sys
