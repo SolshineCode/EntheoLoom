@@ -45,7 +45,7 @@ from . import surfaces as S
 from . import warp as _warp
 from . import warp_edit as _edit
 from . import warp_layers as _more
-from .mudras import EVERY, MOST, MUDRAS, clean_pose
+from .mudras import DRAFT, EVERY, MOST, MUDRAS, clean_pose, good_name
 from .wallscreen import WallScreen
 
 FILE_VERSION = 1
@@ -350,8 +350,8 @@ class MappingStore:
                 self.room.model = raw["wall_model"][:64]
             if isinstance(raw.get("play_with"), list):
                 self.room.play.pick(i for i in raw["play_with"] if isinstance(i, int) and not isinstance(i, bool))
-            if isinstance(raw.get("mudras"), dict):
-                self._read_mudras(raw["mudras"])
+            if "mudras" in raw:
+                lossy = self._read_mudras(raw["mudras"]) or lossy
             for item in raw["warps"][:MAX_WARPS] if isinstance(raw.get("warps"), list) else ():
                 try:
                     self.warps[S._name(item["name"])] = _warp.clean(item["warp"])
@@ -639,8 +639,9 @@ class MappingStore:
         if self.room.play.only:                              # the things the drawn hands may touch; without: all
             d["play_with"] = list(self.room.play.only)
         m = self.room.mudras
-        if m.names or m.own:
-            d["mudras"] = dict(names=list(m.names), every=m.every, own=m.own)
+        own, names = {k: v for k, v in m.own.items() if k != DRAFT}, [n for n in m.names if n != DRAFT]
+        if names or own:
+            d["mudras"] = dict(names=names, every=m.every, own=own)
         return d
 
     def play_with(self, ids):
@@ -651,25 +652,37 @@ class MappingStore:
 
     # ---- the hands' gestures (stage.mapping.mudras)
     def _read_mudras(self, d):
-        m = self.room.mudras
-        for k, v in (d.get("own").items() if isinstance(d.get("own"), dict) else ()):
+        """Takes from a file what can be used, by the same rules as the command. True when something had to be left out."""
+        m, lost = self.room.mudras, False
+        if not isinstance(d, dict):
+            return True
+        own = d.get("own", {})
+        for k, v in own.items() if isinstance(own, dict) else ():
             try:
-                m.own[str(k)[:32]] = clean_pose(v)
+                if not good_name(k) or len(m.own) >= MOST:
+                    raise ValueError
+                m.own[k] = clean_pose(v)
             except ValueError:
-                continue                                                 # one broken pose does not cost the others
+                lost = True                                              # one broken pose does not cost the others
+        names = d.get("names", [])
+        if not isinstance(names, list):
+            names, lost = [], True
+        known = [n for n in names if isinstance(n, str) and (n in MUDRAS or n in m.own)][:32]
         try:
-            m.play([n for n in d.get("names", []) if n in MUDRAS or n in m.own], d.get("every", 0))
+            m.play(known, d.get("every", 0))
         except (ValueError, TypeError):
-            pass
+            m.play(known, 0)
+            lost = True
+        return lost or not isinstance(own, dict) or len(known) != len(names)
 
     def mudra_command(self, c):
         """{names?, every?} holds gestures, one after the other; [] lets go. {save, pose} keeps a pose of one's own, {forget} drops it. ValueError says what is wrong."""
         m = self.room.mudras
         if "save" in c:
             n = c["save"]
-            if not isinstance(n, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", n) or n in MUDRAS:
+            if not good_name(n):
                 raise ValueError("a pose's name is made of small letters, digits, - and _, and is not the name of a mudra")
-            if n not in m.own and len(m.own) >= MOST:
+            if n != DRAFT and n not in m.own and len([k for k in m.own if k != DRAFT]) >= MOST:
                 raise ValueError(f"there are {MOST} poses of your own already: forget one first")
             m.own = {**m.own, n: clean_pose(c.get("pose"))}
             m.said = ""                                                  # shown anew if it is held now

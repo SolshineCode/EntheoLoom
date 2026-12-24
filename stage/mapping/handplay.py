@@ -8,12 +8,13 @@
 
 Everything here runs on the render thread but for `placed`, which only reads `shots`."""
 import math
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 import numpy as np
 
 from .facing import cross, pixels
-from .hands import LONG, _KB, _KP, _KR, _TB, _TP, _posed, _soft, bones
+from .hands import LONG, _back, _KB, _KP, _KR, _TB, _TP, _posed, _soft, bones
 from .touches import Touch
 
 ACTIONS = ("knock", "stroke", "drum", "press", "pinch", "draw", "hold", "throw")
@@ -248,6 +249,13 @@ _b = bones(_posed(FOUR))[0]
 _MID = np.linalg.inv(_b[0]) @ (_b[_TB[1:5]] @ _TP[1:5, :, None])[:, :, 0].mean(0)
 
 
+def _all_axes(ahead, front, hand):
+    """`_axes` for many directions at once: (n, 3, 3)."""
+    ahead = ahead / np.linalg.norm(ahead, axis=1, keepdims=True)
+    y, z = math.cos(PITCH) * ahead + math.sin(PITCH) * front, math.cos(PITCH) * front - math.sin(PITCH) * ahead
+    return np.stack([np.cross(y, z) * (1.0 if hand == 0 else -1.0), y, z], 2)
+
+
 def _tip_of(b, tip):
     """A place on the hand, in its own cm."""
     if tip == 5:
@@ -285,6 +293,9 @@ class Player:
     def __init__(self, room=None, seed=5):
         self.room, self.rng = room, np.random.default_rng(seed)
         self.plans, self.shots, self.goals = {}, [None, None], [None, None]
+        self.idle, self.call, self._pair = [0.0, 0.0], None, True      # seconds without an act; the hands that are wanted now, None: somebody else decides
+        self.threaded = True                                           # False: it is waited for (tests, films made faster or slower than time)
+        self._draft, self._thinker = None, None                        # the next act, thought out in a thread
         self.rest = [0.0, 0.0]                                         # 0..1: how far a hand rests because the other one plays
         self._spin = [None, None]                                      # belongs to `placed`
         self._after, self._idle, self._dt, self._calm, self._told = 0.0, 0.0, 0.0, False, None
@@ -324,7 +335,20 @@ class Player:
         k, n = self.much, len(s["bodies"])
         small = 1 - 0.48 * k                                           # these arms lie low: under a full sleeve one would not see the hand
         holes = [(c, u * small * (1 - k + k * min(1.0, 1.15 * math.sqrt(float(v @ v) / max(float(u @ u), 1e-12)))), v * small, w) for c, u, v, w in s["holes"]]
-        s.update(lying=k, held=max(s["held"], k), holes=holes, veils=self.veils(n), bright=self.bright(n))
+        roots, hands = [], self.room.sweeps.hands
+        for _, m in s["bodies"]:                                       # how far down its arm (cm) each one meets the wall: there it is dark, and what lies behind that is not drawn
+            size = float(np.linalg.norm(m[:3, 1]))
+            far, wall, _ = _back(s["space"], m[:3, 3], m[:3, 1] / size)
+            roots.append(-far / size if wall >= 0 and k > 0.5 else -1e6)
+        if n == 2 and len(s["palms"]) == 4:                             # a hand that is inside the wall has no light in its palm
+            inside = [o.x[18] < 0.5 for o in hands.each]
+            if inside[0] != inside[1]:
+                p = s["palms"][2:] if inside[0] else s["palms"][:2]
+                s["palms"] = (*p, *p)
+        busy = max((shot.sure for shot in self.shots if shot is not None), default=0.0)
+        if s["touches"]:
+            s["touches"]["duck"] = max(s["touches"]["duck"], busy)
+        s.update(roots=tuple(roots), lying=k, held=max(s["held"], k), holes=holes, veils=self.veils(n), bright=self.bright(n))
 
     def words(self):
         """One line for whoever steers the show."""
@@ -414,6 +438,7 @@ class Player:
         for p in list(self.plans.values()):
             self._go(p, space, hands, t)
         for n in (0, 1):
+            self.idle[n] = 0.0 if n in self.plans else self.idle[n] + dt
             goal = 1.0 if n not in self.plans and 1 - n in self.plans else 0.0
             self.rest[n] += (goal - self.rest[n]) * (1 - math.exp(-dt / 0.55))
         self._throwing(t)
@@ -456,9 +481,10 @@ class Player:
     # ---- who does what next
 
     def _schedule(self, t, space, hands):
-        if min(o.x[18] for o in hands.each) < 0.93 or self._mudra(hands):      # they are still coming out of the wall, or hold a mudra, or shall
-            self.next = None
+        if self._mudra(hands):                                         # they hold a gesture, or shall
+            self.next, self.call = None, {0, 1}
             return
+        out = [o.x[18] >= 0.93 for o in hands.each]                      # one that is still inside is called first, and is waited for
         life = self.room.values["room_play_life"]
         soon = self.beat + COME / self.spb
         if self.next is None:
@@ -472,6 +498,13 @@ class Player:
             it = next((x for x in t.all if x.id == sid), None)
             near = self.turn if it is None or not it.hides else int(it.centre[0] > 0.5 * t.output[0])      # the hand that is on that side
             free = [h for h in ((hand,) if hand is not None else (near, 1 - near)) if h not in self.plans]
+            if self._draft is not None:                                # what was thought of for this moment is dropped, once its thread is done with it
+                if not self._draft[1].done():
+                    return
+                self._draft = None
+            self.call = {0, 1} if do == "throw" else set(free[:1])
+            if not all(out[h] for h in self.call):
+                return
             if when != "now" and hit - soon > 0.6 / self.spb or not free or do == "throw" and self.plans:
                 return                                                 # its time comes later; nothing else is begun before it
             self.asked.pop(0)
@@ -481,21 +514,32 @@ class Player:
             return
         if self.next < soon - 0.02:                                    # too late for it (a hitch, a jump): the next good moment
             self.next = math.ceil(soon / 2) * 2
-        if self.next - soon > 0.15 / self.spb or len(self.plans) > 1:
+        ahead = (self.next - soon) * self.spb                            # seconds until its reach begins
+        if life <= 0.001 or ahead > 4.2:
+            self.call = set()
             return
-        if life <= 0.001:
-            self.next += 1
+        if self._draft is None:                                        # what comes next is thought out beside the show: it takes some milliseconds
+            if self._thinker is None:
+                self._thinker = ThreadPoolExecutor(1, thread_name_prefix="handplay")
+            self._draft = t, self._thinker.submit(self._think, self.turn, self._pair, dict(self.room.values), self._last, t, space, hands)
+        if not self._draft[1].done() and self.threaded:
             return
-        v = self.room.values
-        names = [a for a in ACTIONS if v["room_play_" + a] > 0.01]
-        hand, done = self.turn if self.turn not in self.plans else 1 - self.turn, False
-        while names and not done:
-            weight = np.array([v["room_play_" + a] * (0.25 if self._last and self._last[0] == a else 1.0) * (1.6 if a in ("knock", "stroke") else 1.0) for a in names])
-            do = names[int(self.rng.choice(len(names), p=weight / weight.sum()))]
-            done = (do != "throw" or not self.plans) and self._begin(do, None, self.next, hand, t, space, hands)
-            names.remove(do)
+        wrong = self._draft[1].exception()
+        if wrong is not None:
+            self.error = f"{type(wrong).__name__}: {wrong}"[:200]
+        got = self._draft[1].result() if wrong is None and self._draft[0] is t else None
+        if got is None:
+            self._draft, self.next = None, self.next + self._bar
+            return
+        do, hand, target, laid_ = got
+        self.call = {0, 1} if do == "throw" or target.beats == JOKE else {hand}
+        if not all(out[h] for h in self.call) or ahead > 0.15 or len(self.plans) > 1 or hand in self.plans or do == "throw" and self.plans:
+            return
+        self._draft = None
+        done = self._begin(do, None, self.next, hand, t, space, hands, (target, laid_))
         p = self.plans.get(hand) if done else None
         long_ = max((q.hit - self.next + (q.hits[-1] + q.more) / self.spb for q in self.plans.values()), default=0.0) if p is not None else 0.0
+        self._pair = self.rng.random() < 0.35                          # for some acts both come
         self.left -= 1
         gap = 1.0 + 7.0 * (1 - life) ** 1.4
         if self.left <= 0:                                             # the phrase is over: a rest
@@ -504,16 +548,48 @@ class Player:
         grid = 2 if life > 0.6 else self._bar
         self.next = math.ceil((self.next + long_ + gap) / grid - 1e-6) * grid
 
-    def _begin(self, do, thing, hit, hand, t, space, hands):
-        target = self._target(do, thing, t, hand)
-        if target is None:
+    def _think(self, hand, pair, values, last, t, space, hands):
+        """(act, hand, target, how the hand lies) for the next moment, or None. Runs beside the show: it changes nothing but the random numbers, which nobody else uses meanwhile."""
+        names = [a for a in ACTIONS if values["room_play_" + a] > 0.01 and (pair or a != "throw")]
+        while names:
+            weight = np.array([values["room_play_" + a] * (0.25 if last and last[0] == a else 1.0) * (1.6 if a in ("knock", "stroke") else 1.0) for a in names])
+            do = names[int(self.rng.choice(len(names), p=weight / weight.sum()))]
+            got = self._choose(do, None, t, hand, space, hands)
+            if got is not None:
+                target, laid_ = got
+                side = target.thing.centre[0] / t.output[0] - 0.5 if target.thing.hides else 0.0
+                if do != "throw" and abs(side) > 0.12 and int(side > 0) != hand:      # the hand on that side, or the resting one would cover what is touched
+                    hand = 1 - hand
+                    laid_ = self._whole(do, target, self._from(do, target, hand, t), hand, space, hands, t)
+                return do, hand, target, laid_
+            names.remove(do)
+        return None
+
+    def _choose(self, do, thing, t, hand, space, hands):
+        """(Target, (direction, size)) or None. At the wall: a place where one sees the whole hand, if there is one."""
+        best = None
+        for _ in range(6 if do in ("knock", "press", "pinch", "draw") else 1):
+            target = self._target(do, thing, t, hand)
+            if target is None:
+                break
+            laid_ = self._whole(do, target, self._from(do, target, hand, t), hand, space, hands, t)
+            if best is None or laid_[2] < best[1][2] - 0.01:
+                best = target, laid_
+            if best[1][2] < 0.01:
+                break
+        return best
+
+    def _begin(self, do, thing, hit, hand, t, space, hands, ready=None):
+        """Begins an act now. ready: what `_choose` gave, when it is known already."""
+        ready = ready or self._choose(do, thing, t, hand, space, hands)
+        if ready is None:
             return False
-        side = target.thing.centre[0] / t.output[0] - 0.5 if target.thing is not None and target.thing.hides else 0.0
-        if thing is None and do != "throw" and abs(side) > 0.12 and int(side > 0) != hand and 1 - hand not in self.plans:
-            hand = 1 - hand                                            # the hand on that side, or the resting one would cover what is touched
+        target, first = ready
 
         def begin(hand, target, hit):
-            ahead, size = self._whole(do, target, self._from(do, target, hand, t), hand, space, hands, t)
+            nonlocal first
+            ahead, size, _ = first if first is not None and do != "throw" else self._whole(do, target, self._from(do, target, hand, t), hand, space, hands, t)
+            first = None
             if do == "drum":
                 target = self._over_edge(target, ahead, size, hand, t, space, hands)
             self.plans[hand] = Plan(do, hand, target, hit, self.spb, ahead, size)
@@ -529,7 +605,7 @@ class Player:
                 mine = [b for b, who, *_ in flights if who == side]
                 begin(h, target._replace(x=place[0], y=place[1], beats=tuple(float(b - mine[0]) for b in mine)), mine[0])
             self._ball = dict(hit=hit, flights=flights, thing=target.thing, told=False)
-        elif target.beats == JOKE and other not in self.plans:
+        elif target.beats == JOKE and other not in self.plans and hands.each[other].x[18] >= 0.93:
             begin(other, target._replace(beats=(0.0, 1.0)), hit + 5)
         self.turn, self._last = other, (do, target.thing.id if target.thing is not None else None)
         return True
@@ -569,7 +645,7 @@ class Player:
         return d / max(math.hypot(*d), 1e-6)
 
     def _whole(self, name, target, prefer, hand, space, hands, t):
-        """(direction on the picture, size) so that the hand is whole in the picture while it touches."""
+        """(direction on the picture, size, how much of the hand things hide) so that the hand is whole in the picture while it touches."""
         reach = ACTS[name](0.0, self.spb, target)
         b = bones(_posed(reach.goal))[0]
         at = np.concatenate([(b[_KB] @ _KP[:, :, None])[:, :3, 0], [[0.0, -9.0, 0.0]]]) - _tip_of(b, reach.tip)
@@ -583,8 +659,7 @@ class Player:
                 X, at_ = spot(space, x, y)
                 k = self._scale(space, X, hands) * size
                 front, u, v = self._plane(space, X, at_, x, y)
-                ax = np.stack([_axes(_unit(math.cos(a) * u + math.sin(a) * v), front, hand) for a in turns])
-                P = X + k * np.einsum("nij,kj->nki", ax, at)
+                P = X + k * (at @ _all_axes(np.cos(turns)[:, None] * u + np.sin(turns)[:, None] * v, front, hand).transpose(0, 2, 1))
                 p = pixels(space, P.reshape(-1, 3)).reshape(16, -1, 2)
                 r = (thick * k * space.g.focal / np.maximum(P[..., 2], 0.05))[..., None] / np.array(space.g.size, float)
                 if wall:
@@ -596,9 +671,10 @@ class Player:
             i = int(np.argmin(full))
             if best is None or cost[i] < best[2] - 0.004:
                 best = ((math.cos(turns[i]), math.sin(turns[i])), size, float(cost[i]))
+                dark = float(hidden[i])
             if best[2] < 0.004:
                 break
-        return best[0], best[1]
+        return best[0], best[1], dark
 
     @staticmethod
     def _plane(space, X, wall, x, y):
@@ -701,13 +777,13 @@ class Player:
             self.shots[p.hand] = self.goals[p.hand] = None
             return
         now = r = ACTS[p.name](s, p.beat, p.target)
-        if hands._helper is not None:                                  # in the show a helper lays the hands: what it makes now is seen a frame or two later
+        if hands._helper:                                  # in the show a helper lays the hands: what it makes now is seen a frame or two later
             r = ACTS[p.name](s + 1.5 * self._dt, p.beat, p.target)
         sure = _sure(s, p.end) * self.much
         X, wall = spot(space, r.x, r.y)
-        if p.plane is None or p.plane[0] != (id(space), wall):
+        if p.plane is None or p.plane[0] != (space.number, wall):
             front, u, v = self._plane(space, X, wall, r.x, r.y)
-            p.plane = (id(space), wall), front, _unit(p.ahead[0] * u + p.ahead[1] * v)
+            p.plane = (space.number, wall), front, _unit(p.ahead[0] * u + p.ahead[1] * v)
         _, front, ahead = p.plane
         k = self._scale(space, X, hands) * p.size
         at = X + (_unit(space.eye - X) - (0.0 if p.name == "throw" else 0.22) * ahead) * r.out * k * LONG      # it comes from a little behind, not straight down
@@ -824,6 +900,10 @@ class Player:
             touches.release(self._felt.pop(k)["key"])
 
     # ---- what Hands asks
+
+    def there(self, n):
+        """1, or 0 for a hand that has had nothing to do for more than a bar: it goes back into the wall until it is called."""
+        return 1.0 if self.call is None or n in self.plans or n in self.call or self.idle[n] < self._bar * self.spb + 0.5 else 0.0
 
     @staticmethod
     def _mudra(hands):

@@ -19,6 +19,7 @@ SPREAD = np.r_[0.05, 0.1, 0.05, np.tile([0.04, 0.06, 0.04], 4), 0.95, 1.15, 0.0,
 _KEYS = [(0, np.array([0.0, 1.0, 0.0, 1.0])), (0, np.array([0.0, 7.0, 0.0, 1.0]))] + [(H._TB[j], H._TP[j]) for j in range(5)]      # wrist, palm, fingertips
 
 
+OUT = 0.93                          # so far a hand has come out of the wall before it does something
 SLOW = 1 / 35                       # seconds from frame to frame
 
 
@@ -63,7 +64,8 @@ class Troupe:
         self.play, self.space, self.bodies, self.holes, self.hue, self.look = _Play(self.room, seed), None, [], [], [0.5, 0.5], "neon"
         self.spb, self.was, self.greet, self.doing, self.away = 0.5, None, 0.0, None, [0.0, 0.0]
         self.new = self.shown = None                                  # (bodies, holes): the newest, and what is seen
-        self.half, self.later, self.since = False, [], 0.0
+        self.half, self.later, self.since, self.late = False, [], 0.0, False
+        self.play.threaded = False                                     # a scene is the same every time, also when it is made faster than time
         self.hands.live, self.mudras = self._live, M.Player()
         self.hands.show = self.mudras.tell
 
@@ -138,20 +140,27 @@ class Troupe:
         get = lambda k: min(max(float(sig.get(k) or 0.0), 0.0), 1.0)
         extra = []
         busy = d.doing is not None and d.doing.act in DO and any(o.told is not None for o in h.each)      # a mudra first ends calmly, then the hands do the next thing
-        if d.doing is not None and not busy and (d.doing.rule, d.doing.start) != self.seen:
+        new = d.doing is not None and not busy and (d.doing.rule, d.doing.start) != self.seen
+        if new and d.doing.act in DO:                                  # which hand; it first comes out of the wall
+            thing = room.things.all[d.doing.n - 1] if d.doing.n else None
+            side = thing.centre[0] / room.output[0] - 0.5 if thing is not None and thing.hides else 0.0
+            hand = 1 if not self.pair or side > 0.06 else 0 if side < -0.06 else play.turn      # the one that is on that side
+            if self.pair and len(play.plans) == 1 and d.doing.act != "throw":
+                hand = next(iter(play.plans))                          # it is out still: it goes on from there, and the other one need not cross it
+            who = (0, 1) if self.pair and d.doing.act == "throw" else (hand,)
+            if any(h.each[k].x[18] < OUT for k in who):
+                new, self.late = False, True
+        if new:
+            late, self.late = self.late, False
             self.seen = d.doing.rule, d.doing.start
             self.doing = d.doing
             if d.doing.act in DO:
-                thing = room.things.all[d.doing.n - 1] if d.doing.n else None
-                side = thing.centre[0] / room.output[0] - 0.5 if thing is not None and thing.hides else 0.0
-                hand = 1 if not self.pair or side > 0.06 else 0 if side < -0.06 else play.turn      # the one that is on that side
-                if self.pair and len(play.plans) == 1 and d.doing.act != "throw":
-                    hand = next(iter(play.plans))                      # it is out still: it goes on from there, and the other one need not cross it
-                for k in [hand] if not self.pair or d.doing.act != "throw" else (0, 1):
+                for k in who:
                     play.plans.pop(k, None)                            # it is told something else now
                 if d.doing.act != "throw" or self.pair:
                     play.next = None
-                    play._begin(DO[d.doing.act], thing, beat + P.COME / self.spb, hand, room.things, space, h)
+                    hit = beat + P.COME / self.spb
+                    play._begin(DO[d.doing.act], thing, math.ceil(hit) if late else hit, hand, room.things, space, h)
                     if not self.pair:
                         play.turn = 1
             elif d.doing.act == "cast":

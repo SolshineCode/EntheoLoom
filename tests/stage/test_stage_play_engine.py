@@ -110,6 +110,22 @@ def test_a_mudra_ends_calmly_before_the_hands_do_the_next_thing(room):
     assert held > 30 and knocked > 10
 
 
+@pytest.mark.parametrize("kind", ["hand", "hands"])
+def test_a_hand_comes_out_of_the_wall_before_it_knocks_and_then_knocks_on_a_beat(room, kind):
+    from stage.mapping import blocks, facing
+    space, bpm = facing.Space(blocks.flat(room.output)), 120
+    p = Player(Sc.clean(dict(figures=[dict(kind=kind)], rules=[dict(act="knock", to=dict(kind="wall"), when=dict(on="start"), beats=12)])))
+    hits, had = [], set()
+    for i in range(60 * 8):
+        f = p.frame(i / 60 * bpm / 60, 1 / 60, {}, room, space=space)
+        t = f.troupes[kind]
+        fresh = set(t.play.plans) - had
+        assert all(t.hands.each[n].x[18] > 0.9 for n in fresh)                            # nothing is begun from inside the wall
+        had = set(t.play.plans)
+        hits += [i / 30 for m in f.marks if m.age == 0.0 and m.how == "knock"]
+    assert hits and abs(hits[0] - round(hits[0])) < 0.12, hits
+
+
 def test_two_players_do_the_same(room):
     s = Sc.clean(copy.deepcopy(Sc.READY["peekaboo"]))
     a, b = (play(Player(s), room, 32) for _ in range(2))

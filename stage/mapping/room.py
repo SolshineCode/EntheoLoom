@@ -132,8 +132,8 @@ class State:
         self.phase, self.t, self.loud = 0.0, 0.0, 0.0
         self.watch, self._goal, self._hit, self._since = [0.5, 0.5], [0.5, 0.5], 0.0, 9.0      # where the eyes look, 0..1 of the picture, y up
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
-        self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
-        self.sweeps, self._space, self._look_again, self._looked_at = _neon.Sweeps(), None, 0.0, None
+        self.model, self.room_file, self._geometry = "", None, {}      # the 3D model that pushes it; the measured room (room.json), if there is one
+        self.sweeps, self._space, self._look_again, self._looked_at, self._stamp = _neon.Sweeps(), {}, 0.0, None, None
         self.form_file = None                                         # the measured form (stage.rig.form), for the looks of stage.mapping.forms
         self.run, self.gone, self.soon = None, False, False           # the running `blocks` transition (stage.walltrans.Run.frame); its wall broke away and the look is not off yet; one may come
         self.wall = None                                              # what the transition's wall is made of: dict(values, model, rise) as they were when it began
@@ -159,30 +159,38 @@ class State:
     def geometry(self, size):
         """The measured room, or one flat wall when there is none. Read again when the file changes."""
         from . import blocks as B
-        now = time.monotonic()
-        if self._geometry is not None and self._geometry[0][1] == size and self._looked_at == self.room_file and now < self._look_again:      # asking for the file in every frame costs milliseconds on a busy machine
-            return self._geometry[1]
-        self._look_again, self._looked_at, stamp = now + 1.0, self.room_file, None
-        try:
-            stamp = self.room_file.stat().st_mtime_ns if self.room_file is not None else None
-        except OSError:
-            pass
-        if self._geometry is None or self._geometry[0] != (stamp, size, self.room_file):
+        now, size = time.monotonic(), tuple(size)
+        if self._looked_at != self.room_file or now >= self._look_again:      # asking for the file in every frame costs milliseconds on a busy machine
+            self._look_again, self._looked_at, stamp = now + 1.0, self.room_file, None
+            try:
+                stamp = self.room_file.stat().st_mtime_ns if self.room_file is not None else None
+            except OSError:
+                pass
+            if (self.room_file, stamp) != self._stamp:
+                self._stamp = self.room_file, stamp
+                self._geometry.clear()
+                self._space.clear()
+        if size not in self._geometry:                                 # one for each size: several outputs are drawn in every frame
+            stamp = self._stamp[1]
+            if len(self._geometry) > 8:
+                self._geometry.clear()
+                self._space.clear()
             try:
                 g = B.load(self.room_file) if stamp is not None else B.flat(size)
             except (ValueError, KeyError, OSError, TypeError):         # a broken file: as without one
                 g = B.flat(size)
-            self._geometry = ((stamp, size, self.room_file), g)
-        return self._geometry[1]
+            self._geometry[size] = g
+        return self._geometry[size]
 
     def space(self, size):
         """The room and the viewer's place: what everything solid is placed and turned by (stage.mapping.facing)."""
         from . import blocks as B, facing
         g, v = self.geometry(size), self.values
-        key = (id(g), v["room_seen"], v["room_vx"], v["room_vy"], v["room_vz"])
-        if self._space is None or self._space[0] != key:
-            self._space = (key, facing.Space(g, B.viewer(g, *key[1:])))
-        return self._space[1]
+        key, size = (v["room_seen"], v["room_vx"], v["room_vy"], v["room_vz"]), tuple(size)
+        had = self._space.get(size)
+        if had is None or had[0] != key or had[1].g is not g:
+            had = self._space[size] = (key, facing.Space(g, B.viewer(g, *key)))
+        return had[1]
 
     def after(self):
         """This frame's picture is drawn: time for what the next one needs."""
@@ -221,7 +229,7 @@ class State:
         if self.values["room_on"] > 0.002:
             self.mudras.frame(dt, self.bar, limiter)
             self.play.frame(dt, sig, limiter)
-            self.sweeps.frame(self.play.values(self.values), sig or dict(level=loud), dt, limiter)
+            self.sweeps.frame(self.play.values(self.values), sig or dict(level=loud), dt, limiter, self.bar)
         else:
             self.play.off()
         self.touches.frame(dt, self.things.now, limiter)
