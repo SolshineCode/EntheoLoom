@@ -203,7 +203,7 @@ class Veil:
     UNITS = (8, 9)
 
     def __init__(self, ctx):
-        self.ctx, self.cover, self.tex, self._said = ctx, None, None, None
+        self.ctx, self.cover, self.tex, self._said = ctx, None, None, {}
 
     def load(self, cover):
         """Sends a Cover to the graphics card; the same one again costs nothing."""
@@ -231,10 +231,10 @@ class Veil:
             return False
         for t, u in zip(self.tex, self.UNITS):
             t.use(u)
-        key = (programs, output, size, margin)
-        if key == self._said:
+        key = (output, size, margin)
+        if self._said.get(programs) == key:
             return True
-        self._said = key
+        self._said[programs] = key
         for p in programs:
             p["veil_d"].value, p["veil_n"].value = self.UNITS
             if "veil_m" in p:                                          # a shader that asks veil_at() alone has no use for it

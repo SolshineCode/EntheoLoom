@@ -242,24 +242,16 @@ class Painter:
             self.room = (space, size, [(i, space.matrix(i), space.nearness(i)) for i in range(len(g.walls))], planes, (g.centre[0] * k, g.centre[1] * k, g.focal * k, float(size[1])))
         return self.room[2:]
 
-    @staticmethod
-    def _put(p, **values):
-        for k, v in values.items():
-            if k in p:
-                if isinstance(v, np.ndarray):
-                    p[k].write(v.astype("f4").tobytes())
-                else:
-                    p[k].value = v
-
     def draw(self, troupe, drawn, space, output, size):
+        from ..draw import put                                       # (draw.py reads the figures)
         if not troupe.bodies or not drawn or not all(self.veil.use(p, output=output, size=size) for p in (self.prog, self.leaf)):
             return
         gl, (walls, planes, eye) = self.mgl, self._walls(space, size)
         held = max((o.told[2] for o in troupe.hands.each if o.told is not None), default=0.0)
         line = max(2.6 * size[1] / 1080, 1.2)
         for p in (self.prog, self.leaf):
-            self._put(p, wn=planes, walls=len(walls), eyeL=eye, w=line, light=1.0)
-        self._put(self.prog, look=np.stack([space.right, space.over, -space.ahead]).T, style=int(troupe.look == "solid"), held=held)
+            put(p, wn=planes, walls=len(walls), eyeL=eye, w=line, light=1.0)
+        put(self.prog, look=np.stack([space.right, space.over, -space.ahead]).T, style=int(troupe.look == "solid"), held=held)
         hues = troupe.hue if len(troupe.bodies) > 1 else troupe.hue[:1]
         ctx, holes = self.ctx, [h if h is not None and h[0][3] > 0.004 else None for h in troupe.holes]
         try:
@@ -269,15 +261,15 @@ class Painter:
                 for hole, h in zip(holes, hues):
                     if hole is not None:
                         c, u, v, i = hole
-                        self._put(self.leaf, mid=c[:3], along=u, across=v, open_=float(c[3]), hue=colour(h), mine=i, window=space.matrix(i).T)
+                        put(self.leaf, mid=c[:3], along=u, across=v, open_=float(c[3]), hue=colour(h), mine=i, window=next(w for k, w, _ in walls if k == i).T)
                         self.quad.render(gl.TRIANGLE_STRIP, vertices=4)
                 ctx.disable(gl.BLEND)
             ctx.enable(gl.DEPTH_TEST)
             for (bones, m), h, hole in zip(troupe.bodies, hues, holes):
                 root = (*hole[0][:3], float(np.linalg.norm(hole[2]))) if hole is not None and troupe.look != "solid" else (0.0,) * 4
-                self._put(self.prog, bones=bones.transpose(0, 2, 1), place=m.T, hue=colour(h), other=colour(h + 0.30), root=root, up=tuple(space.normals[hole[3]]) if hole is not None else (0.0, 0.0, 1.0))
+                put(self.prog, bones=bones.transpose(0, 2, 1), place=m.T, hue=colour(h), other=colour(h + 0.30), root=root, up=tuple(space.normals[hole[3]]) if hole is not None else (0.0, 0.0, 1.0))
                 for i, window, near in walls:
-                    self._put(self.prog, mine=i, near_=tuple(near), window=window.T)
+                    put(self.prog, mine=i, near_=tuple(near), window=window.T)
                     self.vao.render(gl.TRIANGLES)
         finally:
             ctx.disable(gl.DEPTH_TEST)

@@ -79,6 +79,20 @@ uniform sampler2D pic; uniform float much; out vec4 f;
 void main(){ vec4 c = texelFetch(pic, ivec2(gl_FragCoord.xy), 0); float a = c.a * much; f = vec4(c.rgb * a, a); }"""
 
 
+def put(prog, **values):
+    """Sets what the program has of them. (Asking a program `k in prog` goes through all its names each time.)"""
+    if not isinstance(prog.extra, dict):
+        prog.extra = {k: prog[k] for k in prog}
+    for k, v in values.items():
+        u = prog.extra.get(k)
+        if u is None:
+            continue
+        if isinstance(v, np.ndarray):
+            u.write(v.astype("f4").tobytes())
+        else:
+            u.value = v
+
+
 def matrix(space, at, big):
     """(the model's 4 x 4, its turn alone as the viewer sees it, wall, its middle, its radius) for an At."""
     foot, wall = space.wall_at(at.x, at.y)
@@ -164,6 +178,7 @@ class Drawer:
         self.halo_vao, self.last_vao, self.lay_vao = (ctx.vertex_array(p, []) for p in (self.halo, self.last, self.lay_))
         self.meshes = _Meshes(ctx, models_dir)
         self.veil, self.painters, self.targets = Veil(ctx), {}, {}
+        self.seen_from, self.windows = None, {}                         # the walls' matrices, for the space they were worked out for
 
     def _targets(self, size):
         """(plain texture, target with 4 samples, target of the plain texture, the finished picture, its target) for a size. The wall, the preview and the tab each have their own."""
@@ -188,14 +203,7 @@ class Drawer:
         for o in (fbo, flat_fbo, pic_fbo, flat, pic, *rest):
             o.release()
 
-    @staticmethod
-    def _put(prog, **values):
-        for k, v in values.items():
-            if k in prog:
-                if isinstance(v, np.ndarray):
-                    prog[k].write(v.astype("f4").tobytes())
-                else:
-                    prog[k].value = v
+    _put = staticmethod(put)
 
     def draw(self, show, size):
         size = (int(size[0]), int(size[1]))
@@ -240,12 +248,16 @@ class Drawer:
         return pic
 
     def _figure(self, d, space, size):
-        ctx, gl, a = self.ctx, self.mgl, d.at
-        m, turn, wall, mid, r = matrix(space, a, d.big)
-        window, near = space.matrix(wall), space.nearness(wall)
-        hue, before, front = colour(d.hue), int(a.before or 0) if int(a.before or 0) < 256 else 0, int(bool(a.front))
         if _paints(d.kind):
             return
+        ctx, gl, a = self.ctx, self.mgl, d.at
+        m, turn, wall, mid, r = matrix(space, a, d.big)
+        if self.seen_from is not space:
+            self.seen_from, self.windows = space, {}
+        if wall not in self.windows:
+            self.windows[wall] = space.matrix(wall), space.nearness(wall)
+        window, near = self.windows[wall]
+        hue, before, front = colour(d.hue), int(a.before or 0) if int(a.before or 0) < 256 else 0, int(bool(a.front))
         q = window @ np.append(mid, 1.0)
         out = float(near @ np.append(mid, 1.0))
         if q[3] <= 1e-6:
