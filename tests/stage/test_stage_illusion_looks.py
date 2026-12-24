@@ -114,6 +114,18 @@ def test_as_the_rooms_look_with_blackout_master_and_freeze(ctx, made):  # noqa: 
     assert show.said == []
 
 
+def test_the_room_is_prepared_ahead_so_that_the_first_choice_is_not_black(ctx, made):  # noqa: F811
+    show = Show(ctx, store(made))
+    show.frame()
+    assert show.out._ill.source.place is None, "no Room look is on: nothing is worked out"
+    show.st.dark = True
+    assert show.frame(dict(room_on=1.0, room_kind=0.0), dark=True).max() == 0
+    assert show.out._ill.source.place is not None, "another look is on, in a BLACKOUT: the room is ready when one of these is chosen"
+    show.st.room.space_file, show.out._ill.source.place = None, None
+    show.frame(dict(room_on=1.0, room_kind=0.0), dark=True)
+    assert show.said == [], "whoever has no room file hears nothing of it"
+
+
 def test_in_a_layer_of_the_grid_over_the_film(ctx, made):  # noqa: F811
     from stage.mapping.room_cells import Cells
     show = Show(ctx, store(made))

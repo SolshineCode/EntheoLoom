@@ -667,6 +667,19 @@ class OutputView:
             self._say_once("sanctuary: nothing in the map is a cloth: choose `cloth` under In the room for the surface it shall open in")
         return tex
 
+    def _ahead(self, o):
+        """The room for the illusions takes seconds to work out, and the wall would be black meanwhile. So it is begun, beside the show, as soon as any Room look is on, also in a BLACKOUT."""
+        r = getattr(self.store, "room", None)
+        if r is None or not r.on or r.lean or self.owner is not self or r.space_file is None:
+            return
+        try:
+            if self._ill is None:
+                from . import illusion_room as Q
+                self._ill = Q.Pictures(self.ctx)
+            self._ill.source.get(r.space_file, self._draw_set(o))
+        except Exception as ex:                                   # never the reason for a broken frame
+            self._say_once(f"room for the illusions: {type(ex).__name__}: {ex}")
+
     def _illusions(self, sset, size, wanted):
         r, out = self.store.room, {}
         for k, n in _room._ill.LOOKS.items():
@@ -716,6 +729,7 @@ class OutputView:
 
     def _draw_mapped(self, o, target, fw, fh, blend_on, now):
         """Surfaces (or the implicit full frame) and the edge blend; a failure draws the stretched picture this frame."""
+        self._ahead(o)
         if getattr(self.store, "dark", False):
             # BLACKOUT: the show's picture is black already, but a surface with a plain colour, a lit edge or the blend's lifted black is not
             target.use()
