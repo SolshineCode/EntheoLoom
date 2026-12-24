@@ -20,13 +20,15 @@ const WALL_LOOK = { room_kind: 2, room_shape: 2, room_stand: 0.85, room_block: 0
 const READY = [['One stone', 0, 'The model in the same stone as the wall: only light and shadow show it.'], ['Pixel art', 1, 'Every block takes the model\'s own colour, and glowing parts glow. For a model that has colours.']];
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
 const NEON = ['room_act', 'room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_lift', 'room_true'];
+const DEPTH = ['room_near', 'room_far', 'room_pass', 'room_pass_bars'];
 const HANDS = ['room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_apart', 'room_hand_y', 'room_hand_turn', 'room_hand_life', 'room_hand_skin'];
 const PLAY = ['room_play_life', 'room_play_knock', 'room_play_stroke', 'room_play_drum', 'room_play_press', 'room_play_pinch', 'room_play_draw', 'room_play_hold', 'room_play_throw'];
 const ACTS = [['knock', 'Knock'], ['stroke', 'Stroke a leaf'], ['drum', 'Drum'], ['press', 'Press the palm'], ['pinch', 'Pluck a line'], ['draw', 'Draw'], ['hold', 'Hold'], ['throw', 'Throw']];
 const KINDS = [['Lines', 0, 'Bands of colour that flow round the outlines.'], ['Eyes', 1, 'Eyes open wherever one fits whole, and all of them watch the same moving point.'],
   ['Blocks', 2, 'The walls become blocks that push out into the room, lit from the side.'], ['Lamp', 3, 'On a trunk, a bush, rocks: a lamp wanders round and the true form throws shadows. Needs a scan of the form, or outlines drawn by hand.'],
   ['Waves', 4, 'On a trunk, a bush, rocks: thick bands of light that bend over the true form.'], ['Crystals', 5, 'On a trunk, a bush, rocks: crystals grow out of the surface.'],
-  ['Neon', 6, 'Only the real contours light up: thin lines, dashes, rosettes and rings, with soft fronts that switch their colours.']];
+  ['Neon', 6, 'Only the real contours light up: thin lines, dashes, rosettes and rings, with soft fronts that switch their colours.'],
+  ['Neon in depth', 7, 'Lines along the true form: leaves from stem to tip, folds in the cloth, sparks that go behind the plant. Needs a scan of the room; it is worked out for a minute first.']];
 const EYES = ['room_count', 'room_blink', 'room_watch', 'room_x', 'room_y'];
 
 function control(name) {
@@ -57,9 +59,30 @@ function dropRow() {
 let switchBtn = null, kindBtns = [], thingsBtn = null, playBtn = null, playPick = null, playAt = null, playKey = '';
 const playOn = () => (baseOf('comp/room_play') || 0) > 0.5;
 const surfaces = () => { const o = M.data && (M.data.outputs || [])[0]; return ((o && o.surfaces) || []).filter((s) => s.enabled !== false); };
+// Surfaces with a look of their own do not show the room look: said in one sentence, with one button and the way back. Never done by itself.
+let dressEl = null, dressKey = '';
+export function dressNote(list, on) {
+  const main = list.filter((s) => s.enabled !== false && s.content === 'main');
+  const own = main.filter((s) => s.look && s.look !== 'auto'), kept = main.filter((s) => s.look_own);
+  const many = (n) => (n === 1 ? '1 surface' : n + ' surfaces');
+  if (on && own.length) return { text: many(own.length) + ' of ' + main.length + (own.length === 1 ? ' has a look of its own and does' : ' have a look of their own and do') + ' not show this one'
+    + (own.every((s) => s.look === 'film') ? ': ' + (own.length === 1 ? 'it stays' : 'they stay') + ' with the film, dark when the film is dark.' : '.'), button: 'Let the room look dress everything', on: true };
+  if (kept.length) return { text: 'The room look dresses everything. ' + many(kept.length) + (kept.length === 1 ? ' had a look of its own.' : ' had looks of their own.'), button: 'Back to their own looks', on: false };
+  return null;
+}
+function paintDress() {
+  if (!dressEl) return;
+  const n = dressNote(surfaces(), roomOn()), key = JSON.stringify(n);
+  if (key === dressKey) return;
+  dressKey = key;
+  dressEl.hidden = !n;
+  dressEl.replaceChildren(...(n ? [h('span', { class: 'hint', text: n.text }), btn(n.button, () => cmd({ cmd: 'surf', op: 'dress', on: n.on }), 'small',
+    { title: n.on ? 'Every surface shows the room look. What was chosen for each is kept, and one press brings it back.' : 'Each surface shows again what was chosen for it.' })] : []));
+}
 export function paintRoom() {
   paintMudras();
   if (!switchBtn) return;
+  paintDress();
   const on = roomOn();
   switchBtn.textContent = on ? 'On' : 'Off';
   switchBtn.classList.toggle('on', on);
@@ -135,11 +158,14 @@ export function roomCard() {
     { 'aria-label': 'Room shows ' + text.toLowerCase(), title }));
   thingsBtn = btn('On things too', () => sender.sendNow({ cmd: 'set', path: 'comp/room_things', value: (baseOf('comp/room_things') || 0) > 0.5 ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Leaves and objects get looks too', title: 'Every leaf and object gets a look of its own: veins, scales, stripes, running light and more. Each surface can choose one.' });
+  dressEl = h('div', { class: 'row-inline', role: 'status', 'data-ui': 'mapping.room_dress', hidden: true });
+  dressKey = '';
   const card = h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
-    dropRow(), changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
+    dressEl, dropRow(), changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
+    nfold('roomdepth', 'NEON IN DEPTH', 'mapping.room_depth_neon', () => '', [...DEPTH.map(control), h('p', { class: 'dim hint', text: 'Brightness, colour, speed and music are the ones above. After a new scan or a change of the mapping the lines are worked out again, beside the show.' })]),
     nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), ...mudraPicker(), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),
     nfold('roomplay', 'HANDS PLAY (TRIAL)', 'mapping.room_play', () => '', playPart()),
     nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [seenPhoto(), ...SEEN.map(control),

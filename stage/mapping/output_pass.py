@@ -277,6 +277,7 @@ class OutputView:
         self._rests, self._block_programs = {}, None        # looks that could not be drawn: when each is tried again; the programs of all block walls
         self._cell_walls, self._lay = {}, None             # block walls of cells in the grid, by clip; what lays looks over the picture (stage.mapping.laying)
         self._fairy, self._fairy_said = None, ""           # (what hides them, their painter), made when the first one is seen
+        self._depth, self._depth_said, self._depth_of = None, "", None      # neon that knows depth: (its lines, who draws them), and what is on the card
         self._forms, self._form_said = None, ""            # the looks on the measured form: made when one is first shown
         self._ways_tex = None                              # ... and of the insides of the things
         self._near = self._near_tex = None                 # the room look's distances: made when it is first switched on
@@ -362,6 +363,10 @@ class OutputView:
         if self._forms is not None:
             self._forms.release()
             self._forms = None
+        if self._depth is not None:
+            self._depth[0].close()
+            self._depth[1].release()
+            self._depth, self._depth_of = None, None
         if self._figures is not None:
             self._figures.release()
             self._figures = None
@@ -469,7 +474,10 @@ class OutputView:
         neon = self._neon_picture(sset, size) if _room._neon.LOOK in looks.values() else None
         if neon is None:                                   # Lean Mode: plain lines; else its shapes are not ready yet
             looks = {k: int(bool(self.store.room.lean)) if x == _room._neon.LOOK else x for k, x in looks.items()}
-        forms = self._on_the_form(sset, size, {x for x in looks.values() if x > _room.BLOCKS and x != _room._neon.LOOK})
+        forms = self._on_the_form(sset, size, {x for x in looks.values() if x > _room.BLOCKS and x not in (_room._neon.LOOK, _room.DEPTH)})
+        if _room.DEPTH in looks.values():
+            pic = self._depth_picture(sset, size)
+            forms = forms if pic is None else {**forms, _room.DEPTH: pic}
         looks = {k: 0 if x > _room.BLOCKS and x != _room._neon.LOOK and x not in forms else x for k, x in looks.items()}
         spots, W, H = dict(f.spots), *f.output
         seen = (self.store.room.watch[0] * W, (1.0 - self.store.room.watch[1]) * H)
@@ -571,6 +579,30 @@ class OutputView:
         if alone:
             s.update(alone=True, model="", holes=())          # there the blocks part round the arms
         return self._neon.draw(sset, size, s, self._neon.measured_form(r.room_file, sset))
+
+    def _depth_picture(self, sset, size):
+        """Neon that knows depth; None on other windows, in Lean Mode, and until its lines are worked out."""
+        r = self.store.room
+        if size is None or self.owner is not self or r.lean or r.form_file is None:
+            return None
+        from . import depthneon as D, depthsource
+        from .nearfield import outline
+        if self._depth is None:
+            self._depth = depthsource.Source(), D.DepthNeon(self.ctx)
+        source, painter = self._depth
+        lines = source.get(r.form_file.parent, sset, lambda: [o for o in (outline(sset, s) for s in sset.enabled() if s.get("role") == "object") if o])
+        if source.error != self._depth_said:
+            self._depth_said = source.error
+            if source.error:
+                self.log(f"[stage] neon in depth: {source.error}")
+        if lines is None:
+            if not source.error:
+                self._say_once("neon in depth: its lines are being worked out from the scan and the mapping, that takes about a minute; until then the show is seen")
+            return None
+        if self._depth_of is not lines:
+            self._depth_of = lines
+            painter.use(*lines)
+        return painter.draw(size, D.settings(r.values, r.t, r.passed, r.loud))
 
     def _on_the_form(self, sset, size, wanted):
         """{the shader's number: texture} of the looks on the measured form that are shown now; none on other windows, in Lean Mode, or until the form is read."""
