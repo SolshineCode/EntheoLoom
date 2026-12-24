@@ -10,23 +10,16 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import NamedTuple
 
 import numpy as np
 
 VERSION = 1                    # another one when the lines are drawn otherwise: they are worked out again
 TIME_LIMIT = 900.0
 ROOT = Path(__file__).resolve().parents[2]
-
-
-class Lines(NamedTuple):
-    form: object               # stage.mapping.forms.Form
-    relief: object
-    table: object
-    tone: object
 
 
 def walls_of(path):
@@ -42,7 +35,7 @@ def form_of(path, size, things):
         return forms.guess(tuple(size), [t for t in things if t]), []
     f = forms.load(path)
     if f.size[0] * size[1] != f.size[1] * size[0]:
-        raise ValueError(f"the room was measured for {f.size[0]} x {f.size[1]}, not {size[0]} x {size[1]}")
+        raise ValueError(f"the room was measured for {f.size[0]} x {f.size[1]}, and this output is {size[0]} x {size[1]}, another form. Show it full screen on the projector")
     return f, walls_of(path)
 
 
@@ -57,7 +50,15 @@ def work(path, size, things, out, key):
     part = Path(str(out) + f".{os.getpid()}.part")
     with open(part, "wb") as h:
         np.savez(h, key=np.array(key), table=t, tone=a.astype(np.float16), **{n: (v if n == "part" else v.astype(np.float16)) for n, v in r._asdict().items()})
-    os.replace(part, out)
+    for k in range(20):                                                    # Windows refuses while somebody reads the old one
+        try:
+            os.replace(part, out)
+            return
+        except PermissionError:
+            if k == 19:
+                part.unlink(missing_ok=True)
+                raise
+            time.sleep(0.1)
 
 
 def read(out, key):
@@ -68,8 +69,14 @@ def read(out, key):
             if str(d["key"]) != key:
                 return None
             return Relief(*(d[n] if n == "part" else d[n].astype(np.float32) for n in Relief._fields)), d["table"].astype(np.float32), d["tone"].astype(np.float32)
-    except (OSError, ValueError, KeyError, EOFError):
+    except Exception:                                                      # noqa: BLE001  not there, of another version, or damaged in any way: it is written anew
         return None
+
+
+def rings_of(sset):
+    """The outlines of the things in a mapping: what the lines are drawn on."""
+    from .nearfield import outline
+    return [o for o in (outline(sset, x) for x in sset.enabled() if x.get("role") == "object") if o]
 
 
 class Source:
@@ -77,11 +84,16 @@ class Source:
         self.threaded, self.lock = threaded, threading.Lock()
         self.lines, self.error, self.busy = None, "", False
         self._key, self._next, self._look, self._proc, self._folder, self._path = None, None, 0.0, None, None, None
+        self._closed, self._have = False, None
 
     def close(self):
         """No more work: what runs is ended."""
         with self.lock:
-            self._next, p = None, self._proc
+            self._closed, self._next, p = True, None, self._proc
+        self._kill(p)
+
+    @staticmethod
+    def _kill(p):
         if p is not None:
             try:
                 p.kill()
@@ -98,23 +110,21 @@ class Source:
                 continue
         return None, None
 
-    def get(self, folder, sset, things):
-        """The newest lines or None. folder: the state folder. things: a function that gives [[ring, ...], ...], asked only when the mapping has changed."""
+    def get(self, folder, sset, things=rings_of):
+        """The newest lines or None. folder: the state folder. things: gives the outlines of a mapping; asked in the thread, on a copy of the mapping, only when it has changed."""
         now = time.monotonic()
-        if folder is None:
+        if folder is None or self._closed:
             return None
         if folder != self._folder or now >= self._look:
             self._folder, self._look, self._path = folder, now + 1.0, self._file(folder)
         key = (self._path[1], id(sset), sset.rev, tuple(sset.output))
         if key != self._key:
+            from .nearfield import key_of
             if self._key is not None and key[0] != self._key[0]:           # another room: its lines must not lie over this one. (When only the mapping changes the old ones stay until the new ones are there)
                 with self.lock:
-                    self.lines = None
+                    self.lines = self._have = None
             self._key = key
-            rings = [[[(round(float(x), 1), round(float(y), 1)) for x, y in q] for q in t] for t in things()]
-            text = json.dumps([VERSION, self._path[1], list(sset.output), rings])
-            job = dict(path=str(self._path[0]) if self._path[0] else None, size=[int(v) for v in sset.output], things=rings, out=str(folder / "depth_lines.npz"),
-                       key=hashlib.sha256(text.encode()).hexdigest()[:32])
+            job = dict(file=self._path, shapes=key_of(sset), size=[int(v) for v in sset.output], folder=folder, things=things)
             with self.lock:
                 self._next, start, self.busy = job, not self.busy, True
             if start and self.threaded:
@@ -130,53 +140,95 @@ class Source:
                 time.sleep(0.6)                                            # somebody drags a corner: the last state counts
             with self.lock:
                 job, self._next = self._next, None
-                if job is None:
+                if job is None or self._closed:
                     self.busy = False
                     return
-            got, why = None, ""
+            got, why, key = None, "", None
             try:
-                out, path = Path(job["out"]), Path(job["path"]) if job["path"] else None
-                got = read(out, job["key"])
+                from .nearfield import from_key
+                path, stamp = job["file"]
+                rings = [[[(round(float(x), 1), round(float(y), 1)) for x, y in q] for q in t] for t in job["things"](from_key(job["shapes"]))]
+                if path is None and not any(rings):
+                    raise ValueError("there is no scan of the room yet, and no thing in the mapping (a surface whose kind is Object). Scan the room, or outline a thing")
+                key = hashlib.sha256(json.dumps([VERSION, stamp, job["size"], rings]).encode()).hexdigest()[:32]
+                if key == self._have:                                      # a surface was only chosen, or its brightness changed: the lines are the same
+                    continue
+                out = job["folder"] / "depth_lines.npz"
+                got = read(out, key)
                 if got is None:
                     if self.threaded:
-                        self._program(job)
+                        if not self._program(dict(path=str(path) if path else None, size=job["size"], things=rings, out=str(out), key=key)):
+                            continue                                       # another state is wanted already
                     else:
-                        work(path, job["size"], job["things"], out, job["key"])
-                    got = read(out, job["key"])
+                        work(path, job["size"], rings, out, key)
+                    got = read(out, key)
                 if got is None:
                     raise ValueError("the lines could not be written")
-                got = Lines(form_of(path, job["size"], job["things"])[0], *got)
+                from .depthneon import DepthNeon
+                got = DepthNeon.prepared(form_of(path, job["size"], rings)[0], *got)      # for the card: here, and not in a frame of the show
             except Exception as ex:                                        # noqa: BLE001  a look must never take the show down
-                got, why = None, f"{type(ex).__name__}: {ex}"[:200]
+                got, why = None, f"{type(ex).__name__}: {ex}"[:300]
             with self.lock:
                 if self._next is None:                                     # (else it is of yesterday already)
-                    self.lines, self.error = got if got is not None else self.lines, why
+                    self.error = why
+                    if got is not None:
+                        self.lines, self._have = got, key
 
     def _program(self, job):
-        """In a program of its own, below everything else: this takes seconds, and Python's lock would hold the show up."""
-        file = Path(job["out"]).with_suffix(".job.json")
+        """In a program of its own, below everything else: this takes seconds, and Python's lock would hold the show up. False when it was ended because another state is wanted."""
+        out = Path(job["out"])
+        for old in out.parent.glob("depth_lines.*"):                        # left behind by a Stage that was killed
+            if old.name.endswith((".job.json", ".part")) and time.time() - old.stat().st_mtime > 2 * TIME_LIMIT:
+                old.unlink(missing_ok=True)
+        file = out.with_name(f"depth_lines.{os.getpid()}.job.json")
         file.write_text(json.dumps(job), encoding="utf-8")
         flags = dict(creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if os.name == "nt" else {}
         env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
-        p = subprocess.Popen([sys.executable, "-m", "stage.mapping.depthsource", str(file)], cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env, **flags)
-        with self.lock:
-            self._proc = p
+        p, end = None, time.monotonic() + TIME_LIMIT
         try:
-            _, err = p.communicate(timeout=TIME_LIMIT)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.communicate()
-            raise RuntimeError("it took too long") from None
+            with tempfile.TemporaryFile() as said:
+                p = subprocess.Popen([sys.executable, "-m", "stage.mapping.depthsource", str(file)], cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=said, env=env, **flags)
+                with self.lock:
+                    self._proc = p
+                while p.poll() is None:
+                    with self.lock:
+                        other = self._closed or self._next is not None
+                    if other or time.monotonic() > end:
+                        self._kill(p)
+                        p.wait(10)
+                        if other:
+                            return False
+                        raise RuntimeError("it took too long")
+                    time.sleep(0.15)
+                if p.returncode != 0:
+                    said.seek(0)
+                    raise RuntimeError(" ".join(said.read().decode("utf-8", "replace").split())[-200:] or "it ended early")
+            return True
         finally:
             with self.lock:
                 self._proc = None
+            if p is not None:
+                p.stdin.close()                                            # (as long as it is open the program knows that somebody waits for it)
+                Path(str(out) + f".{p.pid}.part").unlink(missing_ok=True)
             file.unlink(missing_ok=True)
-        if p.returncode != 0:
-            raise RuntimeError(" ".join((err or b"").decode("utf-8", "replace").split())[-160:] or "it ended early")
 
 
-def main(argv):
+def _ends_with_its_stage():
+    """When the Stage that wants the lines is gone, its end of the pipe closes, and this program ends too."""
+    def wait():
+        try:
+            sys.stdin.buffer.read()
+        finally:
+            os._exit(3)
+    threading.Thread(target=wait, daemon=True).start()
+
+
+def main(argv, alone=True):
     import cv2
+    if alone:
+        _ends_with_its_stage()
+        if os.name != "nt":
+            os.nice(10)
     cv2.setNumThreads(1)
     job = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
     work(Path(job["path"]) if job["path"] else None, job["size"], job["things"], Path(job["out"]), job["key"])
@@ -184,4 +236,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    code = main(sys.argv[1:])
+    sys.stdout.flush()
+    os._exit(code)

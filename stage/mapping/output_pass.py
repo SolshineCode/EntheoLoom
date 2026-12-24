@@ -277,7 +277,7 @@ class OutputView:
         self._rests, self._block_programs = {}, None        # looks that could not be drawn: when each is tried again; the programs of all block walls
         self._cell_walls, self._lay = {}, None             # block walls of cells in the grid, by clip; what lays looks over the picture (stage.mapping.laying)
         self._fairy, self._fairy_said = None, ""           # (what hides them, their painter), made when the first one is seen
-        self._depth, self._depth_said, self._depth_of = None, "", None      # neon that knows depth: (its lines, who draws them), and what is on the card
+        self._depth, self._depth_said, self._depth_of, self._depth_bad = None, "", None, None      # neon that knows depth: (its lines, who draws them), and what is on the card
         self._forms, self._form_said = None, ""            # the looks on the measured form: made when one is first shown
         self._ways_tex = None                              # ... and of the insides of the things
         self._near = self._near_tex = None                 # the room look's distances: made when it is first switched on
@@ -365,8 +365,9 @@ class OutputView:
             self._forms = None
         if self._depth is not None:
             self._depth[0].close()
-            self._depth[1].release()
-            self._depth, self._depth_of = None, None
+            if self._depth[1] is not None:
+                self._depth[1].release()
+            self._depth, self._depth_of, self._depth_bad = None, None, None
         if self._figures is not None:
             self._figures.release()
             self._figures = None
@@ -418,6 +419,8 @@ class OutputView:
         v = self.store.room.values
         eyes = int(v["room_kind"] + 0.5) == 1 or any(s.get("look") == "eyes" for s in sset.surfaces)
         inside = v["room_things"] > 0.5 or any(s.get("look") in _room.INSIDE for s in sset.surfaces)
+        if self.owner is self:
+            self.store.room.depth_says = ""
         if size is not None and (int(v["room_kind"] + 0.5) == _room.DEPTH_KIND or any(s.get("look") == "depth" for s in sset.surfaces)):
             self._depth_lines(sset)                                 # both are worked out side by side, not one after the other
         self._near.want(sset, v["room_size"] * _room.EYE_WIDE if eyes else 0.0, _room.MOST_EYES, inside)
@@ -587,18 +590,16 @@ class OutputView:
         r = self.store.room
         if self.owner is not self or r.lean or r.form_file is None:
             return None
-        from . import depthneon as D, depthsource
-        from .nearfield import outline
+        from . import depthsource
         if self._depth is None:
-            self._depth = depthsource.Source(), D.DepthNeon(self.ctx)
+            self._depth = [depthsource.Source(), None]
         source = self._depth[0]
-        lines = source.get(r.form_file.parent, sset, lambda: [o for o in (outline(sset, s) for s in sset.enabled() if s.get("role") == "object") if o])
+        lines = source.get(r.form_file.parent, sset)
         if source.error != self._depth_said:
             self._depth_said = source.error
             if source.error:
                 self.log(f"[stage] neon in depth: {source.error}")
-        if lines is None and not source.error:
-            self._say_once("neon in depth: its lines are being worked out from the scan and the mapping, that takes about a minute; until then the show is seen")
+        r.depth_says = source.error.partition(": ")[2] or source.error if source.error else "working" if source.busy else ""
         return lines
 
     def _depth_picture(self, sset, size):
@@ -607,11 +608,23 @@ class OutputView:
         if lines is None:
             return None
         from . import depthneon as D
-        r, painter = self.store.room, self._depth[1]
-        if self._depth_of is not lines:
-            self._depth_of = lines
-            painter.use(*lines)
-        return painter.draw(size, D.settings(r.values, r.t, r.passed, r.loud))
+        r = self.store.room
+        if self._depth_bad is lines:
+            r.depth_says = "the graphics card refuses it"
+            return None
+        try:                                                               # whatever the card says to this: the mapping goes on, with the film where the look would be
+            if self._depth[1] is None:
+                self._depth[1] = D.DepthNeon(self.ctx)
+            painter = self._depth[1]
+            if self._depth_of is not lines:
+                painter.use(lines)
+                self._depth_of = lines
+            return painter.draw(size, D.settings(r.values, r.t, r.passed, r.loud))
+        except Exception as ex:                                            # noqa: BLE001
+            self._depth_bad, self._depth_of = lines, None
+            r.depth_says = "the graphics card refuses it"
+            self.log(f"[stage] neon in depth cannot be drawn: {type(ex).__name__}: {ex}"[:400])
+            return None
 
     def _on_the_form(self, sset, size, wanted):
         """{the shader's number: texture} of the looks on the measured form that are shown now; none on other windows, in Lean Mode, or until the form is read."""

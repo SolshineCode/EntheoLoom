@@ -70,6 +70,14 @@ export function dressNote(list, on) {
   if (kept.length) return { text: 'The room look dresses everything. ' + many(kept.length) + (kept.length === 1 ? ' had a look of its own.' : ' had looks of their own.'), button: 'Back to their own looks', on: false };
   return null;
 }
+// Neon in depth: its lines are worked out beside the show; meanwhile, or when it cannot be, one sentence says so.
+let depthEl = null;
+export const depthWords = (says) => (!says ? '' : says === 'working' ? 'Neon in depth: its lines are being worked out, for a minute or two. Until then the show, or the lines from before, are seen.' : 'Neon in depth cannot be shown: ' + says + '.');
+export function paintDepth(live) {
+  if (!depthEl) return;
+  const text = depthWords(live && live.mapping && live.mapping.depth_look);
+  if (depthEl.textContent !== text) { depthEl.textContent = text; depthEl.hidden = !text; }
+}
 function paintDress() {
   if (!dressEl) return;
   const n = dressNote(surfaces(), roomOn()), key = JSON.stringify(n);
@@ -159,10 +167,11 @@ export function roomCard() {
   thingsBtn = btn('On things too', () => sender.sendNow({ cmd: 'set', path: 'comp/room_things', value: (baseOf('comp/room_things') || 0) > 0.5 ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Leaves and objects get looks too', title: 'Every leaf and object gets a look of its own: veins, scales, stripes, running light and more. Each surface can choose one.' });
   dressEl = h('div', { class: 'row-inline', role: 'status', 'data-ui': 'mapping.room_dress', hidden: true });
+  depthEl = h('p', { class: 'hint', role: 'status', 'data-ui': 'mapping.room_depth_says', hidden: true });
   dressKey = '';
   const card = h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
-    dressEl, dropRow(), changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
+    dressEl, depthEl, dropRow(), changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
     nfold('roomdepth', 'NEON IN DEPTH', 'mapping.room_depth_neon', () => '', [...DEPTH.map(control), h('p', { class: 'dim hint', text: 'Brightness, colour, speed and music are the ones above. After a new scan or a change of the mapping the lines are worked out again, beside the show.' })]),

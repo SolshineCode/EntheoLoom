@@ -145,8 +145,8 @@ COMMANDS = {
     "cue_cell": _e("transport", "arm one cell in the preview", "deck layer column"),
     "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
-    "room_go": _e("transport", "another room look, {room_kind: 1}", "look", "unit transition"),
-    "drop": _e("transport", "dark, then open; only if asked", "", "unit", adjust=False),
+    "room_go": _e("transport", "new room look, {room_kind: 1}", "look", "unit transition"),
+    "drop": _e("transport", "dark, then open; if asked", "", "unit", adjust=False),
     "fairy": _e("transport", "act " + "|".join(_fairies.WISHES) + "; at, to: things (big leaf); when now|beat|bar|phrase", "act", "at to when"),
     "hands_play": _e("transport", "TRIAL, if asked: touch things: knock stroke drum press pinch draw hold throw", "", "on things do at when hand"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
@@ -1262,7 +1262,7 @@ def build_manual():
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
     ranges.pop("0..1", None)
     add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon 7 depth, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
-        + ". Faces and hands look at the audience (room_seen). Unless asked, room_across, room_hand_turn 0, room_turn < 0.5. room_hands ends room_shape.")
+        + ". Faces, hands look at the audience (room_seen). Unless asked room_across, room_hand_turn 0, room_turn < 0.5. room_hands ends room_shape.")
     add("Fairies: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
