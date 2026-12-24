@@ -48,6 +48,10 @@ A figure does one thing at a time. If a rule comes while it is busy, it waits up
 
 **Break through onto the next scene** is special: on the wall, the next column of your grid follows behind a wall of blocks.
 
+## On a key or a pad
+
+Tap the moment in a sentence and choose **Key 1** to **Key 5**. The rule then waits until you press that key on this tab. To use a pad of a controller, right-click the button (hold it on a touch screen) and choose **Learn MIDI**.
+
 ## Things without names
 
 A dashed outline is a thing that has no name yet. Tap it and choose what it is; from then on every scene finds it. **Names** shows all names at once.
@@ -57,6 +61,9 @@ A dashed outline is a thing that has no name yet. Tap it and choose what it is; 
 - **Keep in the grid** puts a copy into the grid. There you cue, launch, layer and blend it like any clip, and edit it in NEXT.
 - **Save** keeps a scene among your own, for every show.
 - On a mapped wall, figures are drawn last, over everything, at the projector's own places. The OUTPUT monitor, recordings and Spout do not show them then, as with the Room look. Where nothing is mapped they are part of the picture.
+
+- What does not work on a mapped wall yet: a layer's effects and blend modes on a scene (its opacity and fades do work), and scenes on a second projector.
+- Walls that meet in a corner: hands go round it, the other figures are drawn on the wall they stand at.
 
 ## With an AI
 
