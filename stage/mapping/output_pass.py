@@ -637,7 +637,7 @@ class OutputView:
             return
         now = time.monotonic()
         for x in self.store.room.over:
-            if now < self._rests.get(x.kind, 0.0):
+            if now < self._rests.get(x.uid, 0.0):
                 continue
             try:
                 if x.kind == "figures":
@@ -645,7 +645,8 @@ class OutputView:
                 elif x.kind in _layers.DRAWN:
                     self._lay_look(x, target, size)
             except Exception as ex:
-                self._rests[x.kind] = now + 2.0                 # what cannot be made is not tried again in every frame
+                if x.kind != "figures":                         # a look that cannot be made is not tried again in every frame; the others go on
+                    self._rests = {**{k: t for k, t in self._rests.items() if t > now}, x.uid: now + 2.0}
                 self._say_once(f"{x.kind}: {type(ex).__name__}: {ex}")
 
     def _lay_look(self, x, target, size):
@@ -669,7 +670,7 @@ class OutputView:
             s = B.settings(cell.values, g, cell.t, cell.dt, cell.beat, calm=bool(getattr(self.store, "limited", False)), model=main.model, rays=self.block_rays)
             if answers:
                 s["touches"] = main.touches.solid(g)
-            tex = wall.draw(g, size, dict(s, joints=1.0), self.program_tex)
+            tex = wall.draw(g, size, dict(s, joints=1.0, missing=0.14), self.program_tex)
         else:
             hands = cell.sweeps.hands if x.kind == "hands" else None
             s = N.settings(cell.values, cell.sweeps, cell.t, main.space(tuple(o.size)), cell.watch, "", hands)
@@ -683,7 +684,8 @@ class OutputView:
         if self._lay is None:
             from .laying import Laying
             self._lay = Laying(self.ctx)
-        self._lay.over(tex, target, size, x.much, self.owner.master, x.blend, self._neon.field if x.kind == "blocks" else None)
+        self._lay.over(tex, target, size, x.much, self.owner.master, x.blend, self._neon.field if x.kind == "blocks" else None,
+                       (max(cell.sweeps.act[0], 0.002), cell.sweeps.act[1], cell.t / 24.0 % 1.0, 0.8) if x.kind == "blocks" else (0.0,) * 4)
 
     def _tidy_walls(self):
         """The block walls of cells that have not been drawn for a while go."""

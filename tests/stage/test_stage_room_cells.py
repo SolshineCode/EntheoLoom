@@ -87,7 +87,7 @@ def test_with_the_flash_limiter_no_look_can_flash():
             seen.append(out[0].much * out[0].source["cell"].values["room_strength"] if out else 0.0)
         return max(seen[120:]) - min(seen[120:])
     on = lambda k: k // 6 % 2 == 0
-    for item_of in (lambda k: item("blocks", 1, much=1.0 if on(k) else 0.01), lambda k: item("blocks", 1) if on(k) else None, lambda k: item("neon", 1, strength=2.0 if on(k) else 0.0)):
+    for item_of in (lambda k: item("blocks", 1, much=1.0 if on(k) else 0.01, strength=1.0), lambda k: item("blocks", 1, strength=1.0) if on(k) else None, lambda k: item("neon", 1, strength=2.0 if on(k) else 0.0)):
         assert swings(False, item_of) > 0.9 and swings(True, item_of) < 0.25
 
 
@@ -104,6 +104,7 @@ def test_two_cells_with_hands_do_not_hurry_the_gesture():
 
 # ------------------------------------------------------------------ on a graphics card
 
+W_ = SIZE[0]
 WALL = dict(corners=[[0, 0], [SIZE[0], 0], [SIZE[0], SIZE[1]], [0, SIZE[1]]])
 THING = dict(corners=[[20, 60], [70, 60], [70, 150], [20, 150]], role="object")
 
@@ -189,12 +190,27 @@ def test_what_lies_below_hands_dims_near_them_and_only_there(ctx):  # noqa: F811
 def test_opacity_master_and_the_blends(ctx):  # noqa: F811
     pytest.importorskip("cv2")
     show = show_of(ctx, WALL, grey=100)
-    bricks = lambda **k: item("blocks", 2, **k, **BRICKS)
+    bricks = lambda **k: item("blocks", 2, act=0.0, **k, **BRICKS)
     whole, half, film = show.draw(bricks()), show.draw(bricks(much=0.5), frames=1), 100
     assert np.abs(half - (0.5 * whole + 0.5 * film)).mean() < 4
     dim = show.draw(bricks(), frames=1, master=0.5)
     assert np.abs(dim - 0.5 * whole).mean() < 4, "at half master the wall is as thick as before"
     assert (show.draw(bricks(blend="add"), frames=1) >= film - 1).all() and (show.draw(bricks(blend="screen"), frames=1) >= film - 1).all() and (show.draw(bricks(blend="multiply"), frames=1) <= film + 1).all()
+
+
+def test_blocks_take_part_in_the_phrase_and_some_are_missing(ctx):  # noqa: F811
+    pytest.importorskip("cv2")
+    show = show_of(ctx, WALL, grey=0)
+    cell, light = item("blocks", 2, act=1.0, **dict(BRICKS, block=0.08)), {}
+    for bar in (0.5, 6.0, 7.99):
+        show.st.room.bar = bar
+        light[bar] = show.draw(cell, frames=2).mean()
+    assert light[6.0] > 1.4 * light[0.5] and light[6.0] > 1.4 * light[7.99], light
+    show.st.room.bar, show.grey = 6.0, 200
+    import cv2
+    _, joint, _ = through(show, cell)
+    n = int(0.08 * W_ * (1 - BRICKS["gap"]) * 0.6) | 1
+    assert cv2.erode(joint.astype("u1"), np.ones((n, n), "u1")).any(), "somewhere a whole block is gone, and the film is seen"
 
 
 def test_without_a_look_in_the_grid_nothing_of_it_is_made(ctx):  # noqa: F811
@@ -231,7 +247,7 @@ def test_a_model_in_the_room_look_stays_while_a_cell_draws_with_the_same_painter
 def test_a_look_answers_a_touch_with_its_own_light(ctx):  # noqa: F811
     pytest.importorskip("cv2")
     from stage.mapping.touches import Touch
-    for kind, more in (("neon", dict(act=0.0, size=30.0)), ("blocks", BRICKS)):
+    for kind, more in (("neon", dict(act=0.0, size=30.0)), ("blocks", dict(BRICKS, depth=0.08))):
         got = {}
         for who in (None, 1):
             show = show_of(ctx, WALL)

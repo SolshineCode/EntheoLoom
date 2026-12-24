@@ -1141,7 +1141,7 @@ strength by at most its whole range a second (`room_cells.CALM`). Looks are laid
 
 **Touches.** When a figure touches a real thing, one look answers with its light: the uppermost block wall or neon in the grid, else the Room look underneath, else none, and then the figures keep their own marks (`room_layers.answers`).
 
-**Film and blocks.** The Room look's own wall hides everything. In a cell it is drawn with open joints (`joints` in `blocks.py`): they end at the wall, let through what lies below with a little shade, and the blocks are cut to the walls, so that things before them keep their picture. With `multiply` what lies below lights the blocks. **Target** `on`: 0 everything, 1 the walls, 2 the things, 3 and more one surface.
+**Film and blocks.** The Room look's own wall hides everything. In a cell it is drawn with open joints (`joints` in `blocks.py`): they end at the wall, let through what lies below with a little shade (and about one block in seven is not there at all), and the blocks are cut to the walls, so that things before them keep their picture. With `multiply` what lies below lights the blocks. **Target** `on`: 0 everything, 1 the walls, 2 the things, 3 and more one surface.
 
 **In steps, each a commit of its own:**
 

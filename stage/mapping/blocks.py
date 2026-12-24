@@ -359,6 +359,7 @@ uniform float rows;            // of this picture
 uniform vec3 eye_;
 uniform float depth, gap, metal, amb;
 uniform float joints;          // 1: one sees through the joints between the blocks, onto what the picture shows below; they end at the wall then, and not deep in it
+uniform float missing;         // the share of blocks that are not there, with joints
 uniform vec3 lamp[2], light[2]; uniform vec3 tone; uniform vec4 aim;      // the middle of the light and how far it reaches
 uniform float around;          // 1 when there is a shape that the rest must make room for
 const float NONE = -1.0;
@@ -379,6 +380,7 @@ float raw(int w, ivec2 c){
 float top(int w, ivec2 c){ return raw(w, c) * deep; }
 // Follows p + d t through the blocks of one wall. p, d: (along, up, out) in blocks, heights too. Gives t, and which side was hit: 0 the top, 1 along, 2 up; 3 the ground
 // between them; 4 the wall itself, where the block is missing; -1 out of reach.
+bool gone(int w, ivec2 c){ return joints > 0.5 && missing > 0.0 && hash(vec2(c) + vec2(71.0 * float(w) + 3.0, 17.0)) < missing; }      // here and there a block has fallen out, and one sees what lies below
 float walk(int w, vec3 p, vec3 d, float high, int most, out ivec2 cell_, out int side){
   cell_ = ivec2(floor(p.xy)); side = -1;
   ivec2 to = ivec2(d.x < 0.0 ? -1 : 1, d.y < 0.0 ? -1 : 1);
@@ -396,7 +398,7 @@ float walk(int w, vec3 p, vec3 d, float high, int most, out ivec2 cell_, out int
     {
     vec2 a = (vec2(cell_) + gap - p.xy) * inv, b = (vec2(cell_) + 1.0 - gap - p.xy) * inv, lo = min(a, b), hi = max(a, b);
     float in0 = max(max(lo.x, lo.y), t), in1 = min(hi.x, hi.y);
-    if (in1 > in0) {
+    if (in1 > in0 && !gone(w, cell_)) {
       float z0 = p.z + d.z * in0;
       if (z0 < h) { if (in0 > t || i > 0) { side = lo.x > lo.y ? 1 : 2; return in0; } }
       else if (d.z < 0.0) { float tt = (h - p.z) / d.z; if (tt <= in1) { side = 0; return tt; } }
@@ -780,7 +782,7 @@ class Blocks:
         self.tops.use(4)
         self.grits.use(10)
         same = dict(heights=0, painted=1, tops=4, first=5, grits=10, stand=s["stand"], around=push if s["shape"] in (1, 2) else 0.0, lens=(g.focal, *g.centre, g.size[0] / size[0]), rows=float(size[1]), eye_=tuple(eye), depth=s["depth"], gap=s["gap"], metal=s["metal"],
-                    amb=s["amb"], lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], aim=s["aim"], rays=s["rays"], joints=s.get("joints", 0.0), **walls)
+                    amb=s["amb"], lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], aim=s["aim"], rays=s["rays"], joints=s.get("joints", 0.0), missing=s.get("missing", 0.0), **walls)
         if run is None:
             self.twice(self.show, self.show_vao, self.target[1], size, same)
         else:

@@ -630,17 +630,17 @@ vec2 drawn_in(vec2 px){                                              // round an
   return to;
 }
 // an opening's sleeve: a leaf on the wall that narrows into the arm, `len` long in the opening's own measure
-float leaf(vec2 q, float len){ float s = clamp(-q.x / len, 0.0, 1.0); return (1.0 + 0.275 * min(len, 4.0) * sin(3.14159 * pow(s, 0.85))) * sqrt(max(1.0 - s * s * s, 0.0)); }      // half as wide as it is there; a short one is slim, too
+float leaf(vec2 q, float len){ float s = clamp(-q.x / len, 0.0, 1.0); return (1.0 + 0.13 * min(len, 4.0) * sin(3.14159 * pow(s, 0.85))) * sqrt(max(1.0 - s * s * s, 0.0)); }      // half as wide as it is there; a short one is slim, too
 float hid_ = 1.0;                                                    // how much of what lies below it is still seen
 vec2 sleeve(int k, float w, bool on_arm, float high){                // its light: strands that run on over the arm's root, each as far as it likes, so that no edge is seen where the arm begins
   q_ = seen_[k]; open_ = holeC[k].w; hid_ = 1.0; float len = holeX[k].x; if (open_ <= 0.0 || length(q_) > 10.0) return vec2(0.0);
   vec2 was = sum, got; sum = vec2(0.0);
   float s = -q_.x / len, l = length(q_), wide = leaf(q_, len), b = q_.y / max(wide, 0.05), num = 5.0, t = b * num, n = floor(t + 0.5);
   float gt = max(length(vec2(dFdx(t), dFdy(t))) / view_.x, 1e-5), gb = max(length(vec2(dFdx(b), dFdy(b))) / view_.x, 1e-5), gx = max(length(vec2(dFdx(q_.x), dFdy(q_.x))) / view_.x, 1e-5);
-  float in_ = q_.x < 0.0 ? smoothstep(1.02, 0.98, abs(b)) * step(s, 1.0) : 0.0, a = smoothstep(1.0, 0.75, s);
+  float in_ = q_.x < 0.0 ? 0.80 * smoothstep(1.0, 0.35, abs(b)) * smoothstep(1.0, 0.30, s) : 0.0, a = 0.55 * smoothstep(0.95, 0.25, s);      // no rim: it is a shade that comes out of the wall, or one would look at it and not at the hand
   if (on_arm) { float far = 0.45 + 1.3 * hash(vec2(n + 9.0, 4.0)); a *= holeX[k].y * (1.0 - smoothstep(0.35 * far, far, high)); }
   if (s < 1.0 && abs(b) < 1.4 && (on_arm || q_.x < 0.0)) {
-    if (!on_arm) { put(abs(abs(b) - 1.0) / gb, w * 1.2, a); put(abs(abs(b) - 0.90) / gb, w * 0.7, 0.7 * a); }
+    if (!on_arm) a *= smoothstep(1.0, 0.45, abs(b));
     if (abs(n) < num - 0.5) { float e = abs(t - n) / gt; put(mod(abs(n), 2.0) < 0.5 || on_arm ? e : dash(-q_.x / gx, e, abs(n), 0.37), w * 0.9, a * 0.85 * smoothstep(1.6 * w, 3.2 * w, 1.0 / gt)); }
   }
   float deep = q_.x < 0.0 ? 0.0 : smoothstep(1.15, 0.75, l);          // black where the wall is open

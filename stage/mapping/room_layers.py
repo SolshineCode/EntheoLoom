@@ -16,7 +16,7 @@ KIND = dict(lines=0, eyes=1, blocks=2, neon=6, hands=6)      # their room_kind
 _ALL = ("strength", "hue", "range", "music", "speed")
 CONTROLS = dict(                                     # a cell's controls: the Room look's, without `room_`; a number is this cell's own default
     neon=dict.fromkeys(_ALL + ("size", "width", "fine", "dash", "pattern", "act", "sweep", "sweep_at", "lift")),
-    blocks=dict(dict.fromkeys(_ALL + ("depth", "shape", "big", "px", "py", "front", "across", "stand", "colours", "metal", "turn", "ripple", "watch", "x", "y", "light_x", "light_y", "light2")), block=0.05, gap=0.2),
+    blocks=dict(dict.fromkeys(_ALL + ("depth", "shape", "big", "px", "py", "front", "across", "stand", "colours", "metal", "turn", "ripple", "watch", "x", "y", "light_x", "light_y", "light2", "act")), block=0.05, gap=0.3, strength=0.6),
     hands=dict(dict.fromkeys(_ALL + ("size", "width", "act", "sweep", "hand_big", "hand_reach", "hand_apart", "hand_y", "hand_turn", "hand_life", "hand_skin")), hands=2))
 WHOLE = ("hands", "hand_skin", "pattern", "shape")   # these count in whole steps
 LABELS = dict(neon="Room: neon lines", blocks="Room: wall of blocks", hands="Room: hands")

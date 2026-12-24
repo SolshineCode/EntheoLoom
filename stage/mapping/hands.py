@@ -629,11 +629,13 @@ class Hands:
         """The arm keeps its place in the wall while the hand moves: it turns about the wrist until it comes from there. The hand itself stays as it is."""
         k = _long(m[:3, 1])
         old, wrist = m[:3, 1] / k, m[:3, 3]
-        far, wall, _ = _back(space, wrist, old)
+        apart = self.pair * (1.0 - (o.told[2] if o.told is not None else 0.0)) * (0.0 if o.played else 1.0) if self.shown == 2 else 0.0
+        aim = _unit(old + apart * (BELOW * space.over - (OUTSIDE if o.n else -OUTSIDE) * space.right)) if apart > 0.0 else old      # two hands: each arm comes from further outside and below, or both came
+        far, wall, _ = _back(space, wrist, aim)                          # out of one place and read as one long arm with a hand at each end
         if wall < 0:
             self._pin.pop(o.n, None)
             return b, m
-        at = wrist - old * far
+        at = wrist - aim * far
         was = self._pin.get(o.n)
         if o.x[18] < 0.6 or was is None or was[0] is not space.g or was[2] != wall:
             pin = at                                                     # still coming out: it goes where it will
@@ -766,6 +768,7 @@ class Hands:
         yield best[1]
 
 
+OUTSIDE, BELOW = 0.48, 0.38    # how far a forearm of a pair turns about its wrist, so that its root lies further outside and lower than the hand's own direction would put it
 ARM = 3.9                      # cm: how thick the forearm is, half of it
 
 

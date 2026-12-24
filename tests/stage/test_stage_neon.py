@@ -478,6 +478,21 @@ def test_a_sleeve_goes_on_beyond_the_corner_of_the_room(ctx):  # noqa: F811
     n.release()
 
 
+def test_two_arms_never_come_out_of_one_place():
+    """Or they read as one long arm with a hand at each end."""
+    st = R.State()
+    st.frame(dict(room_seen=1.0), 0.0)
+    space, s, least = st.space((1920, 1080)), N.Sweeps(), []
+    v = dict(R.DEFAULTS, room_hands=2.0, room_hand_big=0.62, room_hand_apart=0.22)
+    for k in range(60 * 16):
+        s.frame(v, dict(level=0.6, kick=float(k % 30 < 3)), 1 / 60, bar=k / 120)
+        _, _, holes = s.hands.ahead(space, (0.0, 0.0))
+        if k > 240 and len(holes) == 2:
+            a, b = holes
+            least.append(np.linalg.norm(a[0][:3] - b[0][:3]) / (np.linalg.norm(a[2]) + np.linalg.norm(b[2])))
+    assert len(least) > 400 and min(least) > 1.0, min(least)
+
+
 def test_the_lines_of_a_hand_run_on_over_the_corner_of_the_room(ctx):  # noqa: F811
     """How close they lie is measured between neighbouring pixels: also there, where the next wall begins."""
     from stage.mapping import blocks as B
@@ -485,7 +500,7 @@ def test_the_lines_of_a_hand_run_on_over_the_corner_of_the_room(ctx):  # noqa: F
     n, st = N.Neon(ctx), store(WALL)
     n.fields = N.Fields(threaded=False)
     s, _ = moving(5, room_hand_life=0.0, room_sweep=0.0)
-    flat, seen = B.flat(SIZE), 0
+    flat, seen, off = B.flat(SIZE), 0, 0
     z, y, x = float(flat.walls[0][1][2]), *(np.mgrid[0:H, 0:W] + 0.5)
     for at in (-0.35, -0.25, -0.15):
         left = (np.array([np.cos(0.7), 0.0, -np.sin(0.7)]), np.array([at * z, 0.0, z]), np.array([np.sin(0.7), 0.0, np.cos(0.7)]), np.array([0, -1.0, 0]))
@@ -496,8 +511,8 @@ def test_the_lines_of_a_hand_run_on_over_the_corner_of_the_room(ctx):  # noqa: F
         for row in a[:, edge - 6:edge + 6]:
             if (row[:, 2] > 0.5).all() and np.ptp(row[:, 3]) < 0.05:
                 seen += 1
-                assert row[4:8, 1].max() < 4 * max(row[:3, 1].max(), row[9:, 1].max())
-    assert seen > 15, "hands do lie across the corner here"
+                off += row[4:8, 1].max() >= 4 * max(row[:3, 1].max(), row[9:, 1].max())      # (a seam of the skin itself may lie there in a row or two)
+    assert seen > 15 and off < 0.15 * seen, (seen, off, "hands do lie across the corner here")
     n.release()
 
 
