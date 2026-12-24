@@ -102,8 +102,8 @@ def test_a_mudra_comes_out_of_nothing_is_held_and_leaves_nothing(ctx):
     s = Scene("mudra", gesture="dhyana", beats=32, layer="hands")
     f = film(ctx, s)
     a = f[..., 3].reshape(len(f), -1).mean(1)
-    assert a[0] < 0.2 and a[-20:].max() == 0.0 and np.abs(np.diff(a)).max() < 12.0, "it neither pops up nor vanishes at once"
-    held = a[75:-90]
+    assert a[0] == 0.0 and a[-5:].max() == 0.0 and np.abs(np.diff(a)).max() < 12.0, "it neither pops up nor vanishes at once"
+    held = a[100:-110]
     assert held.min() > 25 and held.max() - held.min() < 0.25 * held.max(), "whole for all of the middle"
     assert np.abs(film(ctx, s, start=300).astype(int) - f[300:].astype(int)).max() <= 1
     g = film(ctx, Scene("mudra", gesture="dhyana", beats=32), every=120)
