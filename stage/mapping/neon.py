@@ -676,7 +676,7 @@ void main(){
     for (int k = 0; k < 2; k++) if (holeC[k].w > 0.0) { vec2 more = sleeve(k, line.y, false, 0.0); hides = max(hides, 1.0 - hid_); light = light * hid_ + (mix(its, vec3(1.0), 0.45) * more.x * 1.1 + its * more.y * 0.30); }      // the sleeve the arm comes out of
     vec3 c = 1.0 - exp(-1.7 * tone.z * light);
     o = vec4(c, max(hides, min(max(c.r, max(c.g, c.b)), 1.0))); return; }
-  float own, w = line.y, on_form = 0.0, relief = 0.0; vec2 mid, out_ = vec2(0.0); float kind = 0.0, big = 1.0, rim_ = 0.0; bool sliced = false; float risen = 1.0, there_ = 1.0, below_ = 1.0; vec2 under_ = vec2(0.0); int whose = -1;      // there_: how much of the arm is there: it dissolves over a hand's length before the wall; below_, under_: the sleeve behind it
+  float own, w = line.y, on_form = 0.0, relief = 0.0; vec2 mid, out_ = vec2(0.0); float kind = 0.0, big = 1.0, rim_ = 0.0; bool sliced = false; float risen = 1.0, there_ = 1.0, below_ = 1.0; vec2 under_ = vec2(0.0); int whose = -1;      // there_: how much of the arm is there: the half towards the hand is whole, the other half dissolves slowly, skin and lines together; below_, under_: the sleeve behind it
   vec4 fm = vec4(0.0);
   if (!body && formK.z > 0.5) { fm = texture(form, px * formK.xy); on_form = smoothstep(0.45, 0.55, fm.b); if (formK.w < 1.5) { relief = formK.w > 0.5 ? on_form * texture(round_, px * formK.xy).r : 0.0; on_form = 0.0; } }
   if (body) {
@@ -695,9 +695,9 @@ void main(){
       { vec3 X = eye_ + normalize(on_wall - eye_) * g.w / unit; float near0 = holeC[0].w > 0.0 ? length(X - holeC[0].xyz) : 1e9, near1 = holeC[1].w > 0.0 ? length(X - holeC[1].xyz) : 1e9; int k = whose >= 0 ? whose : near0 < near1 ? 0 : 1;
         if (holeC[k].w > 0.0) {                // near the wall the arm is black, and the sleeve's strands run on over it
         if (whose >= 0) {                      // no end of an arm is ever seen
-          there_ = mix(1.0, smoothstep(0.08, 1.0, length(X - holeC[k].xyz) / min(4.1 * length(holeV[k]), 0.92 * holeX[k].z)), holeC[k].w * (1.0 - lying)); vec2 was = sum; under_ = sleeve(k, w, false, 0.0); below_ = hid_; sum = was; }
+          there_ = mix(1.0, smoothstep(0.03, 0.50, length(X - holeC[k].xyz) / holeX[k].z), holeC[k].w * (1.0 - lying)); vec2 was = sum; under_ = sleeve(k, w, false, 0.0); below_ = hid_; sum = was; }
         float high = (dot(wn[holeW[k]].xyz, X) - wn[holeW[k]].w) / length(holeV[k]);
-        if (length(X - holeC[k].xyz) < 5.0 * length(holeU[k])) { vec2 was = sum; vec2 more = sleeve(k, w, true, high); out_ = max(out_, more); risen = mix(smoothstep(0.30, 1.5, high), 1.0, max(lying, 0.75 * (1.0 - holeX[k].y))); sum = was * risen; } } }
+        if (length(X - holeC[k].xyz) < 5.0 * length(holeU[k])) { vec2 was = sum; vec2 more = sleeve(k, w, true, high); out_ = max(out_, more); risen = mix(smoothstep(0.05, 0.60, high), 1.0, max(lying, 0.75 * (1.0 - holeX[k].y))); sum = was * risen; } } }
     } else {
     float t = g.x - 0.15 * beat.x, grad = g.y, n = floor(t + 0.5), after = t - floor(t);
     float ring = abs(t - n) / max(grad, 1e-5), room = 1.0 / max(grad, 1e-5);

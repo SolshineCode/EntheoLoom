@@ -232,12 +232,12 @@ OPEN = np.array([0.02, 0.04, 0.02, 0.05, 0.10])
 
 # What the hands do over sixteen bars, two at a time: (which, whether they cast, how lively, how much the fingers wave, how far they reach forwards, how close together, how open)
 SCENES = (("both", True, 1.0, 1.0, 0.0, 0.0, 0.0),       # as they are, and they cast
-          ("both", False, 0.8, 2.6, 0.0, 0.0, 0.1),      # waves run through the fingers
+          ("both", False, 0.8, 2.6, 0.0, 0.0, 0.90),     # open palms at the viewer, and waves run through the fingers
           ("one", True, 1.0, 1.0, 0.0, 0.0, 0.0),        # one hand alone
           ("both", False, 0.7, 1.2, 0.0, 1.0, 0.0),      # close together
           ("both", True, 1.0, 1.0, 0.0, 0.0, 0.0),
           ("both", False, 0.35, 0.4, 1.0, 0.0, 0.75),    # a slow reach at the viewer
-          ("both", False, 0.0, 0.0, 0.35, 0.0, 0.30),    # stillness
+          ("both", False, 0.0, 0.0, 0.35, 0.0, 1.0),     # stillness: two open palms
           ("both", True, 1.0, 1.6, 0.0, 0.3, 0.0))       # and into the next round
 FREE = SCENES[0][1:]
 
@@ -297,6 +297,7 @@ class _One:
             g[3 * i:3 * i + 3] = 0.62 * c, c + 0.10 * (1 - open_), 0.95 * c + 0.06
         g[15] = 0.98 + 0.22 * math.sin(0.53 * t) * life * quiet + 0.35 * fan - 0.45 * gather
         g[16] = -0.52 - 0.26 * gather + (0.08 + 0.26 * life) * quiet * math.sin(0.78 * t + 0.5) - 0.16 * bass * quiet + 0.62 * open_wide * reach
+        g[16] += (0.90 - g[16]) * _soft(1.4 * open_wide)                   # an open hand is raised: its palm looks at the viewer
         g[16] += (1.35 - g[16]) * fan
         g[16] = BEND * math.tanh(g[16] / BEND)
         g[17] = 0.10 * math.sin(0.61 * t + 1.0) * (0.4 + life) * quiet

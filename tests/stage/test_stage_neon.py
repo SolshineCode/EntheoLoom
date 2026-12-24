@@ -441,14 +441,14 @@ def test_a_hand_is_one_form_whatever_it_lies_on(ctx):  # noqa: F811
     n.fields = N.Fields(threaded=False)
     s, _ = moving(5, room_hand_life=0.0)
     v, got = dict(R.DEFAULTS, room_hands=2.0, room_size=40.0, room_lift=1.0), []
-    for st in (store(WALL), store(WALL, dict(corners=box(W * 0.3, 0, W * 0.7, H), role="object"))):
+    for st in (store(WALL), store(WALL, dict(corners=box(W * 0.2, 0, W * 0.8, H), role="object"))):
         sset = st.output().set
         assert n.known(sset)
         n.murk = 0.4
         n.draw(sset, SIZE, N.settings(v, s, 0.0, R.State().space(SIZE), hands=s.hands))
         solid = np.frombuffer(n.space[0].read(), np.float32).reshape(H, W, 4)[..., 2] > 0.5
         got.append(np.frombuffer(n.target[0].read(), np.uint8).reshape(H, W, 4)[..., :3].astype(int))
-    assert solid[:, int(W * 0.3):int(W * 0.7)].sum() > 300 and (solid[:, :int(W * 0.3)].sum() > 100 or solid[:, int(W * 0.7):].sum() > 100)
+    assert solid[:, int(W * 0.2):int(W * 0.8)].sum() > 300 and (solid[:, :int(W * 0.2)].sum() > 40 or solid[:, int(W * 0.8):].sum() > 40)
     assert np.abs(got[0] - got[1])[solid].max() <= 1
     n.release()
 
@@ -524,6 +524,13 @@ def test_the_fingers_of_two_hands_do_not_tangle(room):
             a, b = (F.pixels(space, (np.einsum("kij,kj->ki", b[Hd._KB], Hd._KP) @ m.T)[:, :3])[:, 0] for b, m in bodies)
             free.append(b.min() - a.max())
     assert len(free) > 60 and (np.array(free) < 0).mean() < 0.03 and min(free) > -0.02, (min(free), np.median(free))
+
+
+def test_open_palms_look_at_the_viewer_for_a_good_part_of_sixteen_bars():
+    seen = []
+    for v, s, space, (bodies, _, _) in sixteen_bars(every=15):
+        seen += [F.readable(-(m @ b[0])[:3, 2], m[:3, 3], space.eye) < 60 for b, m in bodies]
+    assert 0.28 < np.mean(seen) < 0.75, "and they hang in between, or a raised hand would say nothing"
 
 
 def test_no_end_of_an_arm_is_seen(ctx):  # noqa: F811
