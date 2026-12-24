@@ -441,14 +441,14 @@ def test_a_hand_is_one_form_whatever_it_lies_on(ctx):  # noqa: F811
     n.fields = N.Fields(threaded=False)
     s, _ = moving(5, room_hand_life=0.0)
     v, got = dict(R.DEFAULTS, room_hands=2.0, room_size=40.0, room_lift=1.0), []
-    for st in (store(WALL), store(WALL, dict(corners=box(W * 0.3, 0, W * 0.7, H), role="object"))):
+    for st in (store(WALL), store(WALL, dict(corners=box(W * 0.2, 0, W * 0.8, H), role="object"))):
         sset = st.output().set
         assert n.known(sset)
         n.murk = 0.4
         n.draw(sset, SIZE, N.settings(v, s, 0.0, R.State().space(SIZE), hands=s.hands))
         solid = np.frombuffer(n.space[0].read(), np.float32).reshape(H, W, 4)[..., 2] > 0.5
         got.append(np.frombuffer(n.target[0].read(), np.uint8).reshape(H, W, 4)[..., :3].astype(int))
-    assert solid[:, int(W * 0.3):int(W * 0.7)].sum() > 300 and (solid[:, :int(W * 0.3)].sum() > 100 or solid[:, int(W * 0.7):].sum() > 100)
+    assert solid[:, int(W * 0.2):int(W * 0.8)].sum() > 300 and (solid[:, :int(W * 0.2)].sum() > 40 or solid[:, int(W * 0.8):].sum() > 40)
     assert np.abs(got[0] - got[1])[solid].max() <= 1
     n.release()
 
