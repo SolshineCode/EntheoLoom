@@ -530,7 +530,7 @@ uniform vec4 view_;                                                  // output p
 uniform vec4 line;                                                   // spacing, a line's width, dashes, pattern
 uniform vec4 tone;                                                   // hue, range, strength
 uniform vec4 beat;                                                   // clock, loud, bass, fine lines
-uniform sampler2D shade; uniform vec4 palms; uniform vec2 cast; uniform vec2 lift;      // the help for dark things; how bright the others stay beside them
+uniform sampler2D shade; uniform vec4 palms; uniform vec2 thrown; uniform vec2 lift;      // the help for dark things; how bright the others stay beside them
 uniform float murk, clears;                                           // how much of the room is dark; how far what lies below steps back round hands that are drawn alone
      // the hands' shadow; where the palms are (px, twice the same for one hand); light in them, 1 when fronts leave from them
 uniform vec4 from_;                                                  // the chosen point (px), 0 each shape's own middle .. 1 that point, softness of a front
@@ -774,7 +774,7 @@ void main(){
   }
   // the state this spot is in: the fronts that have passed it, one after the other
   float W = view_.z, r = length(px - mix(mid, from_.xy, from_.z)) / W, palm = min(length(px - palms.xy), length(px - palms.zw)) / W;
-  if (cast.y > 0.5) r = palm;
+  if (thrown.y > 0.5) r = palm;
   float beside = 0.37; vec3 col_ = vec3(0.0);                          // the sleeve's colour, one on every wall and on the arm
   vec3 col = vec3(0.0); float lit = 1.0, fill = 0.0, ride = 0.0;
   for (int i = 0; i <= 4; i++) {
@@ -793,7 +793,7 @@ void main(){
   if (alone > 0.5) col_ = col;                                          // there is no wall whose colour the sleeve could take
   float loud = 0.72 + 0.40 * beat.y + 0.25 * beat.z;
   vec3 core = mix(col, vec3(1.0), (body ? 0.60 : 0.42) + (body ? 0.35 : 0.25) * dark) * (1.05 + 0.5 * min(ride, 1.0)), c = core * sum.x * loud * (1.0 + (body ? 2.4 : 0.8) * dark) + col * sum.y * (0.30 + 0.12 * beat.z + 0.10 * dark) * loud;
-  if (sliced && cast.y > 0.5) c *= 1.0 + 1.6 * cast.x * exp(-palm / 0.11);      // the light in the palms falls on the fingers
+  if (sliced && thrown.y > 0.5) c *= 1.0 + 1.6 * thrown.x * exp(-palm / 0.11);      // the light in the palms falls on the fingers
   if (sliced) {                                                       // the hands are the brightest thing there is: a clear light from above on whatever looks up
     float up = smoothstep(0.15, 0.95, dot(sn.xyz, vec3(0.0, 0.92, 0.39))) * risen;
     c = c * (1.7 + 0.7 * up) + (0.75 * col + 0.25) * up * up * 0.12 * (0.35 + 0.65 * smoothstep(0.0, 0.25, g.z - 1000.0));
@@ -814,13 +814,13 @@ void main(){
     float sh = 0.0, rim2 = 0.0; vec2 u = gl_FragCoord.xy / vec2(textureSize(solid, 0)), e = 2.2 / vec2(textureSize(shade, 0));
     for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398 + 0.3; sh += textureLod(shade, u + vec2(cos(a), sin(a)) * e * (i % 2 == 0 ? 1.0 : 0.5), 0.0).r; rim2 = max(rim2, textureLod(shade, u + vec2(cos(a), sin(a)) * e * 0.9, 0.0).g); }
     float by = smoothstep(0.02, 0.55, 0.5 * (textureLod(shade, u, 3.0).g + textureLod(shade, u, 4.5).g));
-    c *= (1.0 - 0.82 * sh * 0.125) * (1.0 - mix(0.72, 0.86, cast.y) * by) * mix(1.0, 0.34 + 0.66 * smoothstep(0.10, 0.42, palm), cast.y * act.x) * (1.0 - 0.96 * smoothstep(0.15, 0.75, rim2));      // and a dark margin sets them apart
+    c *= (1.0 - 0.82 * sh * 0.125) * (1.0 - mix(0.72, 0.86, thrown.y) * by) * mix(1.0, 0.34 + 0.66 * smoothstep(0.10, 0.42, palm), thrown.y * act.x) * (1.0 - 0.96 * smoothstep(0.15, 0.75, rim2));      // and a dark margin sets them apart
   }
   c *= body ? sn.w : 1.0 - 0.66 * duck;                                // the hand that plays is the brightest, its arm ends in the dark; the other one and the wall step back
   if (body) out_ *= mix(1.0, 1.0 - smoothstep(0.10, 0.50, sn.w), lying);      // the strands end where the arm comes into the light
   if (max(out_.x, out_.y) > 0.0) c += (1.0 + 1.3 * lying) * (mix(col_, vec3(1.0), 0.45) * out_.x * 1.1 + col_ * out_.y * 0.30) * loud;      // an opening is drawn over what steps back round the hands
-  if (cast.y > 0.5) {                                                   // light gathers in the palms; a cast throws it: a ring of light runs ahead of the new colour, bright at first
-    c += (0.4 * col + 0.35) * cast.x * (body ? 0.30 : 1.0) * (0.55 * exp(-pow(palm / 0.030, 2.0)) + 0.16 * exp(-palm / 0.045));
+  if (thrown.y > 0.5) {                                                   // light gathers in the palms; a cast throws it: a ring of light runs ahead of the new colour, bright at first
+    c += (0.4 * col + 0.35) * thrown.x * (body ? 0.30 : 1.0) * (0.55 * exp(-pow(palm / 0.030, 2.0)) + 0.16 * exp(-palm / 0.045));
     for (int i = 0; i < 4; i++) if (fronts[i] > 0.0 && fronts[i] < 0.6) { float k = (fronts[i] - palm) * W / (2.5 * w);
       c += (0.6 * col + 0.4) * exp(-k * k) * pow(1.0 - fronts[i] / 0.6, 1.5) * 0.85; }
   }
@@ -1164,7 +1164,7 @@ class Neon:
                 self.show["walls"].value, self.show["lens"].value = room["walls"], (g.centre[0], g.centre[1], g.focal)
                 self.show["eye_"].value, self.show["unit"].value = room["eye_"], room["unit"]
             heart = (0.25 * (s["palms"][0] + s["palms"][2]) * 2 * out[0], 0.25 * (s["palms"][1] + s["palms"][3]) * 2 * out[1]) if s["cast"][1] > 0.5 else (0.5 * out[0], 0.5 * out[1])
-            values = dict(held=s["held"], act=s["act"], heart=heart, field=0, ids=1, parts=2, solid=3, facing_=4, shade=6, round_=7, palms=tuple(p * out[k % 2] for k, p in enumerate(s["palms"])), cast=s["cast"], lift=(s["lift"], 1.0 - 0.3 * s["lift"] if self.dim else 1.0), form=5, solids=n, view_=(out[0] / size[0], float(size[1]), float(out[0]), float(out[1])),
+            values = dict(held=s["held"], act=s["act"], heart=heart, field=0, ids=1, parts=2, solid=3, facing_=4, shade=6, round_=7, palms=tuple(p * out[k % 2] for k, p in enumerate(s["palms"])), thrown=s["cast"], lift=(s["lift"], 1.0 - 0.3 * s["lift"] if self.dim else 1.0), form=5, solids=n, view_=(out[0] / size[0], float(size[1]), float(out[0]), float(out[1])),
                           formK=(1.0 / form[1], 1.0 / form[2], 1.0, s["true"] if self.drawn else 2.0) if form is not None else (1.0, 1.0, 0.0, 0.0), formL=form[3] if form is not None else (0.0, 0.0, 1.0, 0.0), line=s["line"], tone=s["tone"],
                           beat=s["beat"], from_=(x * out[0], y * out[1], s["one"], s["soft"]), fronts=tuple(s["fronts"]), steps=s["steps"])
             t = s.get("touches")
