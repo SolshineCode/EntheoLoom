@@ -1,5 +1,5 @@
-"""How much a loop flashes, measured on its pictures. The limit is `swings`: how often in the worst second a quarter of the picture or more gets brighter by a tenth within a fifth
-of a second, or darker, by turns; what the rest of the picture does meanwhile does not count against it. A clip with more than three is not `safe`: the bake says so, marks it, and
+"""How much a loop flashes, measured on its pictures. The limit is `swings`: how often in the worst second a quarter of the picture or more turns from getting darker to getting brighter
+by a tenth, or back, within a fifth of a second (two swings are one flash); what the rest of the picture does meanwhile does not count against it. A clip with more than three is not `safe`: the bake says so, marks it, and
 it does not get into a pack. Two more numbers help to see why, because they are two things: `area`, the share of the picture where each spot by itself
 changes more than three times in some second (blocks that fly past do that), and `flashes`, how often in the worst second a quarter of the picture or more
 gets brighter or darker TOGETHER and back. The guidelines' limit is about the second one.
@@ -43,20 +43,25 @@ class Meter:
 
     @staticmethod
     def _swings(pictures, fps, loops):
-        """(how many, where) in real time: a fifth of a second and a second are so many pictures as the clip's own rate says."""
+        """(how many, where) in real time. Every point keeps its own last high and low, and turns when it comes back from them by a tenth; a swing is when a quarter of the picture has
+        turned the same way within a fifth of a second. No two pictures a fixed time apart are compared: a strobe of 5 or 10 a second would hide in that."""
         b, k, n = np.array(pictures), max(1, int(round(0.2 * fps))), max(1, int(round(fps)))
         if loops:                                                          # over the seam as well
             b = np.concatenate([b, b[:min(len(b), n + k)]])
-        if len(b) <= k:
-            return 0, 0.0
-        d = b[k:] - b[:-k]
-        up, down = ((s * d > STEP).mean((1, 2)) > AREA for s in (1, -1))
-        at, now = [], 0
-        for i in range(len(d)):
-            way = 1 if up[i] and now != 1 else -1 if down[i] and now != -1 else 0
-            if way:
-                at.append(i)
-                now = way
+        low, high, way = b[0].copy(), b[0].copy(), np.zeros(b[0].shape, np.int8)
+        at, now, recent = [], 0, []                                        # recent: [(when, who turned up, who turned down)]
+        for i, x in enumerate(b):
+            low, high = np.minimum(low, x), np.maximum(high, x)
+            up = (way != 1) & (x > low + STEP)
+            down = (way != -1) & (x < high - STEP) & ~up
+            way[up], way[down] = 1, -1
+            high[up], low[down] = x[up], x[down]
+            recent = [r for r in recent if r[0] > i - k] + [(i, up, down)]
+            for d, who in ((1, 1), (-1, 2)):
+                if now != d and np.any([r[who] for r in recent], 0).mean() > AREA:
+                    now, recent = d, []
+                    at.append(i)
+                    break
         most, first = max(((sum(a <= e < a + n for e in at), -a) for a in at), default=(0, 0))
         return most, -first / fps
 
