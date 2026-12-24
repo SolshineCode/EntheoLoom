@@ -256,25 +256,27 @@ float free_(int k, vec3 P, vec3 N, vec2 at){                                    
   return s / 16.0;
 }
 float veins(vec4 w, float px);
-// The other way round: how much of a lamp the PLANT keeps from P (x), how bright the veins are of the spot of the leaf that does (y), and how far that is from the plant's foot (z).
-vec3 plant_(int k, vec3 P, vec3 N, vec2 at){
-  vec3 to = lamp[k] - P; float far = length(to), slant = dot(N, to / far); if (slant <= 0.02) return vec3(0.0);
-  vec4 q = cast[k] * vec4(P, 1.0); if (q.w <= 0.0) return vec3(0.0);
-  vec2 uv = q.xy / q.w * 0.5 + 0.5; if (any(lessThan(uv, vec2(0.002))) || any(greaterThan(uv, vec2(0.998)))) return vec3(0.0);
+// The other way round: how much of a lamp the PLANT keeps from P (x), how bright the veins are of the spot of the leaf that does (y), how far that is from the plant's foot (z), and the light that falls from its outline inwards (w).
+vec4 plant_(int k, vec3 P, vec3 N, vec2 at){
+  vec3 to = lamp[k] - P; float far = length(to), slant = dot(N, to / far); if (slant <= 0.02) return vec4(0.0);
+  vec4 q = cast[k] * vec4(P, 1.0); if (q.w <= 0.0) return vec4(0.0);
+  vec2 uv = q.xy / q.w * 0.5 + 0.5; if (any(lessThan(uv, vec2(0.002))) || any(greaterThan(uv, vec2(0.998)))) return vec4(0.0);
   float turn = 6.2832 * fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715))) + 0.5 * float(k)), bias = 0.012;
   mat2 R = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)); vec2 open = open_[k] / max(q.w, 0.05) * size[k];
   float n = 0.0, sum = 0.0;
   for (int i = 0; i < 10; i++) { float r = sqrt((float(i) + 0.5) / 10.0), a = 2.39996 * float(i); float d = map_(k, uv + R * vec2(cos(a), sin(a)) * r * 1.2 * open); if (d < far - bias) { n += 1.0; sum += d; } }
-  if (n < 0.5) return vec3(0.0);
+  if (n < 0.5) return vec4(0.0);
   float d = sum / n; vec2 blur = max(clamp((far - d) / d, 0.02, 4.0) * 1.4 * open, vec2(0.8 / %(C)f));
-  float s = 0.0, v = 0.0, f = 0.0, m = 0.0;
+  float s = 0.0, v = 0.0, f = 0.0, m = 0.0, e = 0.0, b = 0.0;
   for (int i = 0; i < 16; i++) {
     float r = sqrt((float(i) + 0.5) / 16.0), a = 2.39996 * float(i) + 1.0; vec2 o = R * vec2(cos(a), sin(a)) * r;
     vec2 g = k == 0 ? textureLod(shadow0, uv + o * blur, 0.0).rg : textureLod(shadow1, uv + o * blur, 0.0).rg;
     float in_ = g.x < far - bias ? smoothstep(0.35, 0.65, g.y) : 0.0; s += in_;
-    if (i %% 3 == 0 && in_ > 0.0) { vec3 X = lamp[k] - to / far * g.x; vec2 p = X.xy / X.z * lens.x + lens.yz; vec4 w = textureLod(leaves_, uv_(p + o * 1.2), 0.0); v += in_ * veins(w, 0.003); f += in_ * w.x / 900.0; m += in_; }
+    if (i %% 3 == 0 && in_ > 0.0) { vec3 X = lamp[k] - to / far * g.x; vec2 p = X.xy / X.z * lens.x + lens.yz; vec4 w = textureLod(leaves_, uv_(p + o * 1.2), 0.0);
+      float r_ = max(textureLod(rim_, uv_(p + o * 1.2), 0.0).r, 0.0), steep = abs(dot(textureLod(way_, uv_(p), 0.0).xyz, to / far)), flat_ = w.a < 0.5 ? 1.0 : smoothstep(0.10, 0.38, steep);      // a leaf the light only grazes is a smear without veins: it goes
+      v += in_ * flat_ * veins(w, 0.003); f += in_ * w.x / 900.0; m += in_; b += in_ * flat_; e += in_ * flat_ * (0.85 * exp(-r_ / 2.2) + 0.42 * exp(-r_ / 9.0)); }
   }
-  return vec3(s / 16.0, v / 6.0, f / max(m, 1e-3));
+  return vec4(s / 16.0 * b / max(m, 1e-3), v / 6.0, f / max(m, 1e-3), e / 6.0) * smoothstep(0.02, 0.22, slant);
 }
 float foot_(vec2 uv){ return textureLod(leaves_, uv, 0.0).x / 900.0; }
 // A leaf's veins: the middle one, and those that leave it to both sides and curve towards the tip; thinner the further out.
@@ -299,12 +301,12 @@ void main(){
   if (turned > 0.5) {                                                             // only what the plant keeps in the dark is lit: a dark room in which plants of light wander
     vec2 a = vec2(0.0);
     for (int k = 0; k < 2; k++) if (power[k] > 0.0 && leaf < 0.5) {
-      vec3 g = plant_(k, P, N, gl_FragCoord.xy); vec3 to = normalize(lamp[k] - P); float edge = 4.0 * g.x * (1.0 - g.x);
+      vec4 g = plant_(k, P, N, gl_FragCoord.xy); vec3 to = normalize(lamp[k] - P);
       float run = 0.5 + 0.5 * cos(6.2832 * (g.z * 1.1 - pulse + 0.5 * float(k))); run *= run * run;                      // light that climbs slowly from the foot into the leaves
-      a[k] = power[k] * (g.x * (0.035 + 0.05 * run) + edge * (0.13 + 0.26 * run) + g.y * (1.10 + 1.60 * run)) * (0.45 + 0.55 * max(dot(N, to), 0.0));
+      a[k] = power[k] * (g.x * (0.006 + 0.022 * run) + g.w * (0.55 + 0.60 * run) + g.y * (0.80 + 1.60 * run)) * (0.45 + 0.55 * max(dot(N, to), 0.0));
     }
     float m = min(a.x, a.y); sum = tint[0] * (a.x - m) + tint[1] * (a.y - m) + both * 1.25 * m;                   // where they pass through each other they make a third colour, not white
-    if (leaf > 0.05) sum = leaf * (power[0] + power[1]) * 0.5 * mix(tint[0], tint[1], 0.5 + 0.5 * sin(foot_(uv_(px)) * 5.0)) * (0.10 * vein + 0.10 * thin);   // the real plant itself: hardly there, its veins only
+    // the real plant itself stays dark
     sum *= make * here_; sum *= bent(max(sum.r, max(sum.g, sum.b)));
   } else {
   vec2 lit = vec2(0.0);
@@ -394,10 +396,13 @@ class Illusions:
             self.cast_fbos[k].clear(1e3, 1e3, 1e3, 1e3, depth=1.0)
             self.cast_vao.render(self.mgl.TRIANGLES, vertices=(cols - 1) * (rows - 1) * 6)
         ctx.disable(self.mgl.DEPTH_TEST)
+        if s["turned"] and size[0] >= 1600:                                       # soft light on black: half as fine is enough, and whoever lays it on the wall smooths it
+            size = (size[0] // 2, size[1] // 2)
         if self.target is None or self.target[0] != size:
             for o in (self.target or ())[1:]:
                 o.release()
             t = ctx.texture(size, 4)
+            t.repeat_x = t.repeat_y = False
             self.target = (size, ctx.framebuffer([t]), t)
         for k in (0, 1):
             self.shadows[k].use(4 + k)
