@@ -94,6 +94,46 @@ def test_a_plant_the_picture_cuts_off_stays_dark_and_so_does_what_is_not_green(m
     assert len(two) == 1 and two[0][1].sum() > 9500, "a leaf that the map cut in two is one"
 
 
+def test_in_a_program_of_its_own_the_room_comes_out_the_same(made, monkeypatch):
+    import time
+    st = store(made)
+    want = Q.prepare(made[0], Q.outlines(st.output().set, IR.SIZE))
+    s = Q.Source()
+    monkeypatch.setattr(Q, "prepare", lambda *a: pytest.fail("not in the show's own process"))
+    end = time.monotonic() + 90
+    while s.get(made[0], st.output().set) is None and time.monotonic() < end:
+        time.sleep(0.05)
+    got = s.place
+    assert got is not None and s.error == "" and s.says({"sanctuary"}) == ""
+    assert np.array_equal(got.space.way, want.space.way) and np.array_equal(got.space.leaves, want.space.leaves) and np.array_equal(got.window.rim, want.window.rim)
+    assert got.seat == want.seat and got.window.half == want.window.half
+    s.close()
+
+
+def test_what_the_program_says_is_wrong_reaches_the_panel_and_without_it_the_thread_does_it(made, monkeypatch, tmp_path):
+    import time
+    bad = tmp_path / "space.npz"
+    with np.load(made[0]) as d:
+        np.savez(bad, **{k: d[k] for k in d.files if k != "seat"})
+
+    def until(s, path):
+        end = time.monotonic() + 90
+        while (s.get(path, st.output().set) is None and not s.error) and time.monotonic() < end:
+            time.sleep(0.05)
+        return s
+    st = store(made)
+    s = until(Q.Source(), bad)
+    assert s.place is None and "this is a form, not a room" in s.says({"shadows"})
+    s.close()
+
+    def refuse(*a, **k):
+        raise OSError("no programs here")
+    monkeypatch.setattr(Q.subprocess, "Popen", refuse)
+    s = until(Q.Source(), made[0])
+    assert s.place is not None and s.error == ""
+    s.close()
+
+
 def test_as_the_rooms_look_with_blackout_master_and_freeze(ctx, made):  # noqa: F811
     show = Show(ctx, store(made))
     film = show.frame()
