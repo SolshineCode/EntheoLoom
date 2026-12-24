@@ -17,7 +17,7 @@ export const RETRY_SAFE_CMDS = new Set([
 
 export const PERFORMANCE_CMDS = new Set([
   'go', 'launch_cell', 'cue_column', 'cue_cell', 'cue_only', 'uncue',
-  'cancel', 'stop_layer', 'tap', 'resync', 'nudge',
+  'cancel', 'stop_layer', 'tap', 'resync', 'nudge', 'drop',
 ]);
 
 function queryParam(search, key) {

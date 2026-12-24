@@ -13,6 +13,7 @@ import { M, out, surfaces, selected, selId, select, shown, surf, gestureFor, rgb
 import { buildSide, refreshSide, disarm } from './mapping_side.js';
 import { objectOverlay, objectTap, objectKey } from './mapping_object.js';
 import { edgeDown } from './mapping_shape.js';
+import { paintDrop } from './mapping_room.js';
 import { autoPage, autoOpen, autoIsOpen } from './mapping_auto.js';
 import { curved, warpBody, warpOverlay, warpDown, warpKey } from './mapping_warp.js';
 import { heatOverlay } from './mapping_layers.js';
@@ -93,6 +94,7 @@ export const mappingOpen = () => M.shown;
 // ---------------------------------------------------------------- keeping in step with the engine
 function onLive(live) {
   M.live = live && live.mapping ? live.mapping : null;
+  paintDrop(live);
   if (!M.shown) return;
   paintLive();
   if (M.live && M.live.revision !== M.rev) fetchSoon(FETCH_GAP_MS);
