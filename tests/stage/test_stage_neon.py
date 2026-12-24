@@ -505,6 +505,74 @@ def test_an_arm_does_only_what_an_arm_can_do_and_two_never_come_out_of_one_place
     assert len(apart) > 200 and min(apart) > 1.3, min(apart)
 
 
+def bends(o):
+    """(4 fingers from the index, 3 joints) radians, as drawn."""
+    return Hd._NIL + Hd._PER * np.asarray(o.x[:15]).reshape(5, 3)[1:]
+
+
+def test_no_finger_is_ever_a_hook():
+    """Straight knuckles and bent tips are a claw. In every frame of sixteen bars, casts and all: the middle joint hardly more bent than the knuckle, the last at most two thirds of the middle one, and no
+    knuckle bent back."""
+    rest, spread = [], []
+    for v, s, _, _ in sixteen_bars(every=1):
+        for o in s.hands.each:
+            a = bends(o)
+            assert (a[:, 1] <= np.maximum(a[:, 0], 0) + Hd.HOOK + 1e-6).all() and (a[:, 2] <= 0.66 * np.maximum(a[:, 1], 0) + 1e-6).all() and a[:, 0].min() > -0.12, a.round(2)
+            spread.append(o.x[15])
+            if s.hands.since > 4.0 and o.x[18] > 0.95:
+                rest.append(a[:, 0])
+    m = np.median(rest, 0)
+    assert (np.diff(m) > 0).all(), "more bent from the index to the little finger"
+    assert np.median(spread) < 0.36 and 0.45 < max(spread) < 1.0, "nearly together, and wide only for a moment"
+
+
+@pytest.mark.parametrize("bend", [np.zeros(5), np.full(5, 0.5), np.full(5, 1.3), np.array([0.1, 0.0, 0.2, 0.9, 1.4]), Hd.REST, Hd.GATHER, Hd.OPEN])
+def test_the_joints_are_coupled_whatever_is_asked_for(bend):
+    x = Hd.soft(bend, np.asarray(bend) + 0.6, np.asarray(bend) + 0.9)       # joints that trail far behind
+    a = Hd._NIL + Hd._PER * x.reshape(5, 3)[1:]
+    assert np.allclose(a[:, 0], bend[1:]) and (a[:, 1] <= a[:, 0] + Hd.HOOK + 1e-9).all() and (a[:, 2] <= 0.66 * a[:, 1] + 1e-9).all()
+    assert np.allclose(Hd.unhooked(x), x), "what is right already stays"
+    claw = np.tile([0.0, 1.0, 1.0], 5)
+    a = Hd._NIL + Hd._PER * Hd.unhooked(claw).reshape(5, 3)[1:]
+    assert (a[:, 1] <= Hd.HOOK + 1e-9).all() and (Hd.unhooked(claw, 0.0) == claw).all(), "and what is told stays as it is told"
+
+
+def test_a_movement_runs_from_the_arm_outwards_and_the_tips_come_last():
+    """The arm, the wrist, the knuckles from the little finger to the index, then joint by joint."""
+    o = Hd._One(1)
+    o.x[18] = 1.0
+    a, b = np.zeros(25), np.zeros(25)
+    b[:15], b[15:18], b[18:25] = 0.5, 0.5, 0.5
+    a[18] = b[18] = 1.0
+    o.x[:], half = a, np.full(25, np.nan)
+    keep, Hd.unhooked = Hd.unhooked, lambda x, much=1.0: x                  # the springs alone
+    try:
+        for k in range(240):
+            o.frame(b, 1 / 60, False)
+            half = np.where(np.isnan(half) & (o.x >= 0.25) & (b > a), k / 60, half)
+    finally:
+        Hd.unhooked = keep
+    arm, wrist = half[20], half[16]
+    knuckles, middle, tips = (half[[3 * i + j for i in (4, 3, 2, 1)]] for j in range(3))      # from the little finger
+    assert arm < wrist < knuckles[0], (arm, wrist, knuckles)
+    assert all((np.diff(x) > 0.01).all() for x in (knuckles, middle, tips)) and (knuckles < middle).all() and (middle < tips).all()
+    assert 0.03 < (wrist - arm) < 0.14 and 0.03 < (tips - middle).mean() < 0.14
+
+
+def test_a_gesture_keeps_its_exact_form():
+    from stage.mapping import mudras as MU
+    s, p = N.Sweeps(), MU.Player()
+    s.hands.show = p.tell
+    p.play(["gyan"])
+    v = dict(R.DEFAULTS, room_hands=2.0)
+    for k in range(420):
+        p.frame(1 / 60)
+        s.frame(v, dict(level=0.5), 1 / 60, bar=k / 120)
+    o = s.hands.each[1]
+    want = p.tell(1).goal
+    assert np.abs(o.x[:15] - want[:15]).max() < 0.01 and o.pose[19] == 0.0, "nothing of the loose hand is mixed in"
+
+
 def test_two_hands_look_the_same_size_whichever_wall_each_lies_on():
     size = [[], []]
     for v, s, space, (bodies, _, _) in sixteen_bars("corner", every=30):
