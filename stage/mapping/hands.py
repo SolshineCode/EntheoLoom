@@ -349,6 +349,7 @@ class Hands:
         self.show = None                                                  # a mudra: what stage.mapping.mudras.Player.tell gives; `live` wins
         self._wall, self._helper, self._job, self._next = {}, None, None, None
         self._have, self._between, self._pace = None, False, 1            # the helper's last result; whether the middle on the way to it is shown now
+        self.tick, self._last, self.pair = 0, None, 1.0                  # frames so far; what was shown last, and when; 0 one hand .. 1 a pair
         self._way = {}                                                   # and which way its sleeve lies
         self._pin = {}                                                   # where each arm comes out of the wall
         self.beside, self._near, self._moved = 0.0, None, 0.0                                                 # how far each hand had to be moved in the last frame, to stay in the picture
@@ -370,8 +371,12 @@ class Hands:
         self.casts = plays[0][1]
         want, life = int(round(v["room_hands"])), v["room_hand_life"]
         self.v = {k: v[k] for k in ("room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_turn")}
-        if want:
-            self.shown = 2 if self.show is not None and self.show(0) is not None else want      # while they withdraw, as many as there were; a gesture may need both, or the right one
+        self.tick += 1
+        both = want == 2 or self.show is not None and self.show(0) is not None or self.live is not None and self.live(0) is not None      # a gesture, or a person, may need both
+        if want:                                                          # the left one is shown until it is inside the wall; while they withdraw, as many as there were
+            self.shown = 2 if both or self.shown == 2 and self.each[0].x[18] > 0.01 else 1
+            pair = 1.0 if self.shown == 2 else 0.0
+            self.pair = self.pair + (pair - self.pair) * (1 - math.exp(-dt / 0.35)) if self.on else pair
         if not want and not self.on:
             for o in self.each:
                 o.x[18:], o.speed[:] = 0, 0
@@ -381,9 +386,9 @@ class Hands:
         self.since += dt
         for o in self.each:
             said, told, play = self.live(o.n) if self.live is not None else None, self.show(o.n) if self.show is not None else None, plays[o.n][0]
-            if want == 1 or said is not None or told is not None:         # the only hand never leaves, and one that is told what to do is not sent away
+            if want == 1 or said is not None or told is not None:         # the only hand never leaves, and one that is told what to do is not sent away; the one that is not wanted goes
                 play = play.copy()
-                play[0] = 1.0
+                play[0] = 1.0 if o.n or both else 0.0
             o.frame(o.goal(self.t, self.since, want, life, loud, bass, play), dt, calm, said, told)
 
     def charge(self):
@@ -399,10 +404,11 @@ class Hands:
         lift_, turn_, dx, dy = o.arm if x is None else (0.0,) * 4
         x_free = x is None
         side = 1.0 if o.n else -1.0
-        apart = fit[2] * (v["room_hand_apart"] if self.shown == 2 else 0.6 * v["room_hand_apart"])
-        if self.shown == 2:
-            apart = max(apart, 0.24 * scale * v["room_hand_big"], self.beside)      # two arms beside each other, not one across the other, and both clear of a 3D shape
-        key = (id(space), round(middle[0], 3), round(middle[1], 3), round(side * apart, 3), v["room_hand_y"])
+        one = 0.6 * v["room_hand_apart"]
+        apart = fit[2] * (one + (v["room_hand_apart"] - one) * self.pair)
+        if self.shown == 2 or self.pair > 0.01:
+            apart += (max(apart, 0.24 * scale * v["room_hand_big"], self.beside) - apart) * self.pair      # two arms beside each other, not one across the other, and both clear of a 3D shape
+        key = (space.number, round(middle[0], 3), round(middle[1], 3), round(side * apart, 3), v["room_hand_y"])
         if self._wall.get(o.n, (None,))[0] != key:                        # it keeps its wall, however it drifts
             self._wall[o.n] = (key, space.wall_at(middle[0] + side * apart, middle[1] + v["room_hand_y"])[1])
         wall = self._wall[o.n][1]
@@ -467,34 +473,48 @@ class Hands:
 
     def ahead(self, space, middle):
         """(bodies, palms, sleeves) for the show. A helper works them out for every second frame, while the render thread waits for the graphics card; a frame between two results shows the middle of
-        them. When there is nothing yet, or the helper is late, it is waited for."""
-        key = (id(space), middle, self.shown)
-        self._next = (key, space, middle)
+        them. When there is nothing yet, or the helper is late, it is waited for: what the hands remember from frame to frame is never touched by two threads at once."""
+        if self._last is not None and self._last[:2] == (self.tick, space.number) and self._last[2] == middle:
+            return self._last[3]                                         # the same frame again (it is frozen, or drawn twice)
+        got, asked = self._waited()
+        gap = self._last is None or self.tick - self._last[0] > 6
+        if got is None or not got[0] or gap or asked is not space.g:     # a result from another place of the viewer is a frame old and good enough; one from another room is not
+            got = None
+        if gap:                                                          # they were not drawn for a while (blackout, another look): they start where they are now
+            self._have, self._between = None, False
+            self._near, self._pin, self._way = None, {}, {}
+        self._next = (space, middle)
+        if got is not None:
+            old, self._have = self._have, got
+            self._between = old is not None
+            out = _middle(old, got) if self._between else got
+        elif self._between and self._have is not None:                   # the middle was shown: now the result itself
+            self._between, out = False, self._have
+        else:                                                            # nobody has asked the helper: worked out here
+            self._between, out = False, self._all(space, middle, None)
+            self._have = out if out[0] else None
+        self._last = (self.tick, space.number, middle, out)
+        return out
+
+    def _waited(self):
+        """The helper's result, or None, and the room it was asked for. From here on the helper is at rest."""
         job, self._job = self._job, None
-        got = job[1].result() if job is not None and job[0] == key else None
-        if got is not None and got[0]:
-            old, self._have = self._have, (key, got)
-            self._between = old is not None and old[0] == key
-            if self._between:
-                return _middle(old[1], got)
-            return got
-        if not self._between or self._have[0] != key:                     # nobody has asked the helper: worked out here
-            self._have = key, self._all(space, middle, None)
-        self._between = False
-        return self._have[1]
+        if job is None:
+            return None, None
+        try:
+            return job[1].result(), job[0].g
+        except Exception:                                                # noqa: BLE001  it is worked out on the render thread then, where an error is told
+            return None, None
 
     def _all(self, space, middle, drawn):
         b = self.bodies(space, middle, drawn)
-        return (b, palms(b, space), self.sleeves(b, space)) if b else ([], [], [])
+        return (b, palms(b, space), self.sleeves(b, space, drawn)) if b else ([], [], [])
 
     def prepare(self):
         """The next hands, by the helper. Called when this frame's picture is on its way: from there on the render thread only waits; earlier the two would hold each other up."""
-        if self._next is None or not self.on or self._between:
+        if self._next is None or not self.on or self._between or self._job is not None or self._helper is False:
             return                                                       # (after a middle the result itself is shown first)
-        (key, space, middle), self._next = self._next, None
-        if self._helper is None:
-            from concurrent.futures import ThreadPoolExecutor
-            self._helper = ThreadPoolExecutor(1, thread_name_prefix="hands")
+        (space, middle), self._next = self._next, None
         still = [_Still(o) for o in self._drawn()]                      # as they are now: the show moves on meanwhile
 
         def work():
@@ -503,7 +523,13 @@ class Hands:
                 return self._all(space, middle, still)
             finally:
                 self._pace = 1
-        self._job = (key, self._helper.submit(work))
+        try:
+            if self._helper is None:
+                from concurrent.futures import ThreadPoolExecutor
+                self._helper = ThreadPoolExecutor(1, thread_name_prefix="hands")
+            self._job = (space, self._helper.submit(work))
+        except RuntimeError:                                             # no thread to be had: the render thread does it from now on
+            self._helper = False
 
     def _rate(self, r):
         return 1.0 - (1.0 - r) ** self._pace
@@ -561,8 +587,8 @@ class Hands:
             self._pin.pop(o.n, None)
             return b, m
         at = wrist - old * far
-        key, was = (id(space), wall), self._pin.get(o.n)
-        if o.x[18] < 0.6 or was is None or was[0] != key:
+        was = self._pin.get(o.n)
+        if o.x[18] < 0.6 or was is None or was[0] is not space.g or was[2] != wall:
             pin = at                                                     # still coming out: it goes where it will
         else:
             pin = was[1] + self._rate(0.012) * (at - was[1])
@@ -575,7 +601,7 @@ class Hands:
             if down > 0.05:
                 pin = wrist - new * float(space.normals[wall] @ wrist - space.off[wall]) / down
             c = 0.82
-        self._pin[o.n] = key, pin
+        self._pin[o.n] = space.g, pin, wall
         if c > 0.999999:
             return b, m
         x = cross(old, new)
@@ -589,16 +615,16 @@ class Hands:
         b[1] = arm
         return b, m
 
-    def sleeves(self, bodies, space):
+    def sleeves(self, bodies, space, drawn=None):
         """`openings`, once a frame, for the show: a sleeve lies on the wall, so it turns after its arm only slowly."""
         out = []
-        for o, body in zip(self._drawn(), bodies):
+        for o, body in zip(drawn or self._drawn(), bodies):
             for c, u, v, w in openings([body], space):
                 n, long_, wide = space.normals[w], _long(u), _long(v)
                 d, was = u / long_, self._way.get(o.n)
-                if was is not None and was[0] == (id(space), w) and c[3] > 0.05:
+                if was is not None and was[0] is space.g and was[2] == w and c[3] > 0.05:
                     d = _unit(was[1] + self._rate(0.012) * (d - was[1]))
-                self._way[o.n] = (id(space), w), d
+                self._way[o.n] = space.g, d, w
                 out.append((c, d * long_, cross(n, d) * wide, w))
         return out
 
@@ -635,7 +661,7 @@ class Hands:
     def _fitted(self, space, middle):
         """(the pair's middle to the right, up, how much of `apart`, how much of the size): how they find room in the projected picture and between the walls in all they do, and stay a mirrored pair. It is worked
         out when a wish or the room changes, and followed gently; that no finger leaves the picture is seen to in every frame, by moving."""
-        key = (id(space), self.shown, *np.round((self.beside, *middle, *self.v.values(), self.life), 3))
+        key = (space.number, self.shown, *np.round((self.beside, *middle, *self.v.values(), self.life), 3))
         if key != self._asked and self._search is None:
             self._asked, self._search = key, self._searching(space, middle)
         early = max(o.x[18] for o in self._drawn()) < 0.35                # still in the wall: nobody sees them

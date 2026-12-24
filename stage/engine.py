@@ -1204,13 +1204,12 @@ class Engine(TimelineMixin, LooksMixin):
         else:
             if name == "slot_set" and isinstance(c.get("clip"), dict):
                 self._check_live_source(c["clip"].get("id"))
-            bare = name == "set" and c.get("path") == "comp/room_hands" and self.comp.bank.base("room_hands") < 0.5
+            if name == "set" and c.get("path") == "comp/room_hands" and isinstance(c.get("value"), (int, float)) and c["value"] >= 0.5:
+                self._hands_alone(undo)
             if undo:
                 self.comp.apply(c)
             else:
                 self.comp.apply(c, undo=False)
-            if bare:
-                self._hands_alone(undo)
             if name == "set" and hand:                   # the Full show's own moves never take a timeline lane over
                 self._tl_after_set(c)                    # and are never recorded into the arrangement
             if name == "slot_set" and isinstance(c.get("clip"), dict):
@@ -1559,13 +1558,14 @@ class Engine(TimelineMixin, LooksMixin):
     def _cmd_mudra(self, cid, c, ts):
         """What the hands on the wall hold (stage.mapping.mudras): one gesture, or several in turn."""
         self.mapping.mudra_command(c)
-        if self.mapping.room.mudras.names and "save" not in c and self.comp.bank.base("room_hands") < 0.5:
-            self.comp.apply(dict(cmd="set", path="comp/room_hands", value=2.0))      # whoever asks for a gesture wants to see hands
+        if self.mapping.room.mudras.names and "names" in c and self.comp.bank.base("room_hands") < 0.5:
             self._hands_alone()
+            self.comp.apply(dict(cmd="set", path="comp/room_hands", value=2.0))      # whoever asks for a gesture wants to see hands
 
     def _hands_alone(self, undo=True):
-        """Hands that have just been switched on stand alone: a 3D shape before or between them hides them. Whoever wants both switches the shape on afterwards."""
-        if self.comp.bank.base("room_hands") >= 0.5 and self.comp.bank.base("room_shape") >= 0.5:
+        """Hands that are about to be switched on stand alone: a 3D shape before or between them hides them. Whoever wants both switches the shape on afterwards. Done before the hands come, so that one undo
+        takes only the hands away and the next one brings the shape back."""
+        if self.comp.bank.base("room_hands") < 0.5 and self.comp.bank.base("room_shape") >= 0.5:
             self.comp.apply(dict(cmd="set", path="comp/room_shape", value=0.0), undo=undo)
 
     def _room_frame(self, dt, sig):

@@ -153,7 +153,7 @@ def test_gestures_follow_each_other_with_the_music_and_without_a_jump():
             was = at
     assert seen[:4] == ["abhaya", "gyan", "varada", "abhaya"] and worst < 0.035
     p.play([])
-    for _ in range(120):
+    for _ in range(360):
         p.frame(1 / 60)
         s.frame(v, {}, 1 / 60)
     assert p.tell(0) is None and s.hands.shown == 1, "free again, and as many hands as were wanted"
@@ -221,5 +221,56 @@ def test_browser_the_panel_picks_several_and_makes_ones_own(browser, fresh):  # 
     assert tw(lambda: m.names == ())
     pick.get_by_role("button", name="Forget my-wave").click()
     assert tw(lambda: "my-wave" not in m.own)
+    assert not bad, bad
+    page.close()
+
+def test_a_pose_of_ones_own_bends_the_wrist_both_ways():
+    p = MU.Player()
+    p.own["mine"] = [0.1] * 15 + [0.3, 0.4, 0.6, 0.1]
+    p.play(["mine"])
+    for _ in range(200):
+        p.frame(1 / 60)
+    assert list(np.round(p.tell(1).goal[16:18], 2)) == [0.4, 0.6]
+
+
+def test_a_broken_file_costs_only_what_is_broken_and_is_kept(tmp_path):
+    import json
+    from stage.mapping.outputs import MappingStore
+    good = [0.1] * 19
+    path = tmp_path / "mapping.json"
+    raw = json.loads(MappingStore(None, program_size=(1280, 720)).file_text())
+    raw["mudras"] = dict(names=["gyan", "nobody", 3], every=7, own={"wave": good, "gyan": good, "huge": [10 ** 400] * 19, "../x": good, "short": [1], **{f"p{k}": good for k in range(40)}})
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    st = MappingStore(path, program_size=(1280, 720))
+    m = st.room.mudras
+    assert st.status == "loaded" and st.backup_first
+    assert m.names == ("gyan",) and m.every == 0 and "wave" in m.own and "gyan" not in m.own and "huge" not in m.own and len(m.own) == MU.MOST
+    for bad in ([], "x", dict(own=[1]), dict(names="gyan")):
+        raw["mudras"] = bad
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        st = MappingStore(path, program_size=(1280, 720))
+        assert st.status == "loaded" and st.backup_first and st.room.mudras.names == ()
+
+
+def test_the_pose_being_tried_is_nobodys_place(tmp_path):
+    from stage.mapping.outputs import MappingStore
+    st = MappingStore(None, program_size=(1280, 720))
+    for k in range(MU.MOST):
+        st.mudra_command(dict(save=f"p{k}", pose=[0.1] * 19))
+    st.mudra_command(dict(save="draft", pose=[0.2] * 19))
+    st.mudra_command(dict(names=["draft"]))
+    with pytest.raises(ValueError):
+        st.mudra_command(dict(save="one-more", pose=[0.1] * 19))
+    d = st.file_dict()["mudras"]
+    assert len(d["own"]) == MU.MOST and "draft" not in d["own"] and d["names"] == []
+
+
+def test_browser_the_assistant_says_in_words_what_the_hands_will_do(browser, fresh):  # noqa: F811
+    _, page, bad = page_of(browser, fresh)
+    say = lambda **c: page.evaluate("async (c) => (await import('/static/assistant_text.js')).describeCommand(c)", dict(cmd="mudra", **c))
+    assert say(names=["abhaya"], every=0) == say(names="abhaya") == 'Let the neon hands hold the gesture "abhaya"'
+    assert say(names=["gyan", "anjali"], every=8) == 'Let the neon hands hold these gestures in turn: "gyan", "anjali", a new one every 8 bars'
+    assert say(names=[]) == "Let the neon hands move freely again"
+    assert say(every=1).endswith("every bar")
     assert not bad, bad
     page.close()

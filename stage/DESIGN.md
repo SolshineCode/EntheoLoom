@@ -1077,7 +1077,7 @@ picture at the projector pixel's own place.
 `room_kind` 6, the shader's look 17 (a surface's `look`: `neon`). Only the real outlines light up, in the dark. `Fields` works out, beside the show and once for a mapping, one picture at the
 projector's size: for every pixel the distance to its part's outline (exact, not by whole pixels, so lines are even), the way along that outline counted both ways from its top (so patterns are
 mirrored), the place along and across the part, and the part's number. `NEON_FS` draws nested lines, dashes, hexagon rosettes, rings or strands from it. `Sweeps` holds the choreography: a front runs
-out on strong beats and switches each part to its next state (colour, dark, filled). With a measured form (`form.npz`, stage.mapping.forms) `room_true` says whether the drawn shapes or the form
+out on strong beats and switches each part to its next state (colour, dark, filled). With a measured form (`form.npz`; `stage/mapping/forms.py` comes with the organic-forms branch, without it `room_true` changes nothing) `room_true` says whether the drawn shapes or the form
 win; `round_pieces` finds where a form is truly not flat. Cloths and things get more light (`room_lift`).
 
 **Solid things** (a 3D model, the hands) are drawn into the real room: `facing.Space` holds the walls, the lens and the viewer's place; `Space.matrix(wall)` carries a point to the projector's pixel
