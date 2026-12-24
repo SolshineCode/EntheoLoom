@@ -103,7 +103,7 @@ def test_the_plant_thanks_leaf_by_leaf_and_the_room_comes_back_from_there():
     assert min(np.diff(sorted(when))) > 25, "one after the other"
     assert light[back].level == 1.0, "and its own light is still there then"
     home = [uniforms(q)["home"] for q in light]
-    assert home[0][2] <= -home[0][3] + 1e-6 and home[-1][2] >= math.hypot(1920, 1080) * W / 1920 and all(b[2] >= a[2] - 1e-6 for a, b in zip(home, home[1:]))
+    assert home[0][2] <= -home[0][3] + 1e-6 and home[-1][2] >= max(math.dist(light[0].plant.foot, (x, y)) for x in (0, W) for y in (0, Hh)) - 1 and all(b[2] >= a[2] - 1e-6 for a, b in zip(home, home[1:]))
 
 
 def test_nothing_in_a_story_jumps():
@@ -225,3 +225,37 @@ def test_the_leaf_is_the_lamp_and_the_hand_gives_first():
     assert gift[(t > -1.1) & (t < -0.2)].min() > 0.9 and gift[t > 0.55].max() == 0.0 and (np.diff(way[(t > -1.6) & (t < 0)]) <= 1e-9).all() and way[np.argmin(np.abs(t))] < 0.5, "it is at the fingertip when that touches"
     assert near[np.argmin(np.abs(t - 1.0))] < 12, "the lamp hangs where the leaf is"
     assert np.abs(np.diff(lamp)).max() < 0.08 and np.abs(np.diff(gift)).max() < 0.14
+
+
+def test_the_leaf_wakes_golden_where_the_finger_lies_and_the_drop_cools_on_its_way():
+    s, rows = told("leaf")
+    light = [r[1] for r in rows if r[1] is not None and r[1].level > 0]
+    gold = np.array([q.gold for q in light])
+    size = math.dist(s.r.play.log[0][3:5], (0, 0)) and max(gold[:, 2])
+    assert gold[0, 3] < 0.1 and gold[30:80, 3].min() > 0.95 and gold[-1, 3] == 0.0 and np.abs(np.diff(gold[:, 3])).max() < 0.14
+    assert math.dist(gold[2, :2], s.r.play.log[0][3:5]) < 3 and gold[60, 2] > 1.8 * gold[2, 2] and size > 20, "it begins under the finger and spreads"
+    hot = [(q.runs[0].head / q.runs[0].long, q.runs[0].hot) for q in light if q.runs and q.runs[0].bright > 0.05]
+    assert hot[0][1] == 1.0 and hot[-1][1] < 0.05 and all(b[1] <= a[1] + 1e-9 for a, b in zip(hot, hot[1:]))
+
+
+def test_the_room_is_dark_before_the_hand_comes_and_returns_slowly_to_the_eye():
+    from stage.mapping.stories import uniforms
+    _, rows = told("leaf")
+    out = next(i for i, r in enumerate(rows) if r[3])
+    assert rows[out + 8][1].hush > 0.95, "a dark hand before a bright wall is a ghost"
+    grid = np.stack(np.meshgrid(np.linspace(0, W, 24), np.linspace(0, Hh, 14)), -1)
+
+    def seen(q):                                                       # how much of the room is there, over the whole picture
+        u = uniforms(q)
+        x = np.clip((np.linalg.norm(grid - u["home"][:2], axis=-1) - u["home"][2]) / u["home"][3], 0, 1)
+        return 1.0 - u["fill_"][2] * float((x * x * (3 - 2 * x)).mean())
+    a = np.array([seen(r[1]) for r in rows[out + 30:] if r[1] is not None])
+    first, last = np.argmax(a > 0.1), np.argmax(a > 0.9)
+    assert last - first > 4.0 * 30 and np.abs(np.diff(a)).max() < 0.012, ((last - first) / 30, np.abs(np.diff(a)).max())
+
+
+def test_nothing_is_left_that_could_jump_when_the_story_ends():
+    for name in Y.STORIES:
+        _, rows = told(name)
+        light = [r[1] for r in rows if r[1] is not None]
+        assert light[-1].hush < 0.02 and light[-1].level < 0.03 and np.abs(np.diff([q.hush for q in light])).max() < 0.08, name

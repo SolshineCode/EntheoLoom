@@ -25,6 +25,7 @@ WHEN = ("now", "beat", "bar", "phrase")
 CONTROLS = (
     ("room_play",        0.0, 1.0, 0.0, "Hands play with the room", "1 the hands (Neon or Blocks) turn to the real things, touch them on the beat, and the light there answers; it brings a pair of hands along"),
     ("room_play_life",   0.0, 1.0, 0.5, "How lively", "0 now and then with long rests, 1 often"),
+    ("room_play_dark",   0.0, 1.0, 0.5, "Hand in the dark", "how much light the hands have of their own while they touch: 0 hardly any, for a black room; more where some light is in the room"),
     ("room_play_knock",  0.0, 1.0, 1.0, "Knock", "how often they knock or tap: rings run through the lines, blocks sink in and spring back"),
     ("room_play_stroke", 0.0, 1.0, 1.0, "Stroke leaves", "how often a finger strokes a leaf and lets it tremble"),
     ("room_play_drum",   0.0, 1.0, 0.7, "Drum", "how often the fingers drum on the table or another upper edge"),
@@ -386,7 +387,7 @@ class Player:
             roots.append(min(-out, -2.0) if shot is not None else -1e6)      # the arm begins in the dark where it leaves the wall; what lies behind that is not drawn
         s.update(self._warmth(s["bodies"], n))
         s.update(self._lamp(s["bodies"], n, s.get("space")))
-        s.update(kin=self._kin(s), roots=tuple(roots) or None, bare=k, cast=(0.0, 0.0), palms=(-1e5,) * 4,      # no light leaves the palm by itself: it would look like a touch before the touch
+        s.update(own_light=1.0 + self.room.values.get("room_play_dark", 0.5), kin=self._kin(s), roots=tuple(roots) or None, bare=k, cast=(0.0, 0.0), palms=(-1e5,) * 4,      # no light leaves the palm by itself: it would look like a touch before the touch
                  bright=tuple((1.0 + 0.55 * (self.shots[i].turn if self.shots[i] is not None else 0.0)) * f for i, f in zip((0, 1)[-n:], fade)) if n else ())
 
     def _warmth(self, bodies, n):
@@ -614,7 +615,7 @@ class Player:
             return
         inside = all(o.x[18] < 0.03 for o in hands.each)                  # hands that moved freely go into the wall first
         life = self.room.values["room_play_life"]
-        soon = self.beat + COME * (_stories.PACE if self.asked and isinstance(self.asked[0][1], _stories.Story) else 1.0) / self.spb
+        soon = self.beat + (COME * _stories.PACE + _stories.HUSH if self.asked and isinstance(self.asked[0][1], _stories.Story) else COME) / self.spb      # (a story waits until the room is dark)
         if self.next is None:
             self.next = math.ceil(soon + 0.5)
         told = bool(self.asked) and isinstance(self.asked[0][1], _stories.Story)
