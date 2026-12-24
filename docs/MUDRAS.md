@@ -142,3 +142,5 @@ Two rings of thumb and index finger touch before the chest, right palm forward, 
 11. "Dharmachakra Mudra", Chung Tai World Museum, https://www.ctwm.org.tw/en/pedia/dharmachakra-mudra
 
 Read on 2026-12-23. [8]'s encyclopedia entry was read only as a search engine's extract, the others as pages or files.
+
+Each of them can also be baked as a calm loop of 32 seconds: [CAPTURED_SCENES.md](CAPTURED_SCENES.md).

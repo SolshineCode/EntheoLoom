@@ -29,7 +29,18 @@ without projection mapping, in normal Stage and in Lean Mode. Nothing measured i
 |---|---|---|
 | `small` | 852 x 480, 30 a second | Lean Mode; larger blocks and thicker lines, and the set that listens |
 | `hd` | 1280 x 720, 30 a second | a normal computer, and the starter pack |
-| `full` | 1920 x 1080, 60 a second | the full program on a strong graphics card; about 60 MB for every second |
+| `full` | 1920 x 1080, 60 a second | the full program on a strong graphics card; about 60 MB for every second, a third of that for a quiet dark picture |
+
+## The mudras
+
+`mudra-<name>-soft-set`: one gesture comes slowly out of the dark before a quiet arch, stays, and goes again, in 32 seconds. **The gesture is the lamp**: warm gold sits where thumb and
+fingers meet, between the palms in Anjali, in the open palm of Abhaya, Varada and Karana. It falls on the inner sides of the fingers, fades to the wrist and breathes over eight seconds
+(`embers` in `stage/bake/casting.py`). The hands are dark otherwise, with a fine rim, and an arm hides what is behind it until nothing of the arm is seen.
+
+These are gestures of living religions and of yoga, not decoration: a clip shows one of them, whole, for 16 seconds or more, and carries its name, its tradition and its meaning. What
+each one is, and where that is written, stands in [MUDRAS.md](MUDRAS.md).
+
+A mudra at full size is 570 to 700 MB. In a dark room its soft shine may show faint rings: the film format (Hap) keeps dark gradients in coarse steps.
 
 ## How a loop closes
 
