@@ -1262,15 +1262,15 @@ def build_manual():
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
     ranges.pop("0..1", None)
     add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon 7 depth 8 shadows 9 hall 10 lamps, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
-        + ". Faces, hands look at viewers (room_seen). Unless asked, across, hand_turn 0, turn < 0.5. room_hands ends room_shape.")
+        + ". Faces, hands look at the audience (room_seen). Unless asked, across, hand_turn 0, turn < 0.5. room_hands ends room_shape.")
     add("Fairies: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")
     add("## EFFECTS (fx_add type=<name>; target layer/<i> or clip/<d>/<l>/<c>; at most "
         f"{_md.MAX_EFFECTS} per owner)")
-    add("Every effect also has mix (=1): how much. No range means 0..1. rgb = three controls "
-        "r g b 0..1 (prefixed or numbered: dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
+    add("Every effect has mix (=1): how much. No range means 0..1. rgb = three controls "
+        "r g b 0..1 (dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
     L.extend(_fmt_group(_fx.EFFECTS, lambda k: k, effect_meaning, compact=True))
     gens = getattr(_fx, "GENERATORS", None)
     if isinstance(gens, dict) and "slot_from_generator" in h:

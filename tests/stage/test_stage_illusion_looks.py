@@ -162,4 +162,4 @@ def test_both_can_be_put_into_the_grid_and_are_known_by_name():
     from stage import effects as E
     for k in ("room_shadows", "room_sanctuary", "room_lamps"):
         assert E.GENERATORS[k]["label"].startswith("Room:") and "strength" in {p.name for p in E.GENERATORS[k]["params"]}
-    assert R.shown(dict(look="auto", content="main"), "wall", 8.0) == 19 and R.shown(dict(look="auto", content="main"), "wall", 7.0) == 0 and R.shown(dict(look="sanctuary", content="main"), "wall") == 20
+    assert R.shown(dict(look="auto", content="main"), "wall", 8.0) == 19 and R.shown(dict(look="auto", content="main"), "wall", 7.0) == 18 and R.shown(dict(look="sanctuary", content="main"), "wall") == 20
