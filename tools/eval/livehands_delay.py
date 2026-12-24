@@ -51,6 +51,7 @@ def main(argv=None):
     ap.add_argument("--threads", type=int, help="processor threads for each hand's network")
     ap.add_argument("--readings", type=float, default=0, help="the most readings a second")
     ap.add_argument("--hands", type=int, default=2, choices=(1, 2))
+    ap.add_argument("--normal", action="store_true", help="the recognition at normal priority")
     ap.add_argument("--inside", action="store_true", help="the recognition in Stage's own process, as it was until 2026-12-23, to compare")
     a = ap.parse_args(argv)
     import hand_pictures as P
@@ -59,6 +60,8 @@ def main(argv=None):
     from stage.livehands import apart, desk as D, track as T
     from stage.sources import camera
     D.READINGS = a.readings
+    if a.normal:
+        apart.Apart.__init__.__defaults__ = (apart.THREADS, False, "")
     if a.threads:
         apart.Apart.__init__.__defaults__ = (a.threads, True, "opencv")
     if a.inside:

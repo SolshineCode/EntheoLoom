@@ -29,7 +29,7 @@ from . import apart as _apart, camera as _camera, drive, gesture as G, model as 
 from .check import Check
 from .forms import form
 from .signs import Judge, References
-from .smooth import OneEuro, upright
+from .smooth import Course, OneEuro, turn_of, turned_by, upright
 
 SIDES = ("left", "right")
 MODES = ("free", "follow", "mudra")
@@ -46,6 +46,7 @@ ZERO = dict.fromkeys(SOURCES, 0.0)
 LOST, LOST_MOST = 0.28, 0.9    # seconds without a reading that a hand rides out before it lets go: at least; and at most, where a slow computer gives few readings
 GONE = 1.0                     # seconds: after that it comes back as a new hand, and what it shows counts as shown anew
 TAKE, GIVE = 0.45, 1.1         # seconds: how long a hand takes to come under control, and to find back into its own movement
+AHEAD = 0.10                   # seconds: no further than that is a hand's way foretold
 READINGS = 0                   # the most readings a second; 0: as many as it can
 TRIGGERS_MAX, ASK_S, NO_S = 12, 60.0, 600.0      # a question stands for a minute; after a No an AI does not ask again for ten
 HOME = np.r_[np.repeat([.3, .16, .2, .27, .36], 3), 0.4, 0.2]
@@ -178,6 +179,7 @@ class Seen(NamedTuple):
     speed: float = 0.0         # pictures a second
     points: np.ndarray = None  # (21, 2) in the picture
     lost: float = LOST         # how long it may be away
+    goes: tuple = None         # (its place a second, its turn a second), as far as that can be foretold
 
 
 class _Person:
@@ -187,6 +189,7 @@ class _Person:
         self.side = side
         self.f = {k: OneEuro() for k in ("pose", "turn", "at", "size")}
         self.steady, self.push, self.judge = G.Steady(), G.Push(), Judge()
+        self.course = (Course(), Course())
         self.seen, self.home, self.last_pose, self.gap = Seen(), None, None, 0.0
 
     def tune(self, smoothing):
@@ -202,6 +205,7 @@ class _Person:
             for f in self.f.values():
                 f.reset()
             self.judge.reset()
+            self.course = (Course(), Course())
             self.last_pose, self.push, self.steady, self.gap, was = None, G.Push(), G.Steady(), 0.0, Seen(at=was.at)
         else:
             self.gap += (dt - self.gap) * (0.3 if self.gap else 1.0)
@@ -222,9 +226,12 @@ class _Person:
         name, sure = G.shape(closed, touch, thumb_up)                 # by itself: what the check counts
         held = self.steady(G.shape(closed, touch, thumb_up, self.steady.now)[0], t)
         at = (float(at[0]), float(at[1]))
-        self.seen = Seen(t, np.r_[pose, turn.reshape(-1), self.place(at, reach)], was.near + (min(max((size / self.home - 1.0) / 0.45, 0.0), 1.0) - was.near) * 0.5,
+        place, goes = self.place(at, reach), None
+        if was.row is not None and 0.005 < dt < 0.5:
+            goes = self.course[0](place - was.row[26:28], dt, 0.15), self.course[1](turned_by(was.row[17:26].reshape(3, 3), turn), dt, 0.5)
+        self.seen = Seen(t, np.r_[pose, turn.reshape(-1), place], was.near + (min(max((size / self.home - 1.0) / 0.45, 0.0), 1.0) - was.near) * 0.5,
                          held, name, sure, np.r_[fit.curl[0], closed], np.array(touch), fit.turn, at, was.speed + (speed - was.speed) * 0.4, hand.picture,
-                         min(max(LOST, 2.5 * self.gap), LOST_MOST))
+                         min(max(LOST, 2.5 * self.gap), LOST_MOST), goes)
         return self.push(hand.size, fit.turn, closed, t)
 
     def place(self, at, reach):
@@ -258,7 +265,7 @@ class _Drawn:
     """One of the two drawn hands: how much it is held, eased; and what it does."""
 
     def __init__(self):
-        self.hold, self.row, self.near = 0.0, None, 0.0
+        self.hold, self.row, self.near, self.lead = 0.0, None, 0.0, np.zeros(5)
 
     def ease(self, dt, goal, near=0.0):
         """goal: 28 numbers (stage.livehands.drive), or None when nobody holds it."""
@@ -616,10 +623,17 @@ class LiveHands:
             goal = None
             if self.c["mode"] != "free" and self.c["follow"] in ("both", s) and seen[s] and row is not None:
                 goal = row.copy()
+                goes, ahead = people[s].goes, min(max(now - people[s].t, 0.0), AHEAD)
+                lead = np.concatenate(goes) * ahead if goes is not None else np.zeros(5)
+                d.lead = d.lead + (lead - d.lead) * (1 - math.exp(-dt / 0.05))      # where it will be by now, not where it was in the picture; it sets in and lets go softly
+                goal[26:28] += d.lead[:2]
+                goal[17:26] = (turn_of(d.lead[2:]) @ goal[17:26].reshape(3, 3)).reshape(-1)
                 if self.c["mode"] == "mudra":                         # the clean form of the mudra that was shown last
                     if shown in G.MUDRAS:
                         self._mine[n] = form(shown)
                     goal[:17] = self._mine[n]
+            else:
+                d.lead = np.zeros(5)
             d.ease(dt, goal, near)
         self._others(move.at(self._play_t) if move is not None and self._play_hold > 0 else None, dt)
         return begun
