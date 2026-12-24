@@ -147,7 +147,7 @@ COMMANDS = {
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
     "room_go": _e("transport", "another room look, {room_kind: 1}", "look", "unit transition"),
     "fairy": _e("transport", "act " + "|".join(_fairies.WISHES) + "; at, to: things (big leaf); when now|beat|bar|phrase", "act", "at to when"),
-    "hands_play": _e("transport", "touch things: knock stroke drum press pinch draw hold throw", "", "on things do at when hand"),
+    "hands_play": _e("transport", "TRIAL, if asked: touch things: knock stroke drum press pinch draw hold throw", "", "on things do at when hand"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
     "cancel": _e("transport", "drop the cue and anything waiting to launch"),
     "launch_cell": _e("transport", "launch one cell on the next `unit` boundary (no unit: the clip's, column's or global one); op down|up for gate clips", "deck layer column", "unit transition op"),
@@ -339,6 +339,8 @@ def asks_for_hands(text):
 
 def hands_needs_ask(c):
     """Is this a `livehands` command that needs the operator's ask? All of them, except asking for the camera."""
+    if isinstance(c, dict) and c.get("cmd") == "hands_play":                # on trial: only when the operator asks for it
+        return True
     return isinstance(c, dict) and c.get("cmd") == "livehands" and not (c.get("ask") is True and set(c) <= {"cmd", "ask", "g"})
 
 

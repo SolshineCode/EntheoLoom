@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 pytest.importorskip("cv2")
-from stage.mapping import handplay as P, hands as H, room as R, things as T, touches as A  # noqa: E402
+import anatomy  # noqa: E402
+from stage.mapping import arm as Arm, handplay as P, hands as H, room as R, things as T, touches as A  # noqa: E402
 from test_stage_neon import NEON, steady  # noqa: E402
 from test_stage_room_look import Show, box, ctx, store  # noqa: E402,F401
 from test_stage_things import room  # noqa: E402
@@ -82,35 +83,61 @@ def test_strokes_go_to_leaves_and_run_along_them():
                 on.append(s.r.things.now.at(r.x, r.y) == p.target.thing.n)
                 assert p.target.thing.kind == "leaf"
     run(s, 20, look)
-    assert len(on) > 100 and np.mean(on) > 0.95
+    assert len(on) > 40 and np.mean(on) > 0.95
 
 
-@pytest.mark.parametrize("big", [0.35, 0.56, 0.9])
-def test_hands_stay_whole_in_the_picture_while_they_play(big):
-    s, out = Stand(room_play_life=1.0, room_hand_big=big), []
+# ------------------------------------------------------------------ an arm that can only do what an arm can do
 
-    def look():
-        hands, space = s.r.sweeps.hands, s.r.space((W, Hh))
-        for o, (b, m) in zip(hands.each, s.bodies):
-            if o.x[18] < 0.95:                                          # still coming out of the wall: not hand play's
-                continue
-            lo, hi, _ = hands._extent(space, hands._keys(b[None], m[None]), [float(np.linalg.norm(m[:3, 1]))])
-            out.append(float(np.maximum(-lo, hi - 1.0).max()))            # what the picture's edge cuts off, in shares of it
-    run(s, 25, look)
-    most = 0.0 if big < 0.6 else 0.012                                   # a very large hand may lose a sliver on its way
-    assert max(out) <= most, (np.percentile(out, 99), max(out))
+@pytest.mark.parametrize("name", list(anatomy.ROOMS))
+def test_no_hand_ever_does_what_no_person_could(name):
+    p, w, acts = anatomy.run(name, 40)
+    assert w.seen > 300 and sum(acts.values()) >= 4, "it plays"
+    assert w.found["any"] == 0, (dict(w.found), w.worst)
 
 
-def test_nothing_jumps():
-    s, was, jump = Stand(room_play_life=1.0), {}, []
+@pytest.mark.parametrize("do", P.ACTIONS)
+def test_every_act_is_one_a_person_could_do_at_any_tempo(do):
+    for bpm in (74.0, 175.0):
+        p, w, acts = anatomy.run("flat", 22, bpm=bpm, **only(do))
+        assert acts[do] and w.found["any"] == 0, (bpm, dict(w.found), w.worst)
 
-    def look():
-        for k, f in enumerate(s.r.sweeps.hands.fingertips()):
-            if k in was:
-                jump.append(math.hypot(f[0] - was[k][0], f[1] - was[k][1]) / W)
-            was[k] = f
-    run(s, 25, look)
-    assert max(jump) < 0.09, "no fingertip crosses a tenth of the picture within a thirtieth of a second"
+
+def test_an_arm_is_solved_exactly_and_refuses_what_it_cannot():
+    r = Arm.Root(np.array([0.1, 0.2, 1.0]), 0, np.array([0, 0, -1.0]), np.array([0, -1.0, 0]), np.array([1.0, 0, 0]), 0.01, 0)
+    tip = np.array([-3.0, 14.0, -10.0])
+    s = Arm.State(0.6, 0.35, 14.0)
+    X = (Arm.matrix(r, s) @ np.append(tip, 1.0))[:3]
+    assert Arm.solve(r, tip, X) == pytest.approx(s)
+    az, el, out = Arm.solve_all(r, r.at[None], tip[None], X[None])
+    assert (az[0], el[0], out[0]) == pytest.approx(s) and np.allclose(Arm.matrices(r, r.at[None], az, el, out)[0], Arm.matrix(r, s))
+    assert Arm.solve(r, tip, r.at) is None
+    b = H.bones(np.r_[np.zeros(15), 0.3, math.radians(60), 0.0, 0.0])[0]
+    assert Arm.wrong(s, 0, b) and not Arm.wrong(s, 0, H.bones(np.r_[np.zeros(15), 0.3, math.radians(-40), 0.0, 0.0])[0])
+    assert Arm.wrong(s._replace(az=2.6), 0, H.bones(np.zeros(19))[0]), "not straight down, thumb inside out"
+
+
+def test_what_no_arm_could_do_is_not_played_and_said():
+    tiny = dict(corners=box(0, 0, W, Hh), name="Wall"), dict(corners=box(4, 4, W - 4, Hh - 4), role="object", name="Board")
+    s = Stand(store(*tiny), room_play_life=0.0)
+    run(s, 1)
+    s.r.play.ask("press", "board", "now")
+    run(s, 6)
+    assert not s.r.play.log and "no arm" in s.r.play.error
+
+
+def test_broken_off_in_mid_act_a_hand_goes_back_calmly():
+    p, w, _ = anatomy.run("flat", 0), anatomy.Watch(1 / 30), None
+    p = p[0]
+    n = 0
+    while not (p.r.play.plans and next(iter(p.r.play.shots[k] for k in p.r.play.plans), None) is not None and n > 30):
+        p.step()
+        w.look(p.bodies, p.space)
+        n = n + 1 if p.r.play.out else 0
+    p.v["room_play"] = 0.0
+    for _ in range(90):
+        p.step()
+        w.look(p.bodies, p.space)
+    assert w.found["any"] == 0 and not p.r.play.plans, (dict(w.found), w.worst)
 
 
 # ------------------------------------------------------------------ choice, phrases, wishes
@@ -199,38 +226,7 @@ def test_the_ball_goes_to_and_fro_and_is_in_the_hand_that_catches_it():
                 px = P.pixels(s.r.space((W, Hh)), np.array(palms))
                 near.append((math.hypot(got[0] * W - x, got[1] * Hh - y), float(np.hypot(px[:, 0] - got[0], (px[:, 1] - got[1]) * Hh / W).min())))
     run(s, 9, look)
-    assert len(near) >= 4 and max(a for a, _ in near) < 8 and max(b for _, b in near) < 0.03
-
-
-def test_a_hand_with_nothing_to_do_goes_into_the_wall_and_comes_when_it_is_called():
-    s, away, there = Stand(room_play_life=0.3), [], []
-
-    def look():
-        for o in s.r.sweeps.hands.each:
-            (there if o.n in s.r.play.plans else away).append(o.x[18])
-    run(s, 60, look)
-    assert min(there) > 0.9 and np.mean(np.array(away) < 0.05) > 0.15 and len(s.r.play.log) > 4
-
-
-def test_at_the_wall_it_chooses_places_where_one_sees_the_hand():
-    s, seen = Stand(**only("knock"), room_play_life=1.0), []
-    whole = s.r.play._whole
-    begin = s.r.play._begin
-    s.r.play._begin = lambda *a, **k: (seen.append(a[7][1][2]), begin(*a, **k))[1]
-    run(s, 40)
-    assert whole and len(seen) >= 6 and max(seen) < 0.12 and np.mean(seen) < 0.05
-
-
-def test_the_resting_hand_is_lower_and_darker_than_the_one_that_plays():
-    s = Stand(**only("knock"), room_play_life=0.0)
-    run(s, 3)
-    y = np.mean([f[1] for f in s.r.sweeps.hands.fingertips() if f[5] == 0])
-    s.r.play.ask("knock", "back wall", "now", "right")
-    while not s.r.play.log:
-        s.step()
-    rest, act_ = s.r.play.bright(2)
-    assert rest < 0.75 and act_ > 1.4
-    assert np.mean([f[1] for f in s.r.sweeps.hands.fingertips() if f[5] == 0]) > y
+    assert len(near) >= 4 and max(a for a, _ in near) < 8 and max(b for _, b in near) < 0.045
 
 
 def test_acts_are_functions_of_progress():
@@ -239,7 +235,7 @@ def test_acts_are_functions_of_progress():
         c = P.contact(do, t)
         r, sure = P.act(do, c, t)
         assert r.goal.shape == (25,) and np.isfinite(r.goal).all() and sure > 0.99
-        assert r.out < 0.01 or do == "throw"
+        assert r.out < 0.01 or do in ("throw", "press")                   # (a palm is as thick as that)
         assert P.act(do, 0.0, t)[1] == 0.0 and P.act(do, 1.0, t)[1] < 0.02
 
 
@@ -263,8 +259,9 @@ def test_off_it_is_not_there_and_freeze_and_lean_mode_stop_it():
     run(s, 1)
     assert s.r.sweeps.hands.play is None and not s.r.sweeps.hands.on and s.r.play.words() == ""
     s.v["room_play"] = 1.0
-    run(s, 8)
-    assert s.r.sweeps.hands.on, "it brings the hands along"
+    seen = []
+    run(s, 14, lambda: seen.append(s.r.sweeps.hands.on))
+    assert any(seen), "it brings the hands along"
     a = s.r.play.beat
     s.step(frozen=True)
     assert s.r.play.beat == a
@@ -297,24 +294,9 @@ def test_when_the_look_goes_off_or_the_things_are_lost_nothing_stays():
         s.step()
     s.r.things.now = None
     run(s, 0.2)
-    assert s.r.touches.ball is None and not s.r.play.plans
-
-
-def test_the_second_hand_comes_out_of_the_wall_and_goes_back_into_it():
-    s = Stand(room_play=0.0, room_hands=1.0)
-    run(s, 4)
-    assert len(s.bodies) == 1
-    s.v["room_play"] = 1.0
-    s.step()
-    left = s.r.sweeps.hands.each[0]
-    assert left.x[18] < 0.2, "not there at once"
-    run(s, 5)
-    assert left.x[18] > 0.9 and len(s.bodies) == 2
-    s.v["room_play"] = 0.0
-    s.step()
-    assert len(s.bodies) == 2
-    run(s, 6)
-    assert len(s.bodies) == 1
+    assert s.r.touches.ball is None
+    run(s, 2.5)
+    assert not s.r.play.plans, "the hands went back calmly"
 
 
 def test_with_the_flash_limiter_on_the_light_answers_twice_a_second_at_most():

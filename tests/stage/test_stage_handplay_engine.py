@@ -13,7 +13,12 @@ from test_stage_things import room  # noqa: E402
 
 def furnished(env):  # noqa: F811
     m = env.mapping
-    m.command(dict(cmd="surf", op="replace", surfaces=json.loads(json.dumps(room().output().set.surfaces))))
+    rows, (w, h) = json.loads(json.dumps(room().output().set.surfaces)), m.output().size
+    for s in rows:                                                       # as large as this output: beside the mapped surfaces no hand plays
+        s["corners"] = [[x * w / 320, y * h / 200] for x, y in s["corners"]]
+        if "cut" in s:
+            s["cut"]["rings"] = [[[x * w / 320, y * h / 200] for x, y in r] for r in s["cut"]["rings"]]
+    m.command(dict(cmd="surf", op="replace", surfaces=rows))
     m.room.things = T.Finder(threaded=False)
     m.room.things.want(m.output().set)
     return m

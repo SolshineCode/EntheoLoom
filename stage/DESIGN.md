@@ -1103,14 +1103,18 @@ Three parts that know little of each other:
 - `handplay.py`: `ACTS`, each a function of the seconds since its first contact (knock, stroke, drum, press, pinch, draw, hold, throw), and `Player`, which chooses who, what, where and
   when. A reach begins early enough for the contact to fall on the beat; the hands take turns; phrases of 3 to 5 acts end in a rest.
 
-**The fingertip is where the light answers.** `Player.placed` lays the hand down by its fingertip, from the bones as they are bent in that frame, on the projector's own ray through the
-target. `_whole` chooses the direction (16 of them), and a smaller hand if need be, so that the hand is whole in the picture. Hands always pass in front of what is drawn in neon; with the
-block wall the things keep the film, so they lie before the hands.
+**An arm, not a hand that is put somewhere** (`arm.py`). For every act the arm comes out of the wall at one place, reaches the thing with its fingertip in one curve, and goes back in. The arm is
+built from the wall outwards: that place, a straight forearm that slides and swings, a wrist (50 degrees at most, 15 sideways), the hand. `solve` finds the posture that brings the fingertip to the
+target exactly; there is one or there is none. `Player._root_for` looks for a place in a bare wall from which the act can be done as a person would, seen whole and in front of everything, and
+`_rehearsed` tries the whole act in thought: posture, picture, other walls, haste. If nothing fits, another target, the other hand, or nothing. Hands that moved freely go into the wall first.
+`tests/stage/anatomy.py` watches the drawn hands from outside in five rooms and says in how many frames they did what no person could.
+
+**The print of a palm** is the drawn hand itself, taken at the moment it touches (`Touch.shape`, `Neon.stamped`), as soft light that fades.
 
 **A person's own hands** (`Hands.live`) touch too: index and middle fingertip that come onto a thing, and a quick tap towards the wall. Hand play leaves a hand alone that `live` moves.
 
 **Command** `hands_play`: `{on?: bool, things?: [names or ids; [] all], do?: action, at?: thing, when?: now|beat|bar|phrase, hand?: left|right}`. `do` asks for one act, soon. The chosen
-things are kept in the mapping's file (`play_with`). `stage_hands_play` is the same for agents; the Full show, while it runs and the hands play, has them knock when it launches a scene.
+things are kept in the mapping's file (`play_with`). `stage_hands_play` is the same for agents. Hand play is on trial: no pilot switches it on or asks for an act, and the assistant only when the operator does.
 
 ### The room in 3D (`stage/rig/roomfit.py`, `roomout.py`)
 

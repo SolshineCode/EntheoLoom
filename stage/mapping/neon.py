@@ -855,7 +855,8 @@ class Neon:
         self.vao = ctx.vertex_array(self.show, [])
         self.fields = Fields()
         self.models = Models(models_dir) if models_dir else None
-        self.field = self.mesh = self.hand = self.target = self.space = self.shade = self.rounds = None
+        self.field = self.mesh = self.hand = self.target = self.space = self.shade = self.rounds = self.stamp = None
+        self._stamped = None
         self.drawn = self.dim = False
         self.murk = 0.0
         self._round = None                                             # (which form, where it is round), worked out in a thread
@@ -872,7 +873,7 @@ class Neon:
             setattr(self, n, None)
 
     def release(self):
-        self._drop("field", "mesh", "hand", "target", "space", "shade", "rounds")
+        self._drop("field", "mesh", "hand", "target", "space", "shade", "rounds", "stamp")
         for o in (self.vao, self.show, self.solid, self.skin, self.dark, self.small_vao, self.small):
             o.release()
 
@@ -1103,6 +1104,29 @@ class Neon:
             self.load(f)
         return self.field is not None
 
+    def stamped(self, shape, space):
+        """The texture with a hand's own shape, 1 where it is: the drawn hand at the moment it pressed. Drawn once for each."""
+        ctx = self.ctx
+        if self.stamp is None:
+            t = ctx.texture((480, 270), 1)
+            t.filter = (self.mgl.LINEAR_MIPMAP_LINEAR, self.mgl.LINEAR)
+            t.repeat_x = t.repeat_y = False
+            self.stamp = (t, ctx.framebuffer([t]))
+        if self._stamped is not shape:
+            self._stamped, back = shape, _bound(ctx)
+            ctx.disable(self.mgl.BLEND | self.mgl.DEPTH_TEST)
+            self.stamp[1].use()
+            ctx.viewport = (0, 0, *self.stamp[0].size)
+            self.stamp[1].clear()
+            if shape is not None:
+                from .hands import LONG
+                b, m = shape
+                self._through(self._hand()[1], self.dark, space, self.stamp[0].size, (m[:3, 3], 1.15 * LONG * float(np.linalg.norm(m[:3, 1]))), place=m.T, bones=b.transpose(0, 2, 1))
+            self.stamp[0].build_mipmaps()
+            if back is not None:
+                back.use()
+        return self.stamp[0]
+
     def draw(self, sset, size, s, form=None):
         """The picture for a window of `size`; None until the shapes are worked out. s: what `settings` gives. form: what `measured_form` gives."""
         if not self.known(sset):
@@ -1143,6 +1167,10 @@ class Neon:
                           formK=(1.0 / form[1], 1.0 / form[2], 1.0, s["true"] if self.drawn else 2.0) if form is not None else (1.0, 1.0, 0.0, 0.0), formL=form[3] if form is not None else (0.0, 0.0, 1.0, 0.0), line=s["line"], tone=s["tone"],
                           beat=s["beat"], from_=(x * out[0], y * out[1], s["one"], s["soft"]), fronts=tuple(s["fronts"]), steps=s["steps"])
             t = s.get("touches")
+            if t:
+                t = {k: v for k, v in t.items() if k != "stamp"}
+                self.stamped(s["touches"].get("stamp"), s["space"]).use(12)
+                t["stamp"] = 12
             values.update(murk=self.murk, clears=s.get("clears", 0.0), alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), **(t or dict(touches=0, duck=0.0, ball=(0.0,) * 4)))
             self._put(self.show, **values)
             self.target[1].use()

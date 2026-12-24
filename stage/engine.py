@@ -2030,11 +2030,6 @@ class Engine(TimelineMixin, LooksMixin):
             return
         for c in cmds:
             self._pilot_submit(c)
-        if self.mapping.room.play.on and any(c.get("cmd") == "go" for c in cmds):      # hands that play knock the new scene in
-            try:
-                self.mapping.room.play.ask("knock", when="bar")
-            except ValueError:
-                pass
         want = sp.wants_direction()
         hook = self.showpilot_ai
         if want is not None:

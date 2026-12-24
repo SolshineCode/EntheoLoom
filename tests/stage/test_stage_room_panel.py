@@ -192,7 +192,7 @@ def test_browser_hands_that_play_the_switch_one_action_and_the_things(browser, f
     assert tw(lambda: len(map_surfaces(mock)) == 2)
     a, b = (s["id"] for s in map_surfaces(mock))
     card = page.get_by_role("region", name="Room look", exact=True)
-    card.get_by_text("HANDS PLAY", exact=True).click()
+    card.get_by_text("HANDS PLAY (TRIAL)", exact=True).click()
     sw = card.get_by_role("button", name="Hands play with the room", exact=True)
     sent = lambda: [{k: v for k, v in c.items() if k in ("on", "things", "do", "at", "when")} for c in mock.log if c["cmd"] == "hands_play"]
     sw.click()
