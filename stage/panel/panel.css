@@ -478,6 +478,8 @@ body.adj-next #layerpanel, body.adj-next #clippanel { background: #131d2a; }
 .cell.cued.cue-hidden { border-style: dashed; border-color: #e09030; }
 .cell.cued.cue-hidden::after { content: '! hidden layer'; position: absolute; left: 3px; bottom: 20px; padding: 0 4px; border-radius: 3px;
   background: #e09030; color: #111; font-size: 10px; font-weight: 700; pointer-events: none; }
+.cell.playing.lies-below::after { content: '! under a look'; position: absolute; left: 3px; bottom: 20px; padding: 0 4px; border-radius: 3px;
+  background: #e09030; color: #111; font-size: 10px; font-weight: 700; pointer-events: none; }
 
 #app { position: relative; }
 

@@ -100,24 +100,39 @@ def test_the_tab_knows_what_plays_whatever_it_shows(eng):
 def test_on_a_mapped_room_the_output_pass_gets_it(eng):
     map_test_room(eng)
     eng.go(F("set", scene=PEEK), F("wall", unit="now"))
-    wait(eng, lambda: eng.mapping.room.scenes)
-    show, much = eng.mapping.room.scenes[0]
+    wait(eng, lambda: eng.mapping.room.over)
+    show, much = eng.mapping.room.over[0].source["show"], eng.mapping.room.over[0].much
     assert much > 0.9 and {t.kind for t in show.things.items} >= {"leaf", "pot"}
-    wait(eng, lambda: any(m.how == "brush" for s, _ in eng.mapping.room.scenes for m in s.marks))
+    wait(eng, lambda: any(m.how == "brush" for x in eng.mapping.room.over for m in x.source["show"].marks))
     eng.go(dict(cmd="blackout", op="on"))
     assert eng.mapping.dark is True
+
+
+def test_a_film_above_figures_is_named_in_the_live_packet(eng):
+    map_test_room(eng)
+    eng.go(F("set", scene=PEEK), F("wall", unit="now"))
+    wait(eng, lambda: eng.mapping.room.over)
+    layer = eng.mapping.room.over[0].layer
+    assert eng.live()["mapping"]["below"] == []
+    if layer + 1 >= len(eng.comp.layers):
+        eng.go(dict(cmd="layer_add"))
+    eng.go(dict(cmd="slot_from_generator", deck=0, layer=layer + 1, column=0, generator="noise"), dict(cmd="launch_cell", deck=0, layer=layer + 1, column=0, unit="now"))
+    wait(eng, lambda: eng.mapping.room.below)
+    assert eng.mapping.room.below == ((layer + 1, layer, "figures"),) and errors(eng) == []
+    wait(eng, lambda: eng.live()["mapping"]["below"])
+    assert eng.live()["mapping"]["below"] == [[layer + 1, layer, "figures"]]
 
 
 def test_with_the_neon_look_on_its_own_lines_answer(eng):
     map_test_room(eng)
     eng.go(dict(cmd="set", path="comp/room_on", value=1.0), dict(cmd="set", path="comp/room_kind", value=6), F("set", scene=PEEK), F("wall", unit="now"))
-    wait(eng, lambda: eng.mapping.room.scenes)
+    wait(eng, lambda: eng.mapping.room.over)
     told = []
     was = eng.mapping.room.touches.touched
     eng.mapping.room.touches.touched = lambda *a, **k: (told.append(a), was(*a, **k))[1]
     wait(eng, lambda: told)
     touch, answer = told[0]
-    assert touch.how == "brush" and answer == "own" and all(s.marks == () for s, _ in eng.mapping.room.scenes) and errors(eng) == []
+    assert touch.how == "brush" and answer == "own" and all(x.source["show"].marks == () for x in eng.mapping.room.over) and errors(eng) == []
 
 
 def test_undo_redo_own_scenes_and_the_file(eng, tmp_path):

@@ -11,6 +11,7 @@ import { addLayer, askRemoveColumn, moveLayer } from './actions.js';
 import * as cb from './clipboard.js';
 import { columnUnitGroup, columnRoomGroup } from './layer_opts.js';
 import { mutedWhy, whyWords } from './darkness.js';
+import { belowWords } from './below.js';
 
 const UNIT_WORDS = { beat: 'beat', bar: 'bar', '4bars': '4 bars', phrase: 'phrase' };
 const legend = () => 'Orange: playing. Blue: cued, goes live on GO. Dashed orange: counting down to go live. White: selected. Dimmed row: not showing on the output. Tap a number to cue a column, tap a clip to cue it (tap a cued clip again to un-cue it, Alt-tap to cue only that clip), double-tap launches it '
@@ -336,7 +337,7 @@ export function updateGridLive() {
   for (const p of (t.pending_all || (t.pending ? [t.pending] : []))) for (const [l, c] of Object.entries(p.cells || {})) if (c && !(l in pend)) { pend[l] = c; left[l] = p.unit === 'now' ? 0 : Number(p.beats_left) || 0; }     // every pending launch, earliest first
   const anySolo = S.comp.layers.some((x) => x.solo);
   const why = S.comp.layers.map((_, l) => mutedWhy(l, anySolo));
-  const colState = new Map();
+  const colState = new Map(), under = belowWords(S.live.mapping);
   for (const r of cells) {
     const p = playing[r.l], isPlay = !!p && matches(p.cell, deck, r.c);
     const isPend = matches(pend[r.l], deck, r.c);
@@ -345,7 +346,8 @@ export function updateGridLive() {
     const isMulti = S.multi.size > 0 && S.multi.has(cb.cellKey(deck, r.l, r.c));
     const isMute = !!why[r.l];
     if (isCue || isPend) colState.set(r.c, true);
-    const st = (isPlay ? 'p' : '') + (isCue ? 'c' : '') + (isPend ? 'w' : '') + (isSel ? 's' : '') + (isMulti ? 'm' : '') + (isMute ? 'x' : '');
+    const lies = isPlay && !isMute ? under[r.l] || '' : '';
+    const st = lies + (isPlay ? 'p' : '') + (isCue ? 'c' : '') + (isPend ? 'w' : '') + (isSel ? 's' : '') + (isMulti ? 'm' : '') + (isMute ? 'x' : '');
     if (st !== r.st) {
       r.st = st;
       r.el.classList.toggle('playing', isPlay);
@@ -355,7 +357,9 @@ export function updateGridLive() {
       r.el.classList.toggle('multi', isMulti);
       r.el.classList.toggle('row-muted', isMute);
       r.el.classList.toggle('cue-hidden', isCue && isMute);         // cued onto a layer that will not show: say so on the cell
+      r.el.classList.toggle('lies-below', !!lies);                  // the grid shows it above a room look, the wall below it: say so on the cell
       if (isCue && isMute) r.el.dataset.warn = 'This layer ' + whyWords(why[r.l]) + ': the clip will not show after GO';
+      else if (lies) r.el.dataset.warn = lies;
       else delete r.el.dataset.warn;
     }
     if (r.pb) {
@@ -387,19 +391,20 @@ export function updateGridLive() {
     s.el.classList.toggle('selected', S.sel.layer === s.l);
     const fx = isFxLayer(s.l);
     let text;
-    if (fx) text = FX_TEXT;
+    if (fx) text = under[s.l] ? 'FX layer: only the films below it. ' + under[s.l] : FX_TEXT;
     else if (playing[s.l] && playing[s.l].name) text = 'Playing: ' + playing[s.l].name;
     else if (cued[s.l] && S.comp.decks[cued[s.l][0]] && S.comp.decks[cued[s.l][0]].slots[slotKey(s.l, cued[s.l][1])]) text = 'Cued: ' + S.comp.decks[cued[s.l][0]].slots[slotKey(s.l, cued[s.l][1])].name;
     else text = 'Nothing playing';
+    if (!fx && under[s.l]) text = under[s.l] + ' · ' + text;             // first, or a long name would push it out of sight
     if (!fx && (t.cued_stops || []).includes(s.l) && playing[s.l]) text += ' · stops on GO';
     const muted = why[s.l] || '';
     if (muted) text = muted + ' · ' + text;
     if (text !== s.text) {
       s.text = text;
       s.now.textContent = text;
-      s.now.title = fx ? 'An effect layer: its effects change everything below it.' : muted ? 'This layer is not showing on the output (' + muted.toLowerCase() + '), even if a clip is playing.' : 'What this layer is playing, or what is cued on it.';
+      s.now.title = fx ? (under[s.l] || 'An effect layer: its effects change everything below it.') : muted ? 'This layer is not showing on the output (' + muted.toLowerCase() + '), even if a clip is playing.' : 'What this layer is playing, or what is cued on it.';
       s.now.classList.toggle('fxlabel', fx);
-      s.now.classList.toggle('playing', !fx && !muted && text.startsWith('Playing'));
+      s.now.classList.toggle('playing', !fx && !muted && text.includes('Playing'));
       s.now.classList.toggle('muted', !!muted);
     }
     s.el.classList.toggle('row-muted', !!muted);

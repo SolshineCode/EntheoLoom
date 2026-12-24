@@ -100,3 +100,17 @@ def test_one_look_answers_a_touch():
     assert L.answers(items, None) == 2, "the uppermost that has a light of its own to answer with"
     assert L.answers(items[:1], "blocks") == 1 and L.answers((), "neon") == L.UNDERNEATH
     assert L.answers(items[2:], "lines") is None and L.answers((), None) is None, "then the figures keep their own marks"
+
+
+def test_the_panel_says_it_in_one_plain_sentence(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not here")
+    (tmp_path / "package.json").write_text('{"type": "module"}')
+    shutil.copy(ROOT / "stage" / "panel" / "below.js", tmp_path / "below.js")
+    (tmp_path / "t.js").write_text("import { belowWords } from './below.js'; console.log(JSON.stringify([belowWords({ below: [[2, 1, 'blocks'], [3, 0, 'figures']] }), belowWords({}), belowWords(undefined)]));")
+    got = json.loads(subprocess.run([node, "t.js"], cwd=tmp_path, capture_output=True, text=True, check=True).stdout)
+    assert got == [{"2": "Lies under the room look in layer 2: films go onto the walls first.", "3": "Lies under the figures in layer 1: films go onto the walls first."}, {}, {}]

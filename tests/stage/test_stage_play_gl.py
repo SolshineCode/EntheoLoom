@@ -125,7 +125,9 @@ def test_on_the_mapped_wall_with_master_and_blackout(ctx):  # noqa: F811
     things, space = find(st.output().set), facing.Space(blocks.flat(SIZE))
     stage = Stage(ctx, st, grey=0)
     assert stage.frame().max() == 0 and stage.out._figures is None
-    st.room.scenes = [(Show((Drawn("w", "wisp", "", At(0.2, 0.3, front=True), 0.2, 0.12, "solid"),), (), things, space), 1.0)]
+    from stage.mapping.room_layers import Item
+    good = Item("figures", dict(show=Show((Drawn("w", "wisp", "", At(0.2, 0.3, front=True), 0.2, 0.12, "solid"),), (), things, space), mapped=True), 1.0, "alpha", 1, 0)
+    st.room.over = (good._replace(source=dict(show=None)), good)      # a broken one costs itself, not the next
     a = stage.frame()
     assert a.max() > 180 and stage.mode == "mapped"
     half = stage.frame(master=0.5)
@@ -133,7 +135,7 @@ def test_on_the_mapped_wall_with_master_and_blackout(ctx):  # noqa: F811
     st.dark = True
     assert stage.frame(dark=True).max() == 0
     st.dark = False
-    st.room.scenes = []
+    st.room.over = ()
     assert stage.frame().max() == 0
 
 

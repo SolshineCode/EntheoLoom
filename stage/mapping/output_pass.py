@@ -606,22 +606,26 @@ class OutputView:
             target.clear(0.0, 0.0, 0.0, 1.0)
             return "mapped"
         mode = self._draw_surfaces(o, target, fw, fh, blend_on, now)
-        if self.owner is self and getattr(self.store.room, "scenes", None) and mode == "mapped":
-            self._scenes(target, (int(fw), int(fh)))
+        if self.owner is self and self.store.room.over and mode == "mapped":
+            self._over_all(target, (int(fw), int(fh)))
         return mode
 
-    def _scenes(self, target, size):
-        """Figures over everything on the wall, at the projector's own places. Never the reason for a broken frame."""
-        try:
-            if self._figures is None:
-                from ..play.draw import Drawer
-                self._figures = Drawer(self.ctx, getattr(self.store, "models_dir", None), plain=bool(self.store.room.lean))
-            for show, much in self.store.room.scenes:
-                tex = self._figures.draw(show, size) if much > 0.002 else None
-                if tex is not None:
-                    self._figures.lay(tex, target, size, min(much, 1.0) * self.owner.master)
-        except Exception as ex:
-            self._say_once(f"figures: {type(ex).__name__}: {ex}")
+    def _over_all(self, target, size):
+        """What lies over everything on the wall, at the projector's own places, in the grid's order (room_layers). An error costs one of them, never the others and never the frame."""
+        for x in self.store.room.over:
+            try:
+                if x.kind == "figures":
+                    self._lay_figures(x, target, size)
+            except Exception as ex:
+                self._say_once(f"{x.kind}: {type(ex).__name__}: {ex}")
+
+    def _lay_figures(self, x, target, size):
+        if self._figures is None:
+            from ..play.draw import Drawer
+            self._figures = Drawer(self.ctx, getattr(self.store, "models_dir", None), plain=bool(self.store.room.lean))
+        tex = self._figures.draw(x.source["show"], size)
+        if tex is not None:
+            self._figures.lay(tex, target, size, x.much * self.owner.master)
 
     def _say_once(self, text):
         said = self.__dict__.setdefault("_said", set())

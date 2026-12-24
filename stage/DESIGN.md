@@ -1121,7 +1121,7 @@ shows what the model cannot explain. It raises `TooLittle` for one view, one fla
 and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
 picture at the projector pixel's own place.
 
-### Room looks as layers (2026-12-23; built so far: the order, `stage/mapping/room_layers.py`; nothing is drawn yet)
+### Room looks as layers (2026-12-23; built so far: step 1, the one list with the figures in it; no room look is a source yet)
 
 **What a person gets.** Lines, eyes, the block wall, neon and the hands are also sources in the grid, beside films, models and scenes of figures: `gen:room_lines`, `gen:room_eyes`, `gen:room_blocks`, `gen:room_neon`, `gen:room_hands`. A cell holds one look with its own controls
 (`clip/.../gen/<name>`, the names of the Room look without `room_`), so launching, columns, NEXT, drivers, MIDI, undo and saving work as for any clip, and several looks can be on at once. The hands are a source of their own, or they could never stand before a wall of blocks that hides the neon. The Room look
@@ -1134,7 +1134,7 @@ grid's order from the bottom up: `room.over`, `Item(kind, source, much, blend, u
 the list. In Lean Mode looks are not drawn, figures are.
 
 **The order that cannot be kept.** A film in a layer above a look lies below it, and an effect layer above a look works on the film alone. That is only without consequence when both layers are `add`: light upon light has no order. As soon as the look covers (blocks, the dark behind the hands), darkens or screens, or
-the film does anything but add, the picture is another one than the grid shows. `room_layers.below` names these layers. The panel says it where it happens: a small mark on the cell and "Lies under the room look in layer 2: films go onto the walls first." The live packet carries it (`room_below`).
+the film does anything but add, the picture is another one than the grid shows. `room_layers.below` names these layers. The panel says it where it happens: a small mark on the cell, and in the strip of its layer "Lies under the room look in layer 2: films go onto the walls first." The live packet carries it (`mapping.below`).
 
 **Touches.** When a figure touches a real thing, one look answers with its light: the uppermost block wall or neon in the grid, else the Room look underneath, else none, and then the figures keep their own marks (`room_layers.answers`).
 

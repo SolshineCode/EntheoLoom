@@ -1168,19 +1168,24 @@ class Engine(TimelineMixin, LooksMixin):
         return self._plan
 
     def _figures_out(self):
-        """The scenes that play now, for the pass that draws them on the mapped wall, with what guards the picture: master, blackout, their layers."""
-        room = self.mapping.room
-        looks = room.on and int(round(room.values["room_kind"])) in (2, 6)      # the block wall and the neon lines answer with their own light (stage.mapping.touches)
-        if looks:
-            from .mapping.touches import ANSWERS, Touch
-            for l in self._plan.get("layers", ()):
-                for d in l["draws"]:
-                    if "figures" in d and d["figures"]["mapped"] and l["opacity"] * d["opacity"] > 0.01:
-                        for t in d["figures"]["show"].marks:
-                            if t.age == 0.0 and t.answer in ANSWERS:
-                                room.touches.touched(Touch(t.thing, t.x, t.y, t.how if t.how in ("knock", "drum", "land", "pluck", "brush") else "knock", t.much, t.who), t.answer)
-        self.mapping.room.scenes = [(d["figures"]["show"]._replace(marks=()) if looks else d["figures"]["show"], d["opacity"] * l["opacity"] * d["gen"].get("light", 1.0) * (d["reveal"].get("progress", 1.0) if isinstance(d.get("reveal"), dict) else 1.0))
-                                    for l in self._plan.get("layers", ()) for d in l["draws"] if "figures" in d and d["figures"]["mapped"]]
+        """What of the grid is drawn over the mapped picture (stage.mapping.room_layers): the scenes that play now, with their layers. Master and blackout are the output pass's."""
+        from .mapping import room_layers as _over
+        from .mapping.touches import ANSWERS, Touch
+        room, layers = self.mapping.room, self._plan.get("layers", ())
+        got = _over.items(layers, lean=bool(room.lean))
+        who = _over.answers(got.items, {2: "blocks", 6: "neon"}.get(int(round(room.values["room_kind"]))) if room.on else None)
+        out = []
+        for x in got.items:
+            if x.kind == "figures" and who is not None:                  # a look answers the touches with its own light: the figures' own marks go
+                show = x.source["show"]
+                for t in show.marks if x.much > 0.01 else ():
+                    if t.age == 0.0 and t.answer in ANSWERS:
+                        room.touches.touched(Touch(t.thing, t.x, t.y, t.how if t.how in ("knock", "drum", "land", "pluck", "brush") else "knock", t.much, t.who), t.answer)
+                x = x._replace(source=dict(x.source, show=show._replace(marks=())))
+            out.append(x)
+        room.over, room.left_out = tuple(out), got.left_out
+        kinds = {x.layer: x.kind for x in reversed(out)}
+        room.below = tuple((i, k, kinds.get(k, "look")) for i, k in sorted(_over.below(layers).items()))
         if self.transport.figures_wishes:
             self.transport.figures_wishes = []
             self._figures_next()
