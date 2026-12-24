@@ -45,3 +45,14 @@ def test_a_film_is_not_begun_when_little_of_the_time_is_left(tmp_path, monkeypat
     with pytest.raises(runner.Unfinished, match="not packed yet"):
         list(runner.render_scene(tmp_path, keep=tmp_path / "keep", seconds=n + 5)(rec, rec.size, rec.fps, n))
     assert len(list(runner.render_scene(tmp_path, keep=tmp_path / "keep", seconds=n + 5)(rec, rec.size, rec.fps, n))) == n
+
+
+def test_a_picture_is_kept_in_one_go(tmp_path, monkeypatch):
+    """np.save writes a view that leaves out a channel in tiny bits: 0.37 s a picture of 1920 x 1080 instead of 0.005."""
+    from dataclasses import replace
+    monkeypatch.setattr(Scene, "frames", lambda self, size, fps, models_dir=None, start=0, **kw: (np.zeros((size[1], size[0], 4), np.uint8) for _ in range(start, self.count(fps))))
+    whole, save = [], np.save
+    monkeypatch.setattr(np, "save", lambda at, a: (whole.append(a.flags.c_contiguous), save(at, a)))
+    rec = replace(H.recipes("blocks-corner", "small")[0][1], size=(16, 8), beats=4, alpha=False)
+    list(runner.render_scene(tmp_path, keep=tmp_path / "keep")(rec, rec.size, rec.fps, rec.frames()))
+    assert len(whole) == rec.frames() and all(whole)
