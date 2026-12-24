@@ -1269,7 +1269,7 @@ def build_manual():
     add("")
     add("## EFFECTS (fx_add type=<name>; target layer/<i> or clip/<d>/<l>/<c>; at most "
         f"{_md.MAX_EFFECTS} per owner)")
-    add("Every effect has mix (=1): how much. No range means 0..1. rgb = three controls "
+    add("Every effect also has mix (=1): how much. No range means 0..1. rgb = three controls "
         "r g b 0..1 (dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
     L.extend(_fmt_group(_fx.EFFECTS, lambda k: k, effect_meaning, compact=True))
     gens = getattr(_fx, "GENERATORS", None)
@@ -1291,7 +1291,7 @@ def build_manual():
         else:
             L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
         if looks:
-            add("room_X (" + " ".join(k[5:] for k in looks) + "): Room looks as clips; controls: no room_")
+            add("room_X (" + " ".join(k[5:] for k in looks) + "): Room looks as clips; no room_")
     if "slot_from_model" in h:
         add("model looks 0..1: " + "; ".join(f"{k} {v}" for k, v in _MODEL_MEAN.items()))
         add("own_colors 1 shows a model's file colours and its photo texture; a skin replaces them")
