@@ -196,7 +196,7 @@ def render_scene(library_root, models_dir=None, keep=None, seconds=None):
         end = time.monotonic() + (1e9 if seconds is None else seconds)
         if have < frames:
             for i, f in enumerate(draw(rec, size, fps, frames, have), have):
-                np.save(at / "part.npy", f if f.shape[2] == 4 and rec.alpha else f[..., :3])
+                np.save(at / "part.npy", f if f.shape[2] == 4 and rec.alpha else np.ascontiguousarray(f[..., :3]))      # in one go: a view would be written bit by bit
                 (at / "part.npy").replace(path(i))
                 if time.monotonic() > end and i + 1 < frames:
                     raise Unfinished(f"{i + 1} of {frames} pictures")
