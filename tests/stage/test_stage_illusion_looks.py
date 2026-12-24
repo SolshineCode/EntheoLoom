@@ -134,6 +134,29 @@ def test_what_the_program_says_is_wrong_reaches_the_panel_and_without_it_the_thr
     s.close()
 
 
+def test_the_disk_is_asked_once_a_second_and_not_in_every_frame(made, monkeypatch):
+    class Asked:
+        def __init__(self, path):
+            self.path, self.times = path, 0
+
+        def stat(self):
+            self.times += 1
+            return self.path.stat()
+
+        def __str__(self):
+            return str(self.path)
+    s, st, now = Q.Source(threaded=False), store(made).output().set, [100.0]
+    monkeypatch.setattr(Q.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(Q, "prepare", lambda *a: "ready")
+    monkeypatch.setattr(Q, "_size", lambda p: IR.SIZE)
+    file = Asked(made[0])
+    for k in range(120):
+        assert s.get(file, st) == "ready"
+        now[0] += 1 / 60
+    assert file.times <= 3
+    assert s.get(None, st) is None and "rig space" in s.error, "another file, or none, counts at once"
+
+
 def test_as_the_rooms_look_with_blackout_master_and_freeze(ctx, made):  # noqa: F811
     show = Show(ctx, store(made))
     film = show.frame()
