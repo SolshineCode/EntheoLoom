@@ -554,6 +554,7 @@ uniform vec4 fronts; uniform int steps, states, only_, by_turns;     // by_turns
 uniform vec4 warm_a, warm_b;                                         // a fingertip that touches, and the joint to which its warmth runs back (the room's lengths); how warm; how thick the finger is
 uniform vec4 glow_a, glow_b; uniform mat3 views;                     // what a hand has touched and what now shines on it, from one end to the other (the room's lengths): how bright; a cm of the hand | how the viewer sees directions
 uniform vec4 gift_a, gift_b, gift_c;                                 // the small light that runs along the thread before the touch: fingertip, how bright; knuckle, how far it still has to go (cm); wrist
+uniform vec4 ember[2]; uniform float ember_cm;                       // a gesture lit from its own point or two (the room's lengths; how bright), a cm of the hand; 0: none. The hands are dark then, with a fine rim
 uniform float thread;                                               // 1: the skin of threads: its form comes from one soft light, a thin thread to a finger lies on it; 0: the other skins
 uniform float kin, bare;                                             // the hue of hands that play, -1 none; 1: their arms have no sleeve of lines, they end in the dark
 """ + _time.GLSL + """float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -671,7 +672,7 @@ vec3 skin_hue(float r){                                              // the colo
 }
 void main(){
   vec2 px = vec2(gl_FragCoord.x, view_.y - gl_FragCoord.y) * view_.x, moved = vec2(0.0);      // moved: a touch makes the lines tremble
-  if (holeC[0].w > 0.0 || holeC[1].w > 0.0) px = drawn_in(px);
+  if (holeC[0].w > 0.0 || holeC[1].w > 0.0 || ember_cm > 0.0) px = drawn_in(px);
   ivec2 at = ivec2(px); ivec2 last = textureSize(ids, 0) - 1; at = clamp(at, ivec2(0), last);
   int id = int(texelFetch(ids, at, 0).r);
   sum = vec2(0.0);
@@ -840,7 +841,16 @@ void main(){
         float at_ = clamp((dot(sn.xyz, views * (q / max(length(q), 1e-6))) + 0.42) / 1.42, 0.0, 1.0), much = glow_a.w * pow(at_, 1.5) / (1.0 + pow(far / 3.4, 2.2)) * smoothstep(17.0, 9.0, far);
         c += mix(vec3(1.0, 0.60, 0.24), vec3(1.0, 0.80, 0.52), smoothstep(4.0, 1.2, far)) * much * 1.15 * risen + core * sum.x * vec3(1.0, 0.72, 0.42) * much * 0.7; }
       if (warm_a.w > 0.002) { vec3 v = warm_b.xyz - warm_a.xyz; float u = dot(X - warm_a.xyz, v) / dot(v, v), e = length(X - warm_a.xyz - clamp(u, 0.0, 1.0) * v) / warm_b.w;
-        float m = warm_a.w * smoothstep(1.9, 1.2, e) * smoothstep(1.0, 0.0, u); c = c * (1.0 - 0.35 * m) + vec3(1.0, 0.52, 0.20) * m * (0.05 + 0.16 * lamp * lamp + 0.34 * smoothstep(0.45, 0.0, u) + 0.22 * pow(1.0 - f_, 2.0)); } } }
+        float m = warm_a.w * smoothstep(1.9, 1.2, e) * smoothstep(1.0, 0.0, u); c = c * (1.0 - 0.35 * m) + vec3(1.0, 0.52, 0.20) * m * (0.05 + 0.16 * lamp * lamp + 0.34 * smoothstep(0.45, 0.0, u) + 0.22 * pow(1.0 - f_, 2.0)); }
+      if (ember_cm > 0.0) {                                            // a gesture's own point is the lamp: gold falls on what looks at it and fades towards the wrist; all else is a rim in the dark
+        float fine_ = pow(clamp(sum.x, 0.0, 1.0), 1.7) * risen; vec3 edge_ = mix(vec3(0.46, 0.24, 0.95), vec3(0.98, 0.30, 0.50), smoothstep(-0.55, 0.55, sn.y - 0.6 * sn.x));
+        c = edge_ * (0.80 * pow(1.0 - f_, 3.5) + 0.014 + 0.036 * lamp * lamp * lamp) * risen + vec3(1.0, 0.70, 0.30) * 0.42 * fine_;
+        for (int i = 0; i < 2; i++) if (ember[i].w > 0.0) {
+          vec3 q = ember[i].xyz - X; float far = length(q) / ember_cm, at_ = clamp((dot(sn.xyz, views * (q / max(length(q), 1e-6))) + 0.22) / 1.22, 0.0, 1.0);
+          float m = ember[i].w * (pow(at_, 1.4) / (1.0 + pow(far / 3.6, 2.0)) * smoothstep(15.0, 6.0, far) + 0.55 * exp(-pow(far / 1.25, 2.0)));      // (and the flesh right at it glows through)
+          if (ember[1].w < 0.0) { float off_ = dot(X - ember[0].xyz, ember[1].xyz) / ember_cm;      // between two palms: it comes out along the seam, and hardly anywhere else
+            m = ember[i].w * (0.25 * m / ember[i].w + (1.5 * exp(-pow(off_ / 0.55, 2.0)) + 0.30 * exp(-abs(off_) / 1.3)) / (1.0 + pow(far / 5.5, 3.0))); }
+          c += mix(vec3(1.0, 0.46, 0.15), vec3(1.0, 0.76, 0.42), smoothstep(6.0, 1.0, far)) * m * (0.95 + 1.1 * fine_); } } } }
   if (!body && act.x > 0.0) {                                          // played: it opens from the middle, or shape by shape; one group of shapes answers each beat
     float r0 = act.z < 0.5 || big > 0.12 ? length(px - heart) / W : 0.08 + 0.80 * hash(vec2(own * 47.0, 5.0)), there = smoothstep(0.0, 0.09, act.y - r0), a_ = min(1.45 * act.x, 1.0);
     float turn = mod(act.w - floor(4.0 * hash(vec2(own * 71.0, 8.0))), 4.0), beat_ = exp(-1.1 * turn);
@@ -1194,17 +1204,18 @@ class Neon:
                 form[0].use(5)
                 (form[4] or form[0]).use(7)
             x, y = s["from"]
-            holes, room = s["holes"], self._walls(s["space"], size, None)[2] if s["holes"] else None
+            holes, room = s["holes"], self._walls(s["space"], size, None)[2] if s["holes"] or s.get("ember_cm") else None
             self.show["holeC"].write(np.array([holes[k][0] if k < len(holes) else np.zeros(4) for k in (0, 1)], "f4").tobytes())
-            if holes:
+            if room:                                                   # where a lit spot of the wall is, in the room
                 g = s["space"].g
+                self.show["walls"].value, self.show["lens"].value = room["walls"], (g.centre[0], g.centre[1], g.focal)
+                self.show["wn"].write(room["wn"].tobytes())
+                self.show["eye_"].value, self.show["unit"].value = room["eye_"], room["unit"]
+            if holes:
                 self.show["holeU"].write(np.array([holes[k % len(holes)][1] for k in (0, 1)], "f4").tobytes())
                 self.show["holeV"].write(np.array([holes[k % len(holes)][2] for k in (0, 1)], "f4").tobytes())
                 self.show["holeW"].value = [holes[k][3] if k < len(holes) else -1 for k in (0, 1)]
                 self.show["holeX"].write(sleeves_of(holes, s["bodies"], s["space"]).tobytes())
-                self.show["wn"].write(room["wn"].tobytes())
-                self.show["walls"].value, self.show["lens"].value = room["walls"], (g.centre[0], g.centre[1], g.focal)
-                self.show["eye_"].value, self.show["unit"].value = room["eye_"], room["unit"]
             heart = (0.25 * (s["palms"][0] + s["palms"][2]) * 2 * out[0], 0.25 * (s["palms"][1] + s["palms"][3]) * 2 * out[1]) if s["cast"][1] > 0.5 else (0.5 * out[0], 0.5 * out[1])
             values = dict(held=s["held"], act=s["act"], heart=heart, field=0, ids=1, parts=2, solid=3, facing_=4, shade=6, round_=7, palms=tuple(p * out[k % 2] for k, p in enumerate(s["palms"])), thrown=s["cast"], lift=(s["lift"], 1.0 - 0.3 * s["lift"] if self.dim else 1.0), form=5, solids=n, view_=(out[0] / size[0], float(size[1]), float(out[0]), float(out[1])),
                           formK=(1.0 / form[1], 1.0 / form[2], 1.0, s["true"] if self.drawn else 2.0) if form is not None else (1.0, 1.0, 0.0, 0.0), formL=form[3] if form is not None else (0.0, 0.0, 1.0, 0.0), line=s["line"], tone=s["tone"],
@@ -1214,7 +1225,7 @@ class Neon:
                 t = {k: v for k, v in t.items() if k != "stamp"}
                 self.stamped(s["touches"].get("stamp"), s["space"]).use(12)
                 t["stamp"] = 12
-            values.update(murk=self.murk, clears=s.get("clears", 0.0), alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), kin=s.get("kin", -1.0), thread=float(s.get("skin") == 1), bare=s.get("bare", 0.0), warm_a=s.get("warm_a", (0.0,) * 4), **{k: s.get(k, (0.0, 0.0, 0.0, float(k == "glow_b"))) for k in ("glow_a", "glow_b", "gift_a", "gift_b", "gift_c")}, views=np.stack([s["space"].right, s["space"].over, -s["space"].ahead]).T, warm_b=s.get("warm_b", (0.0, 0.0, 0.0, 1.0)), **(t or dict(touches=0, duck=0.0, ball=(0.0,) * 4)))
+            values.update(ember=np.array(s.get("ember") or ((0.0,) * 4,) * 2, "f4"), ember_cm=s.get("ember_cm", 0.0), murk=self.murk, clears=s.get("clears", 0.0), alone=float(bool(s.get("alone"))), lying=s.get("lying", 0.0), kin=s.get("kin", -1.0), thread=float(s.get("skin") == 1), bare=s.get("bare", 0.0), warm_a=s.get("warm_a", (0.0,) * 4), **{k: s.get(k, (0.0, 0.0, 0.0, float(k == "glow_b"))) for k in ("glow_a", "glow_b", "gift_a", "gift_b", "gift_c")}, views=np.stack([s["space"].right, s["space"].over, -s["space"].ahead]).T, warm_b=s.get("warm_b", (0.0, 0.0, 0.0, 1.0)), **(t or dict(touches=0, duck=0.0, ball=(0.0,) * 4)))
             self._put(self.show, **values)
             self.target[1].use()
             ctx.viewport = (0, 0, *size)

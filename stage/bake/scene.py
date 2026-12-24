@@ -17,7 +17,7 @@ from . import beatgrid as G
 KINDS = ("blocks", "hands", "wipe", "mudra", "turn")
 ROOMS = ("front", "corner")
 LAYERS = ("whole", "base", "accent", "hands")
-HANDS_LIGHT = 2.0              # how much brighter a gesture is drawn than the soft hands of a show: before a green set it has to be seen at once
+HANDS_LIGHT, SET_LIGHT = 1.0, 0.13      # a gesture is lit from its own point (casting.embers); the set behind it is only just there
 RISING = ("prana", "apana", "surya", "karana", "abhaya", "anjali")      # their arms leave the picture below: what stands behind them stays hidden while their light fades
 ONE_HAND = ("karana", "abhaya", "varada")
 ASIDE = dict(abhaya=0.07, varada=0.095, dharmachakra=0.05)      # to the right, in widths of the picture: the single hands stand in the middle of the arch, and no finger covers a column
@@ -188,7 +188,7 @@ class _Player:
         st.loop, st.model = self.secs, self.s.model
         return st
 
-    def _smaller(self, tex, alpha=None, less=None, under=False, low=0.0, seen=1.0, soft=0, palms=None, aside=0.0):
+    def _smaller(self, tex, alpha=None, less=None, under=False, low=0.0, seen=1.0, soft=0, palms=None, aside=0.0, sparks=None):
         """The picture averaged to its final size, all on the graphics card. alpha None: a texture of floats, to go on with; else uint8 (h, w, 4), straight alpha, rows
         from the top. `less`: such a texture that is taken away first, or with `under` lies behind. `low`: so much of its height it stands below its place. `seen`: how much of it there is. `soft`: 1 it goes over into the dark at the picture's lower edge and its sides, 2 at the upper edge and the sides, 3 the same but further down, for arms that end inside the picture, 4 as 1, but the arm goes on hiding what is behind it. `aside`: so much of its width further to the right. `palms`: where the hands are (as stage.mapping.neon says it) and how large: beyond them the arms go over into the dark. Without alpha a grain of less than a step keeps soft shades from banding."""
         ctx, k = self.ctx, self.big[0] // self.size[0]
@@ -196,7 +196,7 @@ class _Player:
             prog = ctx.program(vertex_shader="#version 330\nvoid main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }",
                                    fragment_shader="""#version 330
 uniform sampler2D big, less;
-uniform int k, kind, minus; uniform int low, soft; uniform int aside; uniform float seen; uniform vec4 palms; uniform float far;
+uniform int k, kind, minus; uniform int low, soft; uniform int aside; uniform float seen; uniform vec3 spark[2]; uniform vec2 wide; uniform vec4 palms; uniform float far;
 out vec4 o;
 float grain(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){
@@ -206,9 +206,14 @@ void main(){
     s *= seen / float(k * k);
     float cover = s.a * smoothstep(0.0, 0.012, gl_FragCoord.y * float(k) / float(textureSize(big, 0).y));
     if (soft > 0) { vec2 at_ = gl_FragCoord.xy / vec2(textureSize(big, 0) / k); s *= (soft == 3 ? smoothstep(0.23, 0.45, 1.0 - at_.y) : soft == 2 ? smoothstep(0.0, 0.26, 1.0 - at_.y) : smoothstep(0.0, 0.17, at_.y)) * smoothstep(0.0, 0.07, min(at_.x, 1.0 - at_.x)); }
-    if (soft == 4) s.a = max(s.a, cover);                                // only its light fades: what is behind the arm stays hidden
     if (far > 0.0) { vec2 z = vec2(textureSize(big, 0)) / float(textureSize(big, 0).y), p = vec2(gl_FragCoord.x * float(k) - float(aside), gl_FragCoord.y * float(k) + float(low)) / float(textureSize(big, 0).y);
-      float d = min(length(p - vec2(palms.x * z.x, 1.0 - palms.y)), length(p - vec2(palms.z * z.x, 1.0 - palms.w))); s *= 1.0 - smoothstep(0.40 * far, 0.66 * far, d); }
+      float d = min(length(p - vec2(palms.x * z.x, 1.0 - palms.y)), length(p - vec2(palms.z * z.x, 1.0 - palms.w))); s *= 1.0 - smoothstep(0.40 * far, 0.66 * far, d); cover *= 1.0 - smoothstep(0.64 * far, 0.80 * far, d); }
+    if (soft > 0) s.a = max(s.a, cover);                                 // its light fades first: what is behind an arm stays hidden until nothing of the arm is seen
+    for (int i = 0; i < 2; i++) if (spark[i].z > 0.0) {                  // the point a gesture is lit from, and its shine in the air
+      float d = length(vec2(at) + 0.5 * float(k) - spark[i].xy) / wide.x, core = exp(-pow(d / wide.y, 2.0)), air = 0.16 * exp(-d / 1.5) + 0.05 * exp(-d / 4.5);
+      if (wide.y < 0.0) { core = 0.0; air = (0.50 * exp(-pow(d / 6.0, 2.0)) + 0.10 * exp(-d / 6.0)) * (1.0 - s.a); }      // hidden between two palms: only its shine round them
+     
+      vec3 l = seen * spark[i].z * (vec3(1.0, 0.84, 0.56) * core * clamp(0.5 / wide.y, 0.0, 0.85) + vec3(1.0, 0.58, 0.22) * air); s.rgb = 1.0 - (1.0 - clamp(s.rgb, 0.0, 1.0)) * (1.0 - clamp(l, 0.0, 1.0)); s.a = max(s.a, max(l.r, max(l.g, l.b))); }
     if (minus == 2) s = vec4(s.rgb + texelFetch(less, ivec2(gl_FragCoord.xy), 0).rgb * (1.0 - s.a), 1.0);
     if (minus == 1) s = max(s - texelFetch(less, ivec2(gl_FragCoord.xy), 0), 0.0);
     if (kind == 1) s = vec4(s.rgb + (0.9 / 255.0) * (grain(gl_FragCoord.xy) - 0.5) * step(0.4 / 255.0, s.rgb), 1.0);
@@ -225,6 +230,9 @@ void main(){
         if less is not None:
             less.use(1)
         prog["aside"].value = int(round(aside * self.big[0]))
+        rows, wide = sparks or ((), (1.0, 1.0))
+        prog["spark"].value = [tuple(rows[i]) if i < len(rows) else (0.0, 0.0, 0.0) for i in (0, 1)]
+        prog["wide"].value = wide
         prog["far"].value = 0.0 if palms is None else palms[1]
         if palms is not None:
             prog["palms"].value = tuple(palms[0])
@@ -421,6 +429,7 @@ void main(){
                 if i < self.start or i % every:
                     self._neon(N, st, v, space)
                     continue
+                self.now = i * self.dt
                 yield self._neon_picture(N, n, sset, st, v, space)
         finally:
             n.release()
@@ -487,6 +496,18 @@ void main(){
             s["holes"] = []
             near = (s["palms"], self.v["room_hand_big"] / 0.62 * (0.78 if self.s.gesture == "dhyana" else 1.0)) if s["bodies"] else None      # Dhyana's arms end sooner
 
+        sparks = None
+        if self.s.kind == "mudra":                                         # and it is lit from its own point
+            from . import casting
+            points, much = casting.embers(self.s.gesture, s["bodies"]), casting.breath(self.now) * self.seen
+            if points:
+                W, H = self.big
+                cm, wide = points[0][1:]
+                s.update(ember=[(*map(float, p), much) for p, _, _ in points] + [(*map(float, casting.leaf(s["bodies"])), -1.0) if self.s.gesture == "anjali" else (0.0,) * 4] * (2 - len(points)), ember_cm=cm)
+                at = [space.pixel(p) for p, _, _ in points]
+                one_cm = abs(space.pixel(points[0][0] + space.right * cm)[0] - at[0][0]) * W
+                sparks = [(x * W, (1.0 - y) * H, much) for x, y in at], (one_cm, wide if self.s.gesture != "anjali" else -3.0)
+
         if self.s.glow and self.s.layer == "whole":
             return self._glowing(N, n, sset, s)
 
@@ -495,12 +516,12 @@ void main(){
             n.draw(sset, self.big, dict(s, tone=(*s["tone"][:2], s["tone"][2] * strength, s["tone"][3]), only=only, by_turns=self.turns))
             return n.target[0]
         if self.s.layer == "hands":
-            return self._smaller(one(HANDS_LIGHT if self.s.kind == "mudra" else 1.0, 1), True, low=self.low, seen=self.seen, soft=self.edge, palms=near, aside=ASIDE.get(self.s.gesture, 0.0))
+            return self._smaller(one(HANDS_LIGHT if self.s.kind == "mudra" else 1.0, 1), True, low=self.low, seen=self.seen, soft=self.edge, palms=near, aside=ASIDE.get(self.s.gesture, 0.0), sparks=sparks)
         if self.s.kind == "mudra":
             hands, s["bodies"], s["holes"] = (s["bodies"], s["holes"]), [], []      # the set by itself: the gesture may still be below its place
-            p = self._smaller(one(0.40))
+            p = self._smaller(one(SET_LIGHT))
             s["bodies"], s["holes"] = hands
-            return self._smaller(one(HANDS_LIGHT, 1), False, p, under=True, low=self.low, seen=self.seen, soft=self.edge, palms=near, aside=ASIDE.get(self.s.gesture, 0.0))
+            return self._smaller(one(HANDS_LIGHT, 1), False, p, under=True, low=self.low, seen=self.seen, soft=self.edge, palms=near, aside=ASIDE.get(self.s.gesture, 0.0), sparks=sparks)
         if self.s.layer == "accent":
             p = self._smaller(one(0.62))
             return self._smaller(one(1.7), False, p)

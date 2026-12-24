@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from ..mapping.hands import GATHER, OPEN, REST, _soft
+from ..mapping.hands import _TB, _TP, GATHER, OPEN, REST, _soft
 from ..mapping.mudras import AWAY, Told, _pair
 
 LONG = 8                       # beats from cast to cast
@@ -31,6 +31,39 @@ def swell(beat):
     """0..1: how much more the light round the hands is, most after a cast, a little on the bar between."""
     return math.exp(-((beat % LONG) / 2.4)) * _soft((beat % LONG) / 0.4) + 0.35 * math.exp(-(((beat + 4) % LONG) / 2.0)) * _soft(((beat + 4) % LONG) / 0.4)
 
+
+
+RINGS = dict(gyan=(0, 1), chin=(0, 1), dharmachakra=(0, 1), prana=(0, 3, 4), apana=(0, 2, 3), surya=(0, 8))      # the digits whose tips meet, the thumb first; 8: the ring finger's last joint, for in Surya the thumb lies across that finger
+BREATH = 8.0                   # seconds: so slowly a gesture's own light breathes
+
+
+def breath(t):
+    """0.70..1: how bright a gesture's own light is; darkest where a loop begins."""
+    return 0.85 - 0.15 * math.cos(math.tau * t / BREATH)
+
+
+def leaf(bodies):
+    """The direction from palm to palm: light between two hands laid together comes out along the seam."""
+    a, b = ((m @ b[0] @ np.array([-0.2, 5.6, -1.4, 1.0]))[:3] - (m @ b[0] @ np.array([-0.2, 5.6, 1.4, 1.0]))[:3] for b, m in (bodies[0], bodies[-1]))
+    n = a - b
+    return n / np.linalg.norm(n)
+
+
+def embers(name, bodies):
+    """[(where, cm, how wide), ...]: the one or two points a gesture is about, in the room's lengths, from there it is lit: where thumb and fingers meet, the thumbs' tips in Dhyana, between the
+    palms in Anjali, the middle of the palm of an open hand. cm: a centimetre of the hand; how wide the light itself is, in cm."""
+    if not bodies:
+        return []
+    cm = [float(np.linalg.norm(m[:3, 1])) for _, m in bodies]
+    tips = [((b[_TB] @ _TP[:, :, None])[:, :, 0] @ m.T)[:, :3] for b, m in bodies]
+    palm = lambda k, off: (bodies[k][1] @ (bodies[k][0][0] @ np.array([-0.2, 5.6, off, 1.0])))[:3]      # noqa: E731
+    if name in RINGS:
+        return [(t[list(RINGS[name])].mean(0), c, 0.55) for t, c in zip(tips, cm)]
+    if name == "dhyana":
+        return [(0.5 * (tips[0][0] + tips[-1][0]), cm[0], 0.55)]
+    if name == "anjali":
+        return [(0.5 * (palm(0, -1.4) + palm(-1, -1.4)), cm[0], 1.1)]
+    return [(palm(0, -3.0), cm[0], 1.7)]
 
 
 class Gentle:
