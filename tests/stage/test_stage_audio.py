@@ -1104,3 +1104,68 @@ def test_the_default_capture_counts_glitches_of_a_fake_device(fake_soundcard):
     audio._default_capture(None, stop, feed, 48000, sc=sc)
     assert fed == [512] * 4 and audio.discontinuities() == n0 + 4 and fake_soundcard == []
     assert opened["numframes"] == 512 and opened["blocksize"] == 512         # the device buffer is as it was
+
+
+# ---------------------------------------------------------------- a recording never waits for the analysis
+class _SlowAnalyzer:
+    sample_rate = 48000
+
+    def __init__(self, takes=0.0):
+        self.takes, self.got = takes, []
+
+    def feed(self, block):
+        time.sleep(self.takes)
+        self.got.append(np.array(block))
+
+
+def _numbered(n, blk=480):
+    return [np.arange(i * blk, (i + 1) * blk, dtype=np.float32)[:, None] for i in range(n)]
+
+
+def test_a_recording_gets_every_block_at_once_however_slow_the_analysis_is():
+    """Half the time of a block went into the analysis, more on a busy computer, and the recording got the block after it: the sound
+    card's buffer (a block or two) ran over meanwhile, and there were holes in what was recorded."""
+    from stage.recorder import TapSource
+    an, took, heard = _SlowAnalyzer(0.03), [], []
+
+    def capture(device, stop, feed, sample_rate):
+        for b in _numbered(40):
+            t = time.perf_counter()
+            feed(b)
+            took.append(time.perf_counter() - t)
+            time.sleep(0.005)
+        stop.wait(5)
+    src = LoopbackSource(an, log=lambda *a: None, capture=capture)
+    tap = TapSource(src)
+    tap.add(lambda b, t: heard.append(b))
+    src.start()
+    end = time.time() + 20
+    while len(heard) < 40 and time.time() < end:
+        time.sleep(0.01)
+    src.stop()
+    tap.close()
+    assert np.array_equal(np.concatenate(heard), np.concatenate(_numbered(40))) and np.median(took) < 0.01
+    x = np.concatenate(an.got)[:, 0]
+    assert len(an.got) < 40 and (np.diff(x) > 0).all() and x[-1] == 40 * 480 - 1, "it skips what it cannot follow and hears the newest"
+
+
+def test_without_a_recording_the_analysis_stays_on_the_capture_thread_and_the_order_holds_when_one_ends():
+    from stage.recorder import TapSource
+    an, who, blocks = _SlowAnalyzer(0.004), [], _numbered(30)
+    real = an.feed
+    an.feed = lambda b: (who.append((threading.current_thread(), len(b))), real(b))
+    src = LoopbackSource(an, log=lambda *a: None)
+    src._apart.lag = 10.0                                             # (a slow computer may skip some: not what this is about)
+    tap, me = TapSource(src), threading.current_thread()
+    src.taps.append(lambda b, t: None)                                # any other listener changes nothing
+    for i, b in enumerate(blocks):
+        if i == 10:
+            tap.add(lambda b, t: None)
+        if i == 20:
+            tap.close()
+        src._feed(b)
+        time.sleep(0.006)
+    src.stop()
+    assert np.array_equal(np.concatenate(an.got), np.concatenate(blocks)), "every block once, in order"
+    assert all(t is me for t, _ in who[:10]) and who[-1][0] is me and any(t is not me for t, _ in who)
+

@@ -233,6 +233,7 @@ def receive(name, expect_none=False):
     return json.loads(line)
 
 
+@pytest.mark.real_card("software OpenGL cannot share pictures with DirectX, so Stage does not send there")
 def test_another_process_receives_the_picture_the_right_way_up_and_the_sender_goes_when_switched_off(make):
     pytest.importorskip("SpoutGL")
     name = f"StageOut-{os.getpid()}"
