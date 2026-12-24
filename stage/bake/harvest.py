@@ -122,10 +122,10 @@ def recipes(name, size, bpm=120.0, beats=None, private=False, look=None):
     for part in parts:
         params = dict(s["scene"], layer=s["scene"].get("layer", part))
         alpha = params["scene"] in ("wipe", "turn") or params["layer"] == "hands"
-        title = s["title"] + (f", {PART[part]}" if part in PART else "") + dict(full="", hd=" (720p)", small=" (small)")[size]
+        title = s["title"] + (f", {PART[part]}" if part in PART else "") + dict(full=" (1080p60)" if s["scene"].get("edition") == 3 else "", hd=" (720p)", small=" (small)")[size]
         out.append((part, R.BakeRecipe(kind="scene", title=title, params=params, size=(w, h), fps=fps, beats=beats or s["beats"], bpm=bpm, codec="hap_alpha" if alpha else "hap", alpha=alpha,
                                        tags=("baked", *s["tags"], *(("lean",) if size == "small" else ()), *(("layer",) if part not in ("whole", "hands") else ())), credits=credits, licence=CREDIT["licence"] if own else "unknown", commercial=own, licence_notes=s.get("note", ""),
-                                       private=private, slug_hint=f"{name}{'' if part == 'whole' else '-' + part}-{int(bpm)}{END[size]}")))
+                                       private=private, slug_hint=f"{name}{'' if part == 'whole' else '-' + part}-{int(bpm)}{'-1080p60' if size == 'full' and s['scene'].get('edition') == 3 else END[size]}")))      # these came in 720p first: the name tells them apart
     return out
 
 
