@@ -17,6 +17,8 @@ from . import beatgrid as G
 KINDS = ("blocks", "hands", "wipe", "mudra", "turn")
 ROOMS = ("front", "corner")
 LAYERS = ("whole", "base", "accent", "hands")
+HANDS_LIGHT = 2.0              # how much brighter a gesture is drawn than the soft hands of a show: before a green set it has to be seen at once
+RISING = ("prana", "apana", "surya", "karana", "abhaya", "anjali")      # their arms leave the picture below: what stands behind them stays hidden while their light fades
 ONE_HAND = ("karana", "abhaya", "varada")
 ASIDE = dict(abhaya=0.07, varada=0.095, dharmachakra=0.05)      # to the right, in widths of the picture: the single hands stand in the middle of the arch, and no finger covers a column
 FROM_ABOVE = ("gyan", "chin", "varada")      # their arms come from the top of the picture, so that is where they come from and go to
@@ -374,7 +376,7 @@ void main(){
         sset = S.SurfaceSet(self.big, stage_set(self.big))
         space, n = facing.Space(g), N.Neon(self.ctx, self.models_dir)
         still, self.low, self.seen = self.s.kind == "mudra", 0.0, 1.0
-        self.edge = 0 if not still else 1 if self.s.gesture not in FROM_ABOVE else 2 if self.s.gesture in ONE_HAND else 3
+        self.edge = 0 if not still else 4 if self.s.gesture in RISING else 1 if self.s.gesture not in FROM_ABOVE else 2 if self.s.gesture in ONE_HAND else 3
         fronts, casts = (range(0), range(0)) if still else (range(0, self.s.beats, 4), range(0, self.s.beats, 8))      # a front leaves on every bar; the hands gather for two and cast
         self.turns = 99 if still else len(fronts)                       # a quiet set keeps one colour
         st.sweeps.states = max(len(fronts), 1)
@@ -404,7 +406,7 @@ void main(){
                     t = i * self.dt
                     takes = min(RISES, 0.19 * self.secs)
                     here = _ease(t / takes) * _ease((self.secs - 0.2 - t) / takes)
-                    self.low, self.seen = (-RISE_BY if self.edge > 1 else RISE_BY) * (1.0 - here), here
+                    self.low, self.seen = (-RISE_BY if self.edge in (2, 3) else RISE_BY) * (1.0 - here), here
                     sig = dict.fromkeys(sig, 0.0)
                 st.frame(v, self.dt, sig=sig, loud=sig["level"])
                 if i < 0:
@@ -493,12 +495,12 @@ void main(){
             n.draw(sset, self.big, dict(s, tone=(*s["tone"][:2], s["tone"][2] * strength, s["tone"][3]), only=only, by_turns=self.turns))
             return n.target[0]
         if self.s.layer == "hands":
-            return self._smaller(one(1.0, 1), True, low=self.low, seen=self.seen, soft=self.edge, palms=near, aside=ASIDE.get(self.s.gesture, 0.0))
+            return self._smaller(one(HANDS_LIGHT if self.s.kind == "mudra" else 1.0, 1), True, low=self.low, seen=self.seen, soft=self.edge, palms=near, aside=ASIDE.get(self.s.gesture, 0.0))
         if self.s.kind == "mudra":
             hands, s["bodies"], s["holes"] = (s["bodies"], s["holes"]), [], []      # the set by itself: the gesture may still be below its place
             p = self._smaller(one(0.40))
             s["bodies"], s["holes"] = hands
-            return self._smaller(one(1.0, 1), False, p, under=True, low=self.low, seen=self.seen, soft=self.edge, palms=near, aside=ASIDE.get(self.s.gesture, 0.0))
+            return self._smaller(one(HANDS_LIGHT, 1), False, p, under=True, low=self.low, seen=self.seen, soft=self.edge, palms=near, aside=ASIDE.get(self.s.gesture, 0.0))
         if self.s.layer == "accent":
             p = self._smaller(one(0.62))
             return self._smaller(one(1.7), False, p)
