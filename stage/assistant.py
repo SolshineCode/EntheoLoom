@@ -57,7 +57,7 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
-_ROOM_PANEL = frozenset(("room_across", "room_act", "room_big", "room_blink", "room_block", "room_colours", "room_count", "room_dash", "room_depth", "room_edge", "room_fine", "room_from",
+_ROOM_PANEL = frozenset(("room_sway", "room_plants", "room_across", "room_act", "room_big", "room_blink", "room_block", "room_colours", "room_count", "room_dash", "room_depth", "room_edge", "room_fine", "room_from",
                          "room_front", "room_gap", "room_hand_apart", "room_hand_big", "room_hand_life", "room_hand_reach", "room_hand_skin", "room_hand_turn", "room_hand_y", "room_kind",
                          "room_far", "room_lift", "room_near", "room_pass", "room_pass_bars", "room_light2", "room_light_x", "room_light_y", "room_metal", "room_mix", "room_pattern", "room_px", "room_py", "room_ripple", "room_rise_again",
                          "room_rise_hold", "room_rise_s", "room_size", "room_stand", "room_sweep_at", "room_tint", "room_true", "room_turn", "room_vx", "room_vy", "room_vz", "room_walls",
@@ -1261,8 +1261,8 @@ def build_manual():
     for c in (c for c in _room.CONTROLS[1:] if c[0] not in _ROOM_PANEL):         # the rest is set by eye, in the panel
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
     ranges.pop("0..1", None)
-    add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon 7 depth, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
-        + ". Faces, hands look at the audience (room_seen). Unless asked room_across, room_hand_turn 0, room_turn < 0.5. room_hands ends room_shape.")
+    add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon 7 depth 8 shadows 9 hall 10 lamps, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
+        + ". Faces, hands look at the audience (room_seen). Unless asked, across, hand_turn 0, turn < 0.5. room_hands ends room_shape.")
     add("Fairies: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
@@ -1270,7 +1270,7 @@ def build_manual():
     add("## EFFECTS (fx_add type=<name>; target layer/<i> or clip/<d>/<l>/<c>; at most "
         f"{_md.MAX_EFFECTS} per owner)")
     add("Every effect also has mix (=1): how much. No range means 0..1. rgb = three controls "
-        "r g b 0..1 (prefixed or numbered: dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
+        "r g b 0..1 (dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
     L.extend(_fmt_group(_fx.EFFECTS, lambda k: k, effect_meaning, compact=True))
     gens = getattr(_fx, "GENERATORS", None)
     if isinstance(gens, dict) and "slot_from_generator" in h:
@@ -1291,7 +1291,7 @@ def build_manual():
         else:
             L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
         if looks:
-            add(", ".join(looks) + ": Room looks as clips, controls without room_")
+            add("room_X (" + " ".join(k[5:] for k in looks) + "): Room looks as clips; no room_")
     if "slot_from_model" in h:
         add("model looks 0..1: " + "; ".join(f"{k} {v}" for k, v in _MODEL_MEAN.items()))
         add("own_colors 1 shows a model's file colours and its photo texture; a skin replaces them")

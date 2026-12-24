@@ -267,6 +267,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.figures = Desk(self, self.state_dir / "figures.json")       # figures that play with the room (stage.play)
         self.mapping.room.room_file = self.state_dir / "room3d.json"      # the measured room, put there by `entheoloom rig room --use`
         self.mapping.room.form_file = self.state_dir / "form.npz"        # the measured form of trunks and the like: `entheoloom rig form --use`
+        self.mapping.room.space_file = self.state_dir / "space.npz"      # the whole room, for the illusions: `entheoloom rig space --use`
         self.mapping.seen.set_ = lambda v: self.submit(dict(cmd="batch", cmds=[dict(cmd="set", path=f"comp/{k}", value=round(x, 4), adjust="live") for k, x in v.items()]))
         self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
