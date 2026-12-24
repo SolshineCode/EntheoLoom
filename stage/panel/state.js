@@ -72,6 +72,8 @@ const FALLBACK_PARAMS = {
     ['room_vz', -2, 0.9, 0],
     ['room_sway', 0, 1, 0.5],
     ['room_plants', 0, 1, 0.8],
+    ['room_cloth_light', 0, 4, 0],
+    ['room_rest_light', 0, 4, 0],
     ['room_mix', 0, 1, 1],
     ['room_near', 0, 2, 0.8],
     ['room_far', 0, 2, 1],

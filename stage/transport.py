@@ -232,6 +232,7 @@ class Transport:
         self._wall_look = None           # one that waits behind the wall: dict(look, armed)
         self.wall_done = False           # the last run ended with a wall that was there before: the engine takes it away
         self._cued = {}                  # layer uid -> _Cell
+        self._cued_look = None           # a ready wall look that goes with the next GO: its name (stage.mapping.wall_looks)
         self._cue_beat = 0.0
         self._pending = []               # launches: dict(target, unit, cells {layer uid: _Cell | None}, transition, column)
         self._live_column = None
@@ -284,6 +285,7 @@ class Transport:
     # ---------------------------------------------------------------- cueing
     def cue_column(self, deck, column):
         d = self._check_cell(deck, column)
+        self._cued_look = None
         # A column is a whole scene: a layer whose cell in it is empty is cued to stop, so nothing from the scene before
         # stays on screen unasked (Arena does the same). A layer set to ignore columns keeps what it plays.
         self._cued = {l.uid: _Cell(deck, column, d.slots[(i, column)].uid if (i, column) in d.slots else None)
@@ -313,7 +315,7 @@ class Transport:
         if self.comp.layers[layer].fx_layer:
             return
         slot = d.slots.get((layer, column))
-        self._cued = {}
+        self._cued, self._cued_look = {}, None
         for i, l in enumerate(self.comp.layers):
             if l.fx_layer or (i != layer and getattr(l, "ignore_column", False)):
                 continue
@@ -322,6 +324,15 @@ class Transport:
             self._cued[l.uid] = cell
         self._cue_beat = self.beat
 
+    def cue_look(self, name):
+        """A ready wall look goes with the next GO, alone or with what is cued besides. None takes it out again; so does cueing a whole scene afterwards. Nothing on the output changes."""
+        from .mapping.wall_looks import check
+        if name is not None:
+            check(name)
+            if not self._cued:
+                self._cue_beat = self.beat
+        self._cued_look = name
+
     def uncue(self, layer):
         """Take one layer out of the cue (a cued clip or a cued stop): GO leaves that layer as it is."""
         self._cued.pop(self._uid(layer), None)
@@ -329,7 +340,7 @@ class Transport:
     def cancel(self):
         """Drop the cue, the scheduled launches and commits, and every pending (NEXT) copy."""
         self._drop_auto()                                                 # the autopilot plans again for what plays
-        self._cued, self._pending, self._commits = {}, [], []
+        self._cued, self._pending, self._commits, self._cued_look = {}, [], [], None
         self.comp.adjust_discard()
 
     def adjust_discard(self):
@@ -508,8 +519,9 @@ class Transport:
         land on different lines when a clip says so."""
         self._target(unit if unit is not None else self.launch_unit)        # raises on a bad unit before anything changes
         tr = _md.clean_transition(transition) if transition is not None else None
-        if not self._cued:
+        if not self._cued and self._cued_look is None:
             return
+        look, self._cued_look = self._cued_look, None
         cols = {(c.deck, c.column) for c in self._cued.values()}
         column = next(iter(cols)) if len(cols) == 1 else None
         index_of = self._index_of()
@@ -532,6 +544,8 @@ class Transport:
         for u, cells in groups.items():
             self._schedule(cells, u, tr, column=column, go=self._go_seq if column is not None else None)
         self._cued = {}
+        if look is not None:                                                # after the scene's own: a look that was cued by itself counts more
+            self.launch_look(dict(ready=look), unit, tr if tr is not None else dict(_wt.LOOK))
 
     def launch_look(self, look, unit=None, transition=None):
         """Another Room look on the next boundary of `unit`, through a transition of its own (the wall of blocks unless another is named). No clip changes."""
@@ -1497,5 +1511,5 @@ class Transport:
             elif c.uid is None or self._slot(c, index_of[u]) is not None:
                 cued[str(index_of[u])] = [c.deck, c.column]
         return dict(playing=playing, pending=pend_all[0] if pend_all else None, pending_all=pend_all, cued=cued,
-                    cued_stops=sorted(cued_stops),
+                    cued_stops=sorted(cued_stops), cued_look=self._cued_look, look_waits=next((p["look"].get("ready", "") for p in self._pending if p.get("look")), None),
                     live_column=list(self._live_column) if self._live_column is not None else None)

@@ -267,6 +267,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.figures = Desk(self, self.state_dir / "figures.json")       # figures that play with the room (stage.play)
         self.mapping.room.room_file = self.state_dir / "room3d.json"      # the measured room, put there by `entheoloom rig room --use`
         self.mapping.room.form_file = self.state_dir / "form.npz"        # the measured form of trunks and the like: `entheoloom rig form --use`
+        self._wall_look_rev = None
         self.mapping.room.space_file = self.state_dir / "space.npz"      # the whole room, for the illusions: `entheoloom rig space --use`
         self.mapping.seen.set_ = lambda v: self.submit(dict(cmd="batch", cmds=[dict(cmd="set", path=f"comp/{k}", value=round(x, 4), adjust="live") for k, x in v.items()]))
         self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
@@ -1632,6 +1633,8 @@ class Engine(TimelineMixin, LooksMixin):
         name = c.get("cmd")
         if name == "room_go":
             return True
+        if name in ("wall_look", "cue_look"):
+            return c.get("name") not in (None, "off")
         if name == "set":
             return c.get("path") in ("comp/room_on", "comp/room_kind") and c.get("value") != 0
         if name in ("launch_column", "cue_column"):
@@ -1723,6 +1726,7 @@ class Engine(TimelineMixin, LooksMixin):
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
         if room.due is not None:
             self._put_on_look(room)
+        self._which_wall_look()
         if room.drop.broke and room.drop.hands is not None and not room.drop.hands.get("sent"):      # the chosen hands are there already, unseen (_drop_hands): now they really play
             room.drop.hands["sent"], at = True, self.comp.find_slot(room.drop.hands["uid"])
             if at is not None:
@@ -1825,7 +1829,10 @@ class Engine(TimelineMixin, LooksMixin):
 
     def _put_on_look(self, room):
         """The look a launch brought along goes on now, at its darkest moment: like the launch itself it is no undo step."""
-        for k, v in room.due.items():
+        from .mapping import wall_looks as _wl
+        if "ready" in room.due:                                       # the whole of it: what the hands held goes, too
+            room.mudras.play([])
+        for k, v in _wl.whole(room.due).items():
             if k == "model":
                 self.mapping.command(dict(cmd="surf", op="wall", model=v))
             else:
@@ -1849,6 +1856,25 @@ class Engine(TimelineMixin, LooksMixin):
             raise ValueError("room_go: look is missing")
         self.transport.launch_unit = self.launch_unit
         self.transport.launch_look(look, c.get("unit"), c.get("transition"))
+
+    def _cmd_wall_look(self, cid, c, ts):
+        """A ready-made wall look, {name, unit?, transition?}: all of the Room look and its extra light together (stage.mapping.wall_looks). It comes by dimming unless another transition is named."""
+        from . import walltrans as _wt
+        from .mapping.wall_looks import check
+        name = check(c.get("name"))
+        self.transport.launch_unit = self.launch_unit
+        self.transport.launch_look(dict(ready=name), c.get("unit"), c["transition"] if c.get("transition") is not None else dict(_wt.LOOK))
+
+    def _cmd_cue_look(self, cid, c, ts):
+        """The same as a cue: it goes with the next GO. {name}; null takes it out."""
+        self.transport.cue_look(c.get("name"))
+
+    def _which_wall_look(self):
+        """The name of the ready look that is on; worked out only when a control has changed."""
+        if self._wall_look_rev != self.comp.revision:
+            from .mapping import room as _r, wall_looks as _wl
+            self._wall_look_rev = self.comp.revision
+            self.mapping.room.ready = _wl.which({k: self.comp.bank.base(k) for k in _r.NAMES})
 
     def _cmd_hands_play(self, cid, c, ts):
         """The drawn hands play with the real room (stage.mapping.handplay): {on?: bool, things?: [names or ids, [] for all], do?: an action now, at?: thing, when?, hand?}."""
@@ -3632,6 +3658,7 @@ _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["fairy"])         # one act of a fairy (stage.mapping.fairies)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["wall_look", "cue_look"])       # a ready-made wall look now, or with the next GO (stage.mapping.wall_looks)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["room_go", "hands_play"])       # another Room look, through a transition (stage.transport.launch_look)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["drop"])          # the wall goes dark and bursts open on a bar line (stage.mapping.drop)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["mudra"])         # what the hands on the wall hold (stage.mapping.mudras)

@@ -33,12 +33,13 @@ class Place(NamedTuple):
 def outlines(sset, size):
     """({role: [rings, ...]}) of what is mapped, in the pixels the room was measured in."""
     from .nearfield import outline
+    from .wall_looks import is_cloth
     k = np.array([size[0] / sset.output[0], size[1] / sset.output[1]])
     out = {}
     for s in sset.enabled():
         rings = [np.asarray(r, float) * k for r in outline(sset, s) if len(r) >= 3]
         if rings:
-            out.setdefault(s.get("role", "auto"), []).append(rings)
+            out.setdefault("cloth" if is_cloth(s) else s.get("role", "auto"), []).append(rings)
     return out
 
 

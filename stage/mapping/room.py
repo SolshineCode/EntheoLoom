@@ -81,6 +81,8 @@ CONTROLS = (
     ("room_vz",      -2.0, 0.9, 0.0, "Place in front", "of the projector's lens, towards the wall; below 0 behind it"),
     ("room_sway",     0.0, 1.0, 0.5, "The view sways", "how far the look into the sanctuary moves by itself, so that near and far part"),
     ("room_plants",   0.0, 1.0, 0.8, "Light in the plants", "light that runs up through stems and veins of the real plants beside the sanctuary"),
+    ("room_cloth_light", 0.0, 4.0, 0.0, "Extra light on the cloth", "while the look is shown, for a dark cloth; below 1 the cloth keeps its own"),
+    ("room_rest_light", 0.0, 4.0, 0.0, "Extra light elsewhere", "while the look is shown, for every surface that is no cloth; below 1 each keeps its own"),
     ("room_mix",      0.0, 1.0, 1.0, "Over the show", "0 the show shines through, 1 the look alone where it is shown"),
     ("room_near",     0.0, 2.0, 0.8, "Near things", "neon in depth: how bright what is nearest to the projector is"),
     ("room_far",      0.0, 2.0, 1.0, "Far things", "neon in depth: how bright the back is, cloth and wall"),
@@ -96,13 +98,20 @@ RISE_S, FALL_S, CALM_S = 0.15, 0.6, 1.2
 
 
 def clean_look(raw):
-    """A Room look as a value, for a column or `room_go`: {room_...: number, "model": name}. Only what it names is changed. None stays None."""
+    """A Room look as a value, for a column or `room_go`: {room_...: number, "model": name, "ready": a ready-made one (stage.mapping.wall_looks)}. Only what it names is changed. None stays None."""
     if raw is None:
         return None
     if not isinstance(raw, dict) or not raw:
         raise ValueError("a room look must name at least one control, like {\"room_on\": 1, \"room_kind\": 1}")
     span, out = {c[0]: c[1:3] for c in CONTROLS}, {}
     for k, v in raw.items():
+        if k == "ready":
+            from .wall_looks import check
+            try:
+                out[k] = check(v)
+            except ValueError as ex:
+                raise ValueError(f"'ready': {ex}") from None
+            continue
         if k == "model":
             if not isinstance(v, str) or len(v) > 64 or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in v):
                 raise ValueError("'model' must be the name of a 3D model in the library's models folder, or empty")
@@ -162,6 +171,7 @@ class State:
         self.drop, self._strength, self._dim = Drop(), DEFAULTS["room_strength"], None   # the wall goes dark and bursts open on a bar line (stage.mapping.drop); the brightness that is asked for
         self.mudras, self.bar = _mudras.Player(), 0.0                  # what the hands hold (stage.mapping.mudras); where the music is, in bars
         self.sweeps.hands.show = self.mudras.tell
+        self.ready = "off"                                            # which ready-made wall look is on, by its numbers (stage.mapping.wall_looks.which); set by the engine
         self.space_says = ""                                          # the illusions: "working" while the room is worked out, or why they cannot be shown; "" all is well or none is wanted
         self.depth_says = ""                                          # neon in depth: "working" while its lines are worked out, or why it cannot be shown; "" all is well or it is not wanted
         self.passed, self._bar_was = 0.0, 0.0                          # how many waves of light have gone from near to far (neon in depth)

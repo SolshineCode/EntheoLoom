@@ -59,7 +59,7 @@ from . import nearfield as _near
 from .. import walltrans as _wt
 from . import outputs as _out
 from . import room as _room
-from . import room_layers as _layers
+from . import room_layers as _layers, wall_looks as _wall_looks
 from . import surfaces as S
 from . import warp as _warp
 from .surface_render import SurfaceRenderer
@@ -494,7 +494,7 @@ class OutputView:
         eyed = {s["id"]: _room.eye_uniforms(self.store.room, S.size(s["corners"]), spots.get(s["id"], ()), _on_square(sset, s, seen), grand=s.get("role") == "cloth")
                 for s in sset.enabled() if looks.get(s["id"]) == 3}
         return dict(_room.uniforms(self.store.room, f.counts), walls={k for k, x in kinds.items() if x == "wall" and (looks.get(k, 0) <= _room.BLOCKS or looks.get(k) == _room._neon.LOOK)} if v["room_things"] > 0.5 else (), step_back=v["room_walls"],
-                    tex=tex, wall=wall, wallover=wallover, over=over, neon=neon, forms=forms, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v or k in over}, eyes=eyed)
+                    tex=tex, wall=wall, wallover=wallover, over=over, neon=neon, forms=forms, extra=_wall_looks.lights(sset.enabled(), looks, v), ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v or k in over}, eyes=eyed)
 
     def _film_place(self, sset):
         """For surfaces that show a film made for the viewers' place: which room, and which place."""

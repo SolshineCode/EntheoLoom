@@ -4,6 +4,7 @@ import { cmd, getBlob } from './api.js';
 import { S, slotAt, withTransition, on } from './state.js';
 import { outputWarning, previewWarning } from './darkness.js';
 import { flyButton } from './fly.js';
+import { wallLookName } from './room_words.js';
 
 const boxes = {};
 let goBtn, goSub, cancelBtn;
@@ -99,6 +100,7 @@ function render(live) {
   const cuedCells = Object.entries(t.cued || {});
   const namesOf = (cells) => cells.map(([l, c]) => { const s = slotAt(c[0], Number(l), c[1]); return s ? s.name : null; }).filter(Boolean);
   const cuedNames = namesOf(cuedCells);
+  if (t.cued_look) cuedNames.push('wall look ' + wallLookName(t.cued_look));
   // during the countdown the cue has moved into the pending launches: the preview keeps showing what is about to go live
   const pendCells = [];
   for (const p of (t.pending_all || (t.pending ? [t.pending] : []))) for (const [l, c] of Object.entries(p.cells || {})) if (c) pendCells.push([l, c]);
@@ -111,8 +113,9 @@ function render(live) {
   if (pend) sub = pend.unit === 'now' || pend.beats_left <= 0 ? 'launching' : 'in ' + plural(Math.ceil(pend.beats_left), 'beat');
   else if (cols.length === 1) sub = 'column ' + (cols[0] + 1);
   else if (cols.length > 1) sub = plural(cuedCells.length, 'clip');
+  if (t.cued_look && !pend) sub = cols.length ? sub + ' + ' + wallLookName(t.cued_look) : 'wall: ' + wallLookName(t.cued_look);
   if (goSub.textContent !== sub) goSub.textContent = sub;
-  goBtn.classList.toggle('armed', !!pend || cuedCells.length > 0);
+  goBtn.classList.toggle('armed', !!pend || cuedCells.length > 0 || !!t.cued_look);
   goBtn.classList.toggle('pending', !!pend);
-  cancelBtn.hidden = !(pend || cuedCells.length);
+  cancelBtn.hidden = !(pend || cuedCells.length || t.cued_look);
 }

@@ -78,9 +78,20 @@ export const ROOM = {
   room_far: ['Far things', 'Neon in depth: how bright the back is, cloth and wall.'],
   room_pass: ['Wave of light', 'Neon in depth: how strong the light is that travels from near to far.'],
   room_pass_bars: ['Bars a wave', 'Neon in depth: how many bars the wave takes from the nearest to the farthest.'],
+  room_cloth_light: ['Extra light on the cloth', 'While the look is shown, for a dark cloth. Below 1 the cloth keeps its own.'],
+  room_rest_light: ['Extra light elsewhere', 'While the look is shown, for every surface that is no cloth. Below 1 each keeps its own.'],
   room_mix: ['Over the show', '0 the show shines through, 1 the look alone where it is shown.'],
 };
 export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing lines', eyes: 'Eyes', blocks: 'Blocks that push out', neon: 'Neon contours', both: 'Film with lines round it',
   run: 'Light that runs through it', veins: 'Veins', scales: 'Scales', stripes: 'Stripes', contours: 'Contour lines', fill: 'Filling with water', each: 'Another one on every leaf',
   lamp: 'A wandering lamp (true form)', waves: 'Waves through the true form', crystals: 'Crystals on the true form', depth: 'Neon that knows depth', shadows: 'Shadows of light (measured room)', sanctuary: 'Sanctuary (measured room)', lamps: 'Two wandering lamps (measured room)' };
+// the ready-made wall looks (stage/mapping/wall_looks.py): name, words, what one sees
+export const WALL_LOOKS = [
+  ['eye', 'Eye', 'One great eye on the cloth watches the room, with small ones on the walls and on every leaf.'],
+  ['mandala', 'Mandala', 'Broad lines of coloured light, one large ornament on every part of the room.'],
+  ['mandala_hands', 'Mandala with hands', 'The mandala, and two hands of light that come out of the wall.'],
+  ['sanctuary', 'Sanctuary', 'The cloth opens on a long hall of light. It needs a room measured with rig space.'],
+  ['two_lamps', 'Two lamps', 'A warm and a cool lamp are carried past the plants, and the shadows sweep. It needs a room measured with rig space.'],
+  ['off', 'Off', 'The film alone: the look goes, and every surface has its own light again.']];
+export const wallLookName = (n) => (WALL_LOOKS.find((x) => x[0] === n) || [n, String(n)])[1];
 export const roomLabel = (name) => (name === 'room_on' ? 'Room look on / off' : ROOM[name] ? 'Room look: ' + ROOM[name][0].toLowerCase() : null);
