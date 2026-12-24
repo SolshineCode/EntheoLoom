@@ -3661,8 +3661,12 @@ thread takes it: `track.Tracker` finds up to two hands (21 points each, in space
 render thread. The render thread calls `LiveHands.frame(dt)` once a frame, which eases between readings, and `Hands.live` asks
 `LiveHands.live(n)`. `drive.py` is the only file that knows the 25 numbers, `arm` and `whole` of "THE ONE WAY IN" in `stage/mapping/hands.py`.
 
-**The networks.** `hand_landmarker.task` holds two TFLite networks. OpenCV's `dnn` runs both, so `mediapipe` is needed only for `tools/eval/livehands_compare.py`. The palm network
-runs while fewer than two hands are followed, at most every 0.35 s when one is; a followed hand's square comes from its points in the picture before. On a slow computer (two hands
+**A process of its own.** `apart.Apart` starts `python -m stage.livehands.apart` when the camera goes on and ends it when it goes off; it does all the work on a picture (`desk.look`) and sends
+back finished numbers. The picture lies in shared memory. Inside Stage the same work halved the frame rate (58 to 26). If the process dies it is started again, once; it ends with Stage.
+
+**The networks.** `hand_landmarker.task` holds two TFLite networks. Over there `track.Quick` runs them with the package `mediapipe` where it is installed (39 ms for two hands on one core), else
+`track.Tracker` with OpenCV's `dnn` (about 110 ms on two, both hands at once, one thread each). The setup file brings only OpenCV. With OpenCV the palm network runs while fewer than two hands are
+followed, at most every 0.35 s when one is; a followed hand's square comes from its points in the picture before. Where hands are not looked at in pairs (two
 over 40 ms) the hands are taken in turns, one a picture, so that every reading is fresh. The file is pinned by size and SHA-256 in `model.py` and `installer/windows/pins.json` (a test keeps them equal).
 
 **Retargeting.** Directions of bones, not places: Gauss-Newton over 17 numbers (15 joints, spread, opposition) with a warm start from the last picture; a touching pair of tips adds the

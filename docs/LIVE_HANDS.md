@@ -112,11 +112,15 @@ is given only to a browser on the computer that runs Stage, not to a phone and n
 - Both misread this sculpted hand often where fingers hide each other: a loose fist, a touch seen from the side. A tight fist seen from the front is read well.
   How that is with real hands is what *Check my hands* measures.
 
-The whole way through the real Stage is measured by `tools/eval/livehands_delay.py`: from a picture's arrival until the drawn fingers are half way. The aim is under 100 ms. **That
-is not reached yet.** With nothing else of ours running (processor 48 % busy, at about half of its clock): 265 ms in the middle, 362 ms for the slowest twentieth, 11 readings a second.
-A picture is worked on for 94 ms, of which the network needs 61 ms for one hand; the smoothing and the drawn hand's springs add about 33 ms. While Live hands was on, Stage drew 30
-pictures a second instead of 59. On a badly overloaded computer it was 330 to 460 ms, and Google's own program was just as slow there. Not in these numbers: the webcam, and one or two frames
-until the hand is on the wall.
-On a slow computer the hands are looked at in turns. The view always says how many readings a second there are and how old a reading is
-when it is drawn; if the hands trail behind, close other programs first.
-A webcam's own delay comes on top.
+The recognition runs in a process of its own, so that the show does not wait for it. The whole way through the real Stage is measured by `tools/eval/livehands_delay.py`: from a picture's
+arrival until the drawn fingers are half way. The aim is 150 ms at most, and no more than 2 pictures a second lost by the show. **Neither is reached yet.** On a quiet laptop (i9-10885H, one run
+each, 1920 x 1080):
+
+| | the drawn fingers are half way after, middle / slowest twentieth | Stage draws, without / with Live hands |
+|---|---|---|
+| with Google's program (`pip install mediapipe`, a source checkout only) | 203 / 313 ms | 59 / 54 a second |
+| with OpenCV, as the Windows setup file brings it | 304 / 389 ms | 59 / 58 a second |
+
+For the same two networks and two hands, Google's program needs 39 ms on one processor core, OpenCV about 110 ms on two. Stage takes the quicker one that is there. On an overloaded computer
+both are far slower. The view always says how many readings a second there are and how old a reading is when it is drawn; if the hands trail behind, close other programs first. Not in these
+numbers: the webcam's own delay, and one or two frames until the hand is on the wall.
