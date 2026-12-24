@@ -402,7 +402,7 @@ export function updateGridLive() {
     if (text !== s.text) {
       s.text = text;
       s.now.textContent = text;
-      s.now.title = fx ? (under[s.l] || 'An effect layer: its effects change everything below it.') : muted ? 'This layer is not showing on the output (' + muted.toLowerCase() + '), even if a clip is playing.' : 'What this layer is playing, or what is cued on it.';
+      s.now.title = under[s.l] ? under[s.l] : fx ? 'An effect layer: its effects change everything below it.' : muted ? 'This layer is not showing on the output (' + muted.toLowerCase() + '), even if a clip is playing.' : 'What this layer is playing, or what is cued on it.';
       s.now.classList.toggle('fxlabel', fx);
       s.now.classList.toggle('playing', !fx && !muted && text.includes('Playing'));
       s.now.classList.toggle('muted', !!muted);

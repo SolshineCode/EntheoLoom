@@ -6,7 +6,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from stage.mapping import room_layers as L  # noqa: E402
+from test_stage_panel_static import browser, fresh, open_panel, post  # noqa: E402,F401
 
 
 def draw(clip="clip-1", opacity=1.0, uid=None, **more):
@@ -114,3 +116,25 @@ def test_the_panel_says_it_in_one_plain_sentence(tmp_path):
     (tmp_path / "t.js").write_text("import { belowWords } from './below.js'; console.log(JSON.stringify([belowWords({ below: [[2, 1, 'blocks'], [3, 0, 'figures']] }), belowWords({}), belowWords(undefined)]));")
     got = json.loads(subprocess.run([node, "t.js"], cwd=tmp_path, capture_output=True, text=True, check=True).stdout)
     assert got == [{"2": "Lies under the room look in layer 2: films go onto the walls first.", "3": "Lies under the figures in layer 1: films go onto the walls first."}, {}, {}]
+
+
+def test_browser_the_cell_and_its_strip_say_that_a_film_lies_under_a_look(browser, fresh):  # noqa: F811
+    import os
+    d = fresh()
+    page, bad = open_panel(browser, d["url"])
+    mark = '.cell[data-l="1"][data-c="0"].playing'
+    post(d["port"], "/api/cmd", [dict(cmd="launch_cell", deck=0, layer=1, column=0, unit="now")])
+    page.wait_for_selector(mark, timeout=8000)
+    assert page.locator(".lies-below").count() == 0
+    d["mock"].mapping.room.below = ((1, 0, "blocks"),)
+    page.wait_for_selector(mark + ".lies-below", timeout=8000)
+    said = "Lies under the room look in layer 1: films go onto the walls first."
+    assert page.locator(mark).get_attribute("data-warn") == said
+    assert page.locator('.strip[data-l="1"] .snow').inner_text().startswith(said)
+    assert page.locator('.strip[data-l="1"] .snow').get_attribute("title") == said
+    if os.environ.get("ROOM_SHOTS"):
+        page.locator("#grid").screenshot(path=str(Path(os.environ["ROOM_SHOTS"]) / "lies_below.png"))
+    d["mock"].mapping.room.below = ()
+    page.wait_for_function("!document.querySelector('.lies-below')", timeout=8000)
+    assert page.locator(mark).get_attribute("data-warn") is None and not bad, bad
+    page.close()
