@@ -222,10 +222,14 @@ def test_hands_touch_with_their_fingertips_and_the_scene_hears_of_it(eng):
     eng.go(frames=120)
     eng.go(F("fire", rule="r1", where="wall"))
     seen = []
-    for _ in range(420):                                                 # the hands go into the wall, and one comes out where it can reach
+    for _ in range(1500):                                                # the hands go into the wall, and one comes out where it can reach; that is thought out in a thread, which takes real time
+        if seen:
+            break
+        time.sleep(0.004)
         eng.go(frames=1)
         seen += [m for m in shown(eng)[0]["show"].marks if m.age == 0.0]
     assert seen and all(m.how == "knock" and m.answer == "glow" and 0 < m.x < 1 for m in seen)
+    assert all(t.play.threaded for t in shown(eng)[0]["show"].troupes.values())           # on the wall nobody waits for the thinking
 
 
 def test_said_changed_and_dropped_in_words(eng):
@@ -304,3 +308,9 @@ def test_a_cast_reaches_the_hands_in_the_grid_and_a_gesture_brings_no_second_pai
     assert len(eng.mapping.room.cells.hands()) == 1
     eng.go(dict(cmd="mudra", names=["gyan"]), frames=3)
     assert eng.comp.bank.base("room_hands") < 0.5 and errors(eng) == []
+
+
+def test_the_tab_hears_what_no_arm_can_do(eng):
+    eng.figures.player.troupes["hands"] = type("T", (), dict(cannot={"r1": "No arm could reach the pot from the wall like this", "gone": "x"}))()
+    eng.figures.player.scene = dict(eng.figures.player.scene, rules=[dict(id="r1")])
+    assert eng.figures.player.cannot() == {"r1": "No arm could reach the pot from the wall like this"}

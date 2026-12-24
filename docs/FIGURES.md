@@ -48,6 +48,10 @@ A figure does one thing at a time. If a rule comes while it is busy, it waits up
 
 **Break through onto the next scene** is special: on the wall, the next column of your grid follows behind a wall of blocks.
 
+## Hands take their time (on trial)
+
+Between two touches the hands wait in the wall. For each thing the arm comes out where a real arm could reach it, touches it on the beat and goes back. That takes a few seconds, so give hands a rule every 4 bars or more; what comes too quickly is left out. If no arm could reach a thing like that, the tab says so.
+
 ## On a key or a pad
 
 Tap the moment in a sentence and choose **Key 1** to **Key 5**. The rule then waits until you press that key on this tab. To use a pad of a controller, right-click the button (hold it on a touch screen) and choose **Learn MIDI**.

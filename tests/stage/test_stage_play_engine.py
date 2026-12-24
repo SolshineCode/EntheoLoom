@@ -126,6 +126,40 @@ def test_a_hand_comes_out_of_the_wall_where_it_can_reach_and_then_knocks_on_a_be
     assert hits and abs(hits[0] - round(hits[0])) < 0.12, hits
 
 
+def _touches(room, scene, bpm, seconds):
+    """[(act that was cued, the beat of its cue)], [(how, beat) of what the hands touched]."""
+    from stage.mapping import blocks, facing
+    space, p, cues, touched = facing.Space(blocks.flat(room.output)), Player(Sc.clean(scene)), [], []
+    for i in range(seconds * 60):
+        b = i / 60 * bpm / 60
+        f = p.frame(b, 1 / 60, dict(level=0.6), room, space=space)
+        d = f.figures[0].doing
+        if d is not None and (d.act, d.start) not in cues:
+            cues.append((d.act, d.start))
+        touched += [(m, b) for m in f.marks if m.age == 0.0]
+    return cues, touched
+
+
+@pytest.mark.parametrize("bpm", [120, 150])
+def test_every_knock_that_there_is_time_for_happens(room, bpm):
+    """An arm takes longer than the rule lasts: the cue waits for it, again and again, not only the first time."""
+    cues, touched = _touches(room, dict(figures=[dict(kind="hands")], rules=[dict(act="knock", to=dict(kind="wall"), when=dict(on="bars", every=8), beats=4, answer="glow")]), bpm, 60)
+    done = [any(b0 < b < b0 + 32 for _, b in touched) for _, b0 in cues[:-1]]
+    assert len(done) >= 2 and all(done), (cues, [b for _, b in touched])
+    assert all(m.answer == "glow" for m, _ in touched)                                    # also when the touch comes after the rule is over
+
+
+def test_two_rules_that_follow_each_other_quickly_both_get_their_turn(room):
+    _, touched = _touches(room, dict(figures=[dict(kind="hands")], rules=[dict(id="a", act="knock", to=dict(kind="wall"), when=dict(on="bars", every=2), beats=4),
+                                                                           dict(id="b", act="stroke", to=dict(kind="leaf"), when=dict(on="after", rule="a"), beats=4)]), 140, 60)
+    assert {"knock", "pluck"} <= {m.how for m, _ in touched}, {m.how for m, _ in touched}
+
+
+def test_light_is_cast_once_the_hands_are_out(room):
+    _, touched = _touches(room, dict(figures=[dict(kind="hands")], rules=[dict(act="cast", when=dict(on="bars", every=4), beats=6)]), 120, 12)
+    assert sum(m.how == "cast" for m, _ in touched) >= 2
+
+
 def test_two_players_do_the_same(room):
     s = Sc.clean(copy.deepcopy(Sc.READY["peekaboo"]))
     a, b = (play(Player(s), room, 32) for _ in range(2))

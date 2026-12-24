@@ -353,6 +353,7 @@ function keepIn(at) {
       return btn(s ? (mine ? '☺' : '■') : String(c + 1), () => { closePopover(); send('keep', { deck, layer: i, column: c }); }, 'sq', { disabled: !!s && !mine, title: s ? (mine ? 'Replace the scene ' + s.name + ' here' : 'Taken by ' + s.name) : 'Layer ' + l.name + ', column ' + (c + 1) }); })))));
 }
 
+let cannot = '{}';
 function note(text) { el.note.textContent = text; }
 function paint() {
   if (!D || !open) return;
@@ -453,6 +454,8 @@ export function initFigures(page) {
     const bad = (live.errors || []).filter((e) => e.cmd === 'figures').pop();             // a sentence that was not understood: said where it was typed
     if (bad && bad.id !== errId) { errId = bad.id; if (asked) { asked = ''; saidId = bad.id; el.said.textContent = String(bad.error).replace(/^figures: /, '') + (/size|larger|smaller|colour/i.test(el.say.value) ? ' Size and colour are also under More.' : ''); } }
     if (f.text !== sig) { sig = f.text; load(); }
+    const cant = JSON.stringify(f.cannot || {});
+    if (cant !== cannot) { cannot = cant; const w = Object.values(f.cannot || {})[0]; if (w) note(w + '. Choose another thing, or let a fairy or a small light do it.'); }
     for (const li of el.rules.querySelectorAll('.rule')) li.classList.toggle('now', !!f.now && Object.values(f.now).some((x) => x && x.rule === li.dataset.rule));
   });
 }

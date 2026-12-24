@@ -388,6 +388,8 @@ class Desk:
         out = dict(rev=self.rev, text=self.text[0], waiting=self.waiting(), wall=self.on_wall(), ideas=len(self.ideas))
         if self.show is not None:
             out["now"] = self.player.state()
+            if self.player.cannot():
+                out["cannot"] = self.player.cannot()
         if self.touched > 0 or out["wall"]:                             # somebody uses it: helpers may know what it says
             out["lines"] = [x[:140] for x in self.lines()[:8]]
         return out

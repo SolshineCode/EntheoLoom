@@ -210,7 +210,8 @@ class Player:
                 mine = [d for d in out if d.kind == kind]
                 told = self.troupes[kind].step(mine, things, dt, sig or {}, space, beat)
                 for t in told if getattr(self.troupes[kind], "own_touches", False) else ():
-                    answer = mine[0].doing.answer if mine[0].doing is not None else "own"
+                    doing = getattr(self.troupes[kind], "cue", None) or mine[0].doing      # a touch may come after its rule is over
+                    answer = doing.answer if doing is not None else "own"
                     if answer != "none" and t.thing is not None:
                         touches.append(Touch(t.thing, t.x, t.y, t.how, t.much, mine[0].id, 0.0, answer))
         self.marks = [m._replace(age=m.age + dt) for m in self.marks if m.age + dt < LASTS] + touches
@@ -250,6 +251,10 @@ class Player:
         ph, s = math.tau * o.seed, 0.10 * o.big
         o.life = min(o.life + dt, 1.0)
         o.at = r._replace(x=r.x + s * math.sin(0.55 * beat + ph) * o.life, y=r.y + s * math.sin(0.8 * beat + 2 * ph) * o.life, yaw=r.yaw + 0.25 * math.sin(0.31 * beat + ph) * o.life)
+
+    def cannot(self):
+        """{rule: words}: what was asked of a figure and it cannot do here."""
+        return {r: w for t in self.troupes.values() for r, w in getattr(t, "cannot", {}).items() if any(x["id"] == r for x in self.scene["rules"])}
 
     def state(self):
         """For the panel: what each figure does now."""

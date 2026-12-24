@@ -1112,7 +1112,7 @@ class Transport:
             return player
         things, space, mapped = self.figures_room()
         if player is None:
-            player = _figures.Player(slot.figures)
+            player = _figures.Player(slot.figures, live=True)     # what takes long is thought out beside the show
         elif player.scene is not slot.figures and player.scene != slot.figures:
             player.load(slot.figures)
         f = player.frame(self.beat, dt, sig, things, events, self.bar_len, scale=draw["gen"].get("size", 1.0), space=space)

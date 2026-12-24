@@ -19,6 +19,8 @@ SPREAD = np.r_[0.05, 0.1, 0.05, np.tile([0.04, 0.06, 0.04], 4), 0.95, 1.15, 0.0,
 _KEYS = [(0, np.array([0.0, 1.0, 0.0, 1.0])), (0, np.array([0.0, 7.0, 0.0, 1.0]))] + [(H._TB[j], H._TP[j]) for j in range(5)]      # wrist, palm, fingertips
 
 
+KEEP = 9.0                          # seconds a cue is kept while the hands still do something else
+REST = 40.0                         # seconds without a cue after which the hands come out by themselves again
 SLOW = 1 / 35                       # seconds from frame to frame
 
 
@@ -64,6 +66,8 @@ class Troupe:
         self.spb, self.was, self.greet, self.doing, self.away = 0.5, None, 0.0, None, [0.0, 0.0]
         self.new = self.shown = None                                  # (bodies, holes): the newest, and what is seen
         self.half, self.later, self.since, self.draft = False, [], 0.0, None
+        self.todo, self.cue, self.idle, self.cannot = None, None, REST, {}      # the cue that waits, the one that is done now, seconds since the last; rule: why no arm can do it
+        self.waited, self.casts, self.map = 0.0, False, None
         self.play.threaded = False                                     # a scene is the same every time, also when it is made faster than time
         self.hands.live, self.mudras = self._live, M.Player()
         self.hands.show = self.mudras.tell
@@ -138,43 +142,24 @@ class Troupe:
         self.hue, self.look = [d.hue, (d.hue + 0.42) % 1.0], d.look
         get = lambda k: min(max(float(sig.get(k) or 0.0), 0.0), 1.0)
         extra = []
-        busy = d.doing is not None and d.doing.act in DO and any(o.told is not None for o in h.each)      # a mudra first ends calmly, then the hands do the next thing
-        new = d.doing is not None and not busy and (d.doing.rule, d.doing.start) != self.seen
-        if new and d.doing.act in DO:                                  # which hand; it first comes out of the wall
-            thing = room.things.all[d.doing.n - 1] if d.doing.n else None
-            side = thing.centre[0] / room.output[0] - 0.5 if thing is not None and thing.hides else 0.0
-            hand = 1 if not self.pair or side > 0.06 else 0 if side < -0.06 else play.turn      # the one that is on that side
-            for p in play.plans.values():                              # it is told something else now: first it goes back
-                play._break_off(p)
-            play.clear = {0, 1}                                        # hands that moved freely go into the wall: for each thing the arm comes out where it can reach it as an arm does
-            key = d.doing.rule, d.doing.start
-            if self.draft is None or self.draft[0] != key:             # how an arm can do that is worked out meanwhile
-                self.draft = key, play._think_of(play._first_of, DO[d.doing.act], thing, room.things, (hand, 1 - hand) if self.pair else (hand,), space, h)
-            if play.plans or self.greet > 0.01 or any(o.x[18] > 0.03 for o in h.each) or play.threaded and not self.draft[1].done():
-                new = False
-        elif not play.plans and not busy:
-            play.clear = set()
-        if new:
+        if d.doing is not None and (d.doing.rule, d.doing.start) != self.seen:
             self.seen = d.doing.rule, d.doing.start
             self.doing = d.doing
             if d.doing.act in DO:
-                self.away = [0.0, 0.0]
-                if d.doing.act != "throw" or self.pair:
-                    play.next = None
-                    hit = beat + P.COME / self.spb
-                    got = self.draft[1].result() if self.draft[1].exception() is None else None
-                    if got is not None:                                # what no arm could do is left out
-                        play._begin(DO[d.doing.act], thing, math.ceil(hit - 1e-6), got[0], room.things, space, h, got[1])
-                    if not self.pair:
-                        play.turn = 1
-            elif d.doing.act == "cast":
-                h.cast()
-                w = [x for x in room.walls] or list(room.all)
-                for o, b, m, _ in (self.hands._tips or ((), None))[0]:
-                    x, y = H.palms([(b, m)], space)[0]
-                    on = room.top(x * room.output[0], y * room.output[1]) or (w[0] if w else None)
-                    if on is not None:
-                        extra.append(SimpleNamespace(thing=on.id, x=x, y=y, how="cast", much=1.0))
+                self._cue(d.doing)
+            self.casts = d.doing.act == "cast"
+        if self.casts and (d.doing is None or d.doing.act != "cast"):
+            self.casts = False
+        if self.casts and all(o.x[18] > 0.85 for o in (h.each if self.pair else h.each[1:])):      # out of the wall first
+            self.casts, self.cue = False, d.doing
+            h.cast()
+            w = [x for x in room.walls] or list(room.all)
+            for o, b, m, _ in (self.hands._tips or ((), None))[0]:
+                x, y = H.palms([(b, m)], space)[0]
+                on = room.top(x * room.output[0], y * room.output[1]) or (w[0] if w else None)
+                if on is not None:
+                    extra.append(SimpleNamespace(thing=on.id, x=x, y=y, how="cast", much=1.0))
+        self._act(dt, room, space, beat, d)
         held = d.doing.act[6:] if d.doing is not None and d.doing.act.startswith("mudra_") else None
         if (held,) != self.mudras.names and (held or self.mudras.names):    # calmly in, whole, calmly out
             self.mudras.play([held] if held else [])
@@ -184,8 +169,49 @@ class Troupe:
         self._apart(dt, space, room.output[0])
         play.frame(dt, dict(at=beat, spb=self.spb))
         h.frame(dict(self.room.values), dt, get("level"), max(get("low"), 0.8 * get("kick")))
-        new, touches.new = touches.new + extra, []
-        return new
+        got, touches.new = touches.new + extra, []
+        return got
+
+    def _cue(self, doing):
+        """An act takes an arm longer than most rules last: it waits here until the hands are back. One waits at most, the newest; but not the same thing again before another."""
+        now = self.cue.rule if self.cue is not None and self.play.plans else None
+        if self.todo is None or doing.rule != now or self.todo.rule == now:
+            self.todo, self.waited, self.map = doing, 0.0, self.room.things.now
+        self.idle = 0.0
+
+    def _act(self, dt, room, space, beat, d):
+        """The hands wait in the wall between the things they touch: for each the arm comes out where it can reach it as an arm does."""
+        h, play = self.hands, self.play
+        self.idle, self.waited = self.idle + dt, self.waited + dt
+        if self.todo is not None and (self.waited > KEEP and not play.plans or self.map is not room.things):      # too old, or the numbers of things mean others now
+            self.todo = None
+        self.map = room.things
+        free = d.doing is not None and (d.doing.act in ("wave", "cast") or d.doing.act.startswith("mudra_"))
+        if free:                                                       # what touches just now goes back first
+            for p in play.plans.values():
+                play._break_off(p)
+        play.clear = {0, 1} if (self.todo is not None or self.idle < REST) and not free else set()
+        if self.todo is None or free:
+            return
+        t = self.todo
+        thing = room.things.all[t.n - 1] if t.n and t.n <= len(room.things.all) else None
+        if self.draft is None or self.draft[0] is not t or self.draft[1] is not room.things:      # how an arm can do that is worked out meanwhile
+            side = thing.centre[0] / room.output[0] - 0.5 if thing is not None and thing.hides else 0.0
+            hand = 1 if not self.pair or side > 0.06 else 0 if side < -0.06 else play.turn      # the one that is on that side
+            self.draft = t, room.things, play._think_of(play._first_of, DO[t.act], thing, room.things, (hand, 1 - hand) if self.pair else (hand,), space, h) if self.pair or t.act != "throw" else None
+        got = self.draft[2]
+        if play.plans or self.greet > 0.01 or any(o.told is not None or o.x[18] > 0.03 for o in h.each) or got is not None and play.threaded and not got.done():
+            return
+        self.todo, self.cue, self.away = None, t, [0.0, 0.0]
+        ready = got.result() if got is not None and got.exception() is None else None
+        if ready is None:                                              # what no arm could do is left out, and the tab says so
+            self.cannot[t.rule] = f"No arm could reach {(thing.name or thing.kind) if thing is not None else 'that'} from the wall like this"
+            return
+        self.cannot.pop(t.rule, None)
+        play.next = None
+        play._begin(DO[t.act], thing, math.ceil(beat + P.COME / self.spb - 1e-6), ready[0], room.things, space, h, ready[1])
+        if not self.pair:
+            play.turn = 1
 
     def far(self):
         return self.space

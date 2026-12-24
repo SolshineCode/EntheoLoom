@@ -202,7 +202,7 @@ READY = dict(
                  (dict(on="after", rule="r1"), "wisp", "hide", _any, 4, "none")),
     visit=_scene("A visit", [dict(kind="fairy", id="fairy"), dict(kind="wisp", id="wisp")], (dict(on="bars", every=8), "fairy", "land", dict(kind="ledge"), 12, "glow"),
                  (dict(on="after", rule="r1"), "fairy", "peek", _leaf, 6, "tremble"), (dict(on="bars", every=4), "wisp", "circle", dict(kind="any"), 8, "none"), (dict(on="quiet"), "fairy", "sleep", dict(kind="ledge"), 24, "glow")),
-    hands=_scene("Curious hands", [dict(kind="hands")], (dict(on="bars", every=4), "hands", "knock", dict(kind="wall"), 8, "ripple"), (dict(on="after", rule="r1"), "hands", "stroke", _leaf, 8, "tremble"),
+    hands=_scene("Curious hands (trial)", [dict(kind="hands")], (dict(on="bars", every=4), "hands", "knock", dict(kind="wall"), 8, "ripple"), (dict(on="after", rule="r1"), "hands", "stroke", _leaf, 8, "tremble"),
                  (dict(on="sometimes", every=6), "hands", "drum", dict(kind="ledge"), 8, "glow"), (dict(on="drop"), "hands", "cast", None, 4, "ripple")),
     greeting=_scene("Good evening", [dict(kind="hand"), dict(kind="fairy")], (dict(on="start"), "hand", "wave", None, 6, None), (dict(on="bars", every=8), "hand", "wave", None, 6, None), (dict(on="bars", every=4), "fairy", "peek", _leaf, 6, "tremble")),
     lanterns=_scene("Three lights", [dict(kind="wisp", id="one", hue=0.08), dict(kind="wisp", id="two", hue=0.45, size=0.8), dict(kind="wisp", id="three", hue=0.78, size=0.65)], (dict(on="bars", every=2), "one", "fly", _any, 4, "none"),
