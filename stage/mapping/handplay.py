@@ -313,7 +313,7 @@ class Plan:
         X, _ = spot(space, r.x, r.y, self.root.wall)
         skin = 0.0 if r.tip == 5 else 0.45                             # the bone ends inside the finger
         g = SLIM + (r.goal - SLIM) * turn
-        g[:15] = unhooked(g, max(_smooth((-s - 0.05) / 0.7), _smooth((s - self.last - LINGER) / 0.7)))      # no finger is hooked on the way; at the touch itself the pose is the act's own
+        g[:15] = unhooked(g[:15], max(_smooth((-s - 0.05) / 0.7), _smooth((s - self.last - LINGER) / 0.7)))      # no finger is hooked on the way; at the touch itself the pose is the act's own
         g[16], g[17] = min(max(g[16], -0.98 * A.BEND), 0.98 * A.BEND), min(max(g[17], -0.95 * A.SIDE), 0.95 * A.SIDE)
         return g, Shot(self.root, X + self.root.n * ((r.out * LONG + skin) * self.root.k), r.tip, turn, slide)
 

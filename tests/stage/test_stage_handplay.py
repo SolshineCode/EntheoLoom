@@ -64,6 +64,7 @@ def test_the_drawn_fingertip_is_on_the_thing_when_it_touches_and_on_the_beat(do,
             near = min(math.hypot(f[0] - x, f[1] - y) for k, f in enumerate(tips) if k % 5 == 1)
             got.append((s.beat - beat, near, name, sid))
     run(s, 28, look)                                                    # an act takes 6 to 8 s, from the wall and back into it
+    assert s.r.play.error == ""
     assert len(got) >= 3, "it plays"
     assert all(-1e-9 <= late < 0.07 for late, *_ in got), "on the beat, to a frame"
     assert max(near for _, near, *_ in got) < 1.0, "to a pixel"
