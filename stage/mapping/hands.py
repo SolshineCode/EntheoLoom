@@ -464,9 +464,9 @@ class Hands:
             root, wall = space.wall_at(gesture[0] + at[0], gesture[1] + v["room_hand_y"] + at[1])
             long_ = scale * v["room_hand_big"] * space.half(root)
             F, k1 = space.looks(root, "viewer", wall).T, long_ / LONG
+            k1 /= 1.0 + 0.9 * long_ * at[2] / _long(space.eye - root)       # as large as asked for where it stands: the hands and the way between them alike, or what touches would not
             to = F @ rel[:3, :3] @ bones(np.append(np.zeros(16), o.x[16:18]))[0, 0, :3, :3].T
             m[:3, :3] = _straight(m[:3, :3] / k * (1 - firm) + to * firm) * (k + (k1 - k) * firm)
-            k1 /= 1.0 + 0.9 * long_ * at[2] / _long(space.eye - root)       # as large as asked for where it stands
             there = root + F[:, 2] * long_ * at[2] + F @ rel[:3, 3] * k1
             m[:3, 3] += (there + (1 - come) * (root - F[:, 2] * 1.3 * long_ - there) - m[:3, 3]) * firm
         return m

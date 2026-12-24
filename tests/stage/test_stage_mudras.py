@@ -115,6 +115,39 @@ def test_hands_that_belong_together_touch_in_the_room_from_every_place(eye):
         assert apart(a, b) < 0.35, (name, apart(a, b))
 
 
+def test_in_dhyana_the_thumbs_meet_tip_to_tip_and_make_an_oval_one_sees():
+    """That is the very point of the gesture: not one thumb laid on the other."""
+    import json
+    from pathlib import Path
+    have = json.loads((Path(MU.__file__).parent / "mudras.json").read_text(encoding="utf-8"))
+    ends, rise, ring = [], [], []
+    for name, rel in zip(("dhyana", "dhyana_left"), have["_pairs"]["dhyana"]):
+        b, m = H.bones(np.array(have[name])[None])[0], np.array(rel).reshape(4, 4)
+        at = lambda bone, where: (m @ b[bone] @ np.append(where, 1.0))[:3]
+        root, knuckle, joint, tip = at(2, H.THUMB["root"]), at(2, H.THUMB["knuckle"]), at(3, H.THUMB["joint"]), at(4, H.THUMB["tip"])
+        ends.append(tip + 0.55 * (tip - joint) / np.linalg.norm(tip - joint))      # so far the skin reaches beyond the bone
+        rise.append(np.degrees(np.arctan2(tip[1] - knuckle[1], abs(tip[0] - knuckle[0]))))
+        ring.append([root, knuckle, joint, tip])
+    assert np.linalg.norm(ends[0] - ends[1]) < 0.8, "half a finger's width"
+    assert abs(rise[0] - rise[1]) < 15 and min(rise) > 8, rise
+    assert abs(ends[0][0] + ends[1][0]) < 3.0, "over the middle of the palms"
+    p = np.array(ring[0] + ring[1][::-1])
+    n = 0.5 * sum(np.cross(p[i] - p.mean(0), p[(i + 1) % 8] - p.mean(0)) for i in range(8))
+    assert abs(n[2]) > 0.8 * np.linalg.norm(n) and np.linalg.norm(n) > 40, "seen from the front it is wide open"
+
+
+@pytest.mark.parametrize("name", ["anjali", "dhyana", "dharmachakra"])
+def test_two_hands_stand_to_each_other_in_the_room_as_the_gesture_says(name):
+    """As far apart, measured in their own size, or what touches in the gesture would not touch on the wall."""
+    import json
+    from pathlib import Path
+    told = [np.array(m).reshape(4, 4) for m in json.loads((Path(MU.__file__).parent / "mudras.json").read_text(encoding="utf-8"))["_pairs"][name]]
+    s, _, space, _ = world(name)
+    (_, a), (_, b) = s.hands.bodies(space)
+    want, got = np.linalg.norm(told[1][:3, 3] - told[0][:3, 3]), np.linalg.norm(b[:3, 3] - a[:3, 3]) / np.linalg.norm(a[:3, 1])
+    assert abs(want - got) < 0.1, (want, got)
+
+
 def test_the_hand_that_a_gesture_does_not_need_leaves_nothing_on_the_wall():
     for name in ("karana", "abhaya", "varada", "gyan"):
         s, p, space, _ = world(name)
