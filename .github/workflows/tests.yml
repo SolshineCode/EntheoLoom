@@ -1,7 +1,7 @@
-# THROWAWAY: one test twenty times, on two states. A build machine has no graphics card: Mesa's software OpenGL stands in for one. The few tests that
+# Every test, in twelve parts side by side. A build machine has no graphics card: Mesa's software OpenGL stands in for one. The few tests that
 # need a real card are marked `real_card`, skip themselves here and are listed in CONTRIBUTING.md: run those on a person's computer before a
 # merge. Nothing here can change the repository.
-name: One test twenty times
+name: Whole test suite
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: loop-${{ github.ref }}
+  group: tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["ad0db5d4ae5deaca51aec656ec8a2d62df2c4e41", "241cd0597bd4304a9ee03244de0dca2516b83a39"]        # with the picture check, and without
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     env:
       GALLIUM_DRIVER: llvmpipe
       LP_NUM_THREADS: "4"
@@ -31,7 +31,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ matrix.part }}
       - name: Install the packages and software OpenGL
         shell: pwsh
         run: |
@@ -65,10 +64,5 @@ jobs:
         shell: pwsh
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force   # the desktop is 1024 x 768 at first, and no window is larger than it
-          $bad = 0
-          foreach ($n in 1..20) {
-            .venv\Scripts\python -m pytest -q --tb=line tests/stage/test_stage_panel_static.py::test_browser_add_video_cancel_during_upload_and_while_running
-            if ($LASTEXITCODE) { $bad++ }
-          }
-          "RESULT: $bad of 20 failed"
-          exit 0
+          $files = .venv\Scripts\python -c "import pathlib; f = sorted(p.as_posix() for p in pathlib.Path('tests').rglob('test_*.py')); print('\n'.join(f[${{ matrix.part }}::12]))"
+          .venv\Scripts\python -m pytest -q -rfs --durations=8 $files
