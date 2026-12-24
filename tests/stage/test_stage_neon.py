@@ -501,6 +501,13 @@ def test_the_fingers_of_two_hands_do_not_tangle(room):
     assert len(free) > 60 and (np.array(free) < 0).mean() < 0.03 and min(free) > -0.02, (min(free), np.median(free))
 
 
+def test_open_palms_look_at_the_viewer_for_a_good_part_of_sixteen_bars():
+    seen = []
+    for v, s, space, (bodies, _, _) in sixteen_bars(every=15):
+        seen += [F.readable(-(m @ b[0])[:3, 2], m[:3, 3], space.eye) < 60 for b, m in bodies]
+    assert 0.28 < np.mean(seen) < 0.75, "and they hang in between, or a raised hand would say nothing"
+
+
 def test_the_lines_of_a_hand_run_on_over_the_corner_of_the_room(ctx):  # noqa: F811
     """How close they lie is measured between neighbouring pixels: also there, where the next wall begins."""
     from stage.mapping import blocks as B
