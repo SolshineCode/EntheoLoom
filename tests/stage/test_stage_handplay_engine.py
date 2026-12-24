@@ -26,6 +26,7 @@ def furnished(env):  # noqa: F811
 
 def test_switched_on_asked_and_chosen_by_one_command(env):  # noqa: F811
     m = furnished(env)
+    m.room.play.threaded = False                                         # this test runs faster than time
     send(env, dict(cmd="hands_play", on=True, do="knock", at="back wall"))
     base = env.comp.bank.base
     assert base("room_play") == 1.0 and base("room_on") == 1.0 and base("room_kind") == 6.0 and errors(env) == []
@@ -33,6 +34,7 @@ def test_switched_on_asked_and_chosen_by_one_command(env):  # noqa: F811
         run(env)
         if m.room.play.log:
             break
+    assert m.room.play.log, (m.room.play.error, m.room.play.plans, m.room.play.asked, [o.x[18] for o in m.room.sweeps.hands.each])
     assert m.room.play.log[0][1] == "knock" and m.room.play.log[0][2] == 1
     assert "hands play with the room" in m.packet()["facing"] and "Back wall" in m.packet()["facing"]
     send(env, dict(cmd="hands_play", things=["pot", "small leaf"]))
