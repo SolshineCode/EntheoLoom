@@ -9,6 +9,7 @@ Black strokes become lines, along their middle. Large black areas become outline
 A drawing in light strokes on black works the same way round. A picture without strokes, a photo or flat colours, gives the edges in it.
 
 The tubes are drawn from curves, not from the picture's own pixels: they have the same width everywhere and no steps, at any size."""
+import functools
 import math
 from typing import NamedTuple
 
@@ -180,14 +181,30 @@ def _bridged(curves, gap, reach):
             del curves[j]
 
 
-def _once(curves, size, near, least):
-    """A line that runs along another, longer one closer than `near` is taken out there; what is left of it ends on the other one."""
+def _around(edges, unit):
+    """The outlines of the things that the edges enclose, always closed: whatever the picture's border cannot reach without crossing an edge."""
+    import cv2
+    h, w = edges.shape
+    r = max(int(3 * unit), 1)
+    wall = cv2.dilate(np.pad(edges.astype(np.uint8), r + 2), _ell(2 * r + 1))      # small breaks in an edge are closed
+    out = 1 - wall
+    seen = out.copy()
+    cv2.floodFill(seen, None, (0, 0), 2)
+    inside = cv2.erode((seen != 2).astype(np.uint8), _ell(2 * r + 1))
+    inside = cv2.morphologyEx(inside, cv2.MORPH_OPEN, _ell(9 * unit))              # a line that hangs on it is no part of it
+    got, _ = cv2.findContours(inside, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    return [(c[:, 0].astype(float) - (r + 2), True) for c in got if cv2.contourArea(c) > 0.004 * w * h]
+
+
+def _once(curves, size, near, least, before=()):
+    """A line that runs along another, longer one closer than `near` is taken out there; what is left of it ends on the other one. before: curves that come before all
+    others, however long those are: nothing is taken out of them."""
     import cv2
     w, h = size
     long_ = lambda p: float(np.hypot(*np.diff(p, axis=0).T).sum())
     turn = np.zeros((h, w, 2), np.float32)                                 # which way the lines that are there already run: twice the angle, so that both ways are the same
     out = []
-    for p, closed in sorted(curves, key=lambda c: -long_(c[0])):
+    for number, (p, closed) in enumerate([*before, *sorted(curves, key=lambda c: -long_(c[0]))]):
         p = _even(p, closed)
         n = len(p)
         q = np.roll(p, -3, 0) - np.roll(p, 3, 0) if closed else np.gradient(p, axis=0)
@@ -195,7 +212,7 @@ def _once(curves, size, near, least):
         k = np.stack([np.cos(k), np.sin(k)], 1)
         x, y = np.clip(p.round().astype(int), 0, (w - 1, h - 1)).T
         twice = (turn[y, x] * k).sum(1) > 0.55
-        if not twice.any():
+        if number < len(before) or not twice.any():
             kept = [(p, closed)]
         else:
             if closed:
@@ -360,8 +377,9 @@ def trace(rgba, colour=None):
         found = _edges(rgb, solid, unit, None if bare else 70.0 / unit)
         if not bare:                                                       # beside a stroke it is the stroke's own side
             found &= cv2.dilate(ink, _ell(11 * unit)) == 0
-        rims = [c for c in _once(_bridged(_joined(_paths(found), max(int(9 * unit), 3)), GAP * unit, max(int(6 * unit), 3)), (w, h), (1.7 if bare else 1.0) * BESIDE * unit, 3 * LEAST * unit) if long_(c)      # (a vein in a photo has two edges, and is one line)
-                 >= (0.04 if bare else 0.06) * longer]
+        lines = _bridged(_joined(_paths(found), max(int(9 * unit), 3)), GAP * unit, max(int(6 * unit), 3))
+        near = (1.7 if bare else 1.0) * BESIDE * unit                      # (a vein in a photo has two edges, and is one line)
+        rims = [c for c in _once(lines, (w, h), near, 3 * LEAST * unit, _around(found, unit) if bare else ()) if long_(c) >= (0.04 if bare else 0.06) * longer]
     if not curves and not rims:
         raise ValueError("there are no lines or edges in this picture")
     field = _beside(rgb, known, unit) if dark else _beside(rgb, ink.astype(np.float32), unit)
@@ -467,11 +485,13 @@ class Tubes:
             else:
                 big = cv2.copyMakeBorder(sent, 0, (-h) % k + pad // k * k, 0, (-w) % k + pad // k * k, cv2.BORDER_CONSTANT)
                 small = cv2.resize(big, (big.shape[1] // k, big.shape[0] // k), interpolation=cv2.INTER_AREA)
-                g = cv2.resize(cv2.GaussianBlur(small, (0, 0), s_ / k, borderType=cv2.BORDER_CONSTANT), (big.shape[1], big.shape[0]), interpolation=cv2.INTER_CUBIC)[:h, :w]
-            out += much * glow * np.maximum(g, 0) * (s / 3.2) ** 0.75
-        top = np.maximum(np.maximum(out[..., 0], out[..., 1]), out[..., 2])
-        soft = np.where(top > 0.8, 0.8 + 0.2 * (1 - np.exp(-(top - 0.8) / 0.2)), top)      # strong light bends off and keeps its colour
-        out *= (soft / np.maximum(top, 1e-6) * np.clip((soft - 0.004) / 0.012, 0, 1))[..., None]      # and the ground stays black
+                g = cv2.resize(cv2.GaussianBlur(small, (0, 0), s_ / k, borderType=cv2.BORDER_CONSTANT), (big.shape[1], big.shape[0]), interpolation=cv2.INTER_LINEAR)[:h, :w]
+            out = cv2.scaleAdd(g, much * glow * (s / 3.2) ** 0.75, out)
+        top = cv2.max(cv2.max(out[..., 0], out[..., 1]), out[..., 2])
+        k = np.clip((top - 0.004) / 0.012, 0, 1)                           # the ground stays black
+        high = top > 0.8                                                   # and strong light bends off and keeps its colour
+        k[high] = (0.8 + 0.2 * (1 - np.exp(-(top[high] - 0.8) / 0.2))) / top[high]
+        out = cv2.multiply(out, cv2.merge([k, k, k]))
         return out
 
 
@@ -494,12 +514,24 @@ def running(phase, calm=0.42):
 
 def to_rgba(light, seed=0):
     """Straight RGBA, uint8: over black it is that light, over a picture it lies on it like light. With a little noise in place of bands."""
-    top = np.clip(light.max(2), 0, 1)
-    rng = np.random.default_rng(seed)
-    al = np.floor(top * 255 + rng.random(top.shape)) * (top > 0)
-    al = np.clip(al, 0, 255)
-    col = np.clip(light / np.maximum(top, 1e-6)[..., None] * 255 + 0.5, 0, 255)
-    return np.dstack([np.where(al[..., None] > 0, col, 0), al]).astype(np.uint8)
+    import cv2
+    light = np.asarray(light, np.float32)
+    h, w = light.shape[:2]
+    top = cv2.min(cv2.max(cv2.max(light[..., 0], light[..., 1]), light[..., 2]), 1.0)
+    al = cv2.multiply(np.floor(cv2.scaleAdd(top, 255.0, _grain(h, w, seed))), (top > 0).astype(np.float32))
+    al = al.astype(np.uint8)
+    much = cv2.max(top, 1e-6)
+    col = cv2.divide(light, cv2.merge([much] * 3), scale=255.0, dtype=cv2.CV_8U)
+    out = np.empty((h, w, 4), np.uint8)
+    out[..., :3], out[..., 3] = col, al
+    out[al == 0] = 0
+    return out
+
+
+@functools.lru_cache(maxsize=2)
+def _grain(h, w, seed):
+    """Noise just below one step of brightness, the same in every frame."""
+    return (np.random.default_rng(seed).random((h, w)) * 0.9999).astype(np.float32)
 
 
 MODES = ("still", "run")
@@ -524,9 +556,18 @@ def _size(rgba, side):
 
 def frames(rgba, count, side=None):
     """The picture as neon, `count` frames of a loop in which light runs along the tubes: straight RGBA, one at a time."""
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
     tubes = Tubes(trace(rgba), _size(rgba, side))
-    for k in range(count):
-        yield to_rgba(tubes.light(running(k / count)))
+    one = lambda k: to_rgba(tubes.light(running(k / count)))
+    with ThreadPoolExecutor(4) as pool:                                     # several frames at once, given out in their order, and never many ahead
+        ahead = deque()
+        for k in range(count):
+            ahead.append(pool.submit(one, k))
+            if len(ahead) >= 6:
+                yield ahead.popleft().result()
+        while ahead:
+            yield ahead.popleft().result()
 
 
 def neonize(rgba, colour=None, side=None):

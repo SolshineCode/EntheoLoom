@@ -128,6 +128,20 @@ def test_a_line_that_joins_another_one_ends_on_it():
                 assert np.hypot(*(outer - e * 1000).T).min() < 2.5
 
 
+def test_the_outline_of_a_thing_in_a_photo_is_one_closed_line_and_its_veins_end_on_it():
+    a, leaf = leaf_photo()
+    lines = N.trace(a)
+    rings = [l for l in lines if l.closed]
+    ring = max(rings, key=lambda l: len(l.at)).at * 1000
+    rim = cv2.findContours(leaf.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0][0][:, 0]
+    d = np.hypot(*(rim[:, None] - ring[None]).transpose(2, 0, 1))
+    assert d.min(1).max() < 9 and d.min(0).max() < 9, "all round, and nowhere else"
+    for l in lines:
+        if not l.closed:
+            x, y = (l.at * 1000).round().astype(int).T
+            assert leaf[np.clip(y, 0, 699), np.clip(x, 0, 999)].mean() > 0.9, "the veins lie in the leaf"
+
+
 def test_a_leaf_in_a_photo_is_green_all_round():
     for l in N.trace(leaf_photo()[0]):
         assert (l.colour[:, 1] > 0.95).all() and l.colour[:, [0, 2]].max() < 0.75
@@ -369,6 +383,14 @@ def test_an_empty_picture_leaves_the_library_as_it_was(tmp_path):
     with pytest.raises(ValueError, match="no lines"):
         ing.ingest(saved(tmp_path, paper(200, 160)), tmp_path / "library", neon="still")
     assert not list((tmp_path / "library").rglob("*.json"))
+
+
+def test_the_frames_of_a_loop_come_in_their_order():
+    a = paper(200, 160)
+    cv2.line(a, (20, 80), (180, 80), (0, 0, 0), 4, cv2.LINE_AA)
+    got = list(N.frames(a, 9, 320))
+    t = N.Tubes(N.trace(a), (320, 256))
+    assert len(got) == 9 and all((g == N.to_rgba(t.light(N.running(k / 9)))).all() for k, g in enumerate(got))
 
 
 def test_a_ring_has_no_seam():
