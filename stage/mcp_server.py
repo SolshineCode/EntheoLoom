@@ -73,6 +73,7 @@ SAFETY_ACTIONS = ("blackout_on", "blackout_off", "freeze_on", "freeze_off")
 FLY_ACTIONS = ("state", "on", "off", "mode", "move", "stop", "reset", "idle")     # stage_fly (stage.humanfly)
 ANCHOR_ACTIONS = ("state", "place", "find", "set", "clear")                       # stage_anchors (stage.anchors)
 THEME_ACTIONS = ("state", "plan", "set", "start", "stop", "skip", "back", "hold", "release", "reorder", "record")   # stage_theme (stage.themedesk)
+SCENE_ACTIONS = ("state", "look", "save", "put", "back")                       # stage_room_scenes (stage.scenes.desk)
 FIGURE_ACTIONS = ("state", "say", "change", "drop", "set")                       # stage_figures (stage.play.desk)
 THEME_PLAN_WAIT_S = 20.0             # how long stage_theme waits for a storyboard before it says "still planning"
 THEME_POLL_S = 0.25            # ...looking at the stage's theme state this often
@@ -84,7 +85,7 @@ _CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_fr
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",
-         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_figures", "stage_fly", "stage_hands", "stage_hands_play", "stage_anchors", "stage_safety", "stage_broadcast")
+         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_figures", "stage_room_scenes", "stage_fly", "stage_hands", "stage_hands_play", "stage_anchors", "stage_safety", "stage_broadcast")
 MANUAL_SECTIONS = {"paths": "CONTROL PATHS", "commands": "COMMANDS", "effects": "EFFECTS", "generators": "GENERATORS",
                    "motions": "MOTIONS", "selections": "SELECTIONS", "timeline": "TIMELINE", "blends": "BLENDS",
                    "drivers": "DRIVERS", "examples": "EXAMPLES"}
@@ -1094,6 +1095,62 @@ class Hub:
         L.append("as data: " + json.dumps(d["scene"], separators=(",", ":")))
         return "\n".join(L)
 
+    def tool_room_scenes(self, stage=None, action="state", scene=None, main=None, name=None):
+        """Room scenes (stage.scenes): names and marks only. Their pictures and files are the person's."""
+        self.caller(tool="stage_room_scenes")
+        s = self.stage(stage)
+        if action not in SCENE_ACTIONS:
+            raise StageError("action must be one of " + ", ".join(SCENE_ACTIONS), category="invalid")
+        d = self._http(s, "/api/scenes")
+        if not isinstance(d, dict) or not isinstance(d.get("scenes"), list):
+            raise StageError("this Stage has no room scenes (an older version)")
+        if action == "state":
+            return self._scenes_text(s, d)
+        c = dict(cmd="scene_pack", op=action)
+        if action in ("save", "put", "back"):
+            self._need_live(s, f"room scenes, {action}")
+        if action == "save":
+            if not isinstance(name, str) or not name.strip():
+                raise StageError("save needs name: what the person calls it", category="invalid")
+            c["name"] = name.strip()
+        if action in ("look", "put"):
+            hit = [x for x in d["scenes"] if scene in (x["id"], x["name"])]
+            if len(hit) != 1:
+                raise StageError(f"no room scene is called {str(scene)[:60]!r}" if not hit else f"{len(hit)} room scenes are called so: use the id", category="invalid")
+            c["id"] = hit[0]["id"]
+            if main is not None:
+                if isinstance(main, bool) or not isinstance(main, int):
+                    raise StageError("main is the number of a surface, as look lists them", category="invalid")
+                c["main"] = main
+        answer, failed = self.run(s, [], extra=[c])
+        if failed:
+            raise StageError(answer)
+        end = time.monotonic() + 45.0
+        while True:                                                   # it is got ready beside the show
+            time.sleep(0.15)
+            d = self._http(s, "/api/scenes")
+            seen = d.get("look") or {}
+            if not d.get("busy") and (action != "look" or seen.get("id") == c["id"] and seen.get("n")) or time.monotonic() > end:
+                break
+        if d.get("busy"):
+            return "still getting ready; what is on the wall stays until then. Ask for state in some seconds."
+        return self._scenes_text(s, d)
+
+    @staticmethod
+    def _scenes_text(s, d):
+        L = [f"stage {s.name}: " + (f"{len(d['scenes'])} room scenes" if d["scenes"] else "no room scenes yet")]
+        for x in d["scenes"]:
+            L.append(f"- {x['name']} [{x['id']}]" + (", on this wall" if d.get("on") == x["id"] else "") + (f", made for a {x['kind']}" if x.get("kind") else "") + f", {x['layers']} layers" + (f", {x['tempo']:g} BPM" if x.get("tempo") else "") + (", private" if x["private"] else ""))
+        L += [f"said: {t}" for t in d.get("says") or []]
+        k = d.get("look")
+        if k:
+            L.append(f"the person sees a preview of [{k['id']}] in the Library:")
+            L += [f"  {t}" for t in k.get("says") or []]
+            if k.get("choices"):
+                L.append("  the main picture can go on: " + ", ".join(f"{c['id']} {c['name']} ({c['part']} %{', chosen' if c['id'] == k.get('main') else ''})" for c in k["choices"]))
+        L.append(f"back to before: {d['back']} time{'s' * (d['back'] != 1)}" if d.get("back") else "nothing to go back to")
+        return "\n".join(L)
+
     def tool_theme(self, stage=None, action="state", theme=None, chapters=None, chapter_bars=None, advance=None, planner=None, plan=None,
                    order=None, seconds=None, music=None, loop=None):
         self.caller(tool="stage_theme")
@@ -1595,6 +1652,18 @@ def build_server(hub, name="entheoloom-stage"):
         sentences, and the person sees exactly the same sentences. What you send becomes a suggestion in the panel's Figures tab until the person takes it (or goes straight into the working scene where
         they allow that). A person's own change always wins. It never puts anything on the wall: the person does that, or keeps the scene in a cell, which you can then cue like any clip. Read `state` first."""
         return guard(hub.tool_figures, stage, action, text, rule, scene, why, ctx=ctx)
+
+    @server.tool()
+    def stage_room_scenes(action: Annotated[Literal[SCENE_ACTIONS], Field(description="state: which there are and what is on; look: a preview for the person, on the shapes of this room, changes nothing; save: what is on the wall now; put: onto this room; back: to what was there before.")],
+                          stage: StageName = None,
+                          scene: Annotated[Optional[str], Field(description="look, put: its id or name, as state shows them.")] = None,
+                          main: Annotated[Optional[int], Field(description="look, put: the number of the surface that gets the main picture; leave it out and the Stage chooses.")] = None,
+                          name: Annotated[Optional[str], Field(description="save: what the person wants to call it.")] = None,
+                          ctx: Ctx = None):
+        """Room scenes: what was on the wall one evening, kept by role (main surface, walls, plants), for any other mapping. Use it when the person asks for one ("put yesterday's scene on this room",
+        "save this", "bring back what was there"). RULE: `save`, `put` and `back` only when the person asked for exactly that, since they change the whole wall; `look` first when you are not sure. They need a
+        live-allowed stage. Everything is private until the person says otherwise in the panel: you get names, never pictures or files, and you cannot give anything away."""
+        return guard(hub.tool_room_scenes, stage, action, scene, main, name, ctx=ctx)
 
     @server.tool()
     def stage_anchors(action: Annotated[Literal[ANCHOR_ACTIONS], Field(description="state, place, find, set or clear.")],

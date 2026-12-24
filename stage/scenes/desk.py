@@ -23,6 +23,7 @@ from . import pack as P
 from . import picture as V
 
 KEEP, MOST = 10, 200
+AI_OPS = ("look", "save", "put", "back", "stop")      # what an agent may do when the person asked for it; never: marks, giving away, files, renaming, deleting
 FITTING = "getting it ready for this room"
 SUFFIX = ".json"
 
@@ -85,7 +86,10 @@ class Desk:
         if fn is None:
             raise ValueError("scene_pack: op is one of " + ", ".join(n[4:] for n in dir(self) if n.startswith("_op_")))
         if (who[0] if who else None) in AI:
-            raise ValueError("room scenes are for a person so far")
+            if op not in AI_OPS or who[0] == "assistant":
+                raise ValueError("room scenes: this is for a person" + ("" if who[0] == "assistant" else f"; an agent may {', '.join(AI_OPS)}"))
+            if op == "save":
+                c = dict(c, private=True)                                # what an agent saves is private, whatever it says
         fn(c)
         self._changed()
 

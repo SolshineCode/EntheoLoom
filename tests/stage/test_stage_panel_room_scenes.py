@@ -180,3 +180,45 @@ def test_pictures_and_files_are_not_for_agents(show):
         with pytest.raises(urllib.error.HTTPError) as x:
             urllib.request.urlopen(urllib.request.Request(base + path, headers={"X-Token": TOKEN, **head}))
         assert x.value.code == 403
+
+
+def test_an_agent_puts_one_on_when_asked_and_gets_names_only(show):
+    from stage import mcp_server as ms
+    from stage.scenes.desk import AI_OPS
+    from test_stage_mcp import call, err, text_of
+    e = show["engine"]
+
+    def hub(live):
+        return ms.Hub([ms.Stage("main", f"http://127.0.0.1:{show['port']}", TOKEN, allow_live=live)], {})
+    end = time.time() + 20
+    while not e.transport.state()["playing"] and time.time() < end:
+        time.sleep(0.05)
+    say = lambda h, **k: call(h, "stage_room_scenes", dict(k, stage="main"))
+    careful, live = hub(False), hub(True)
+    assert "no room scenes yet" in text_of(say(careful, action="state"))
+    for k in (dict(action="save", name="One"), dict(action="back")):
+        assert err(say(careful, **k))                                                     # not without leave
+    r = say(live, action="save", name="One")
+    assert not err(r) and "One [one], on this wall, made for a cloth" in text_of(r) and "private" in text_of(r)
+    e.submit(dict(cmd="surf", op="replace", surfaces=testroom.surfaces((1280, 800))), source="panel")
+    time.sleep(0.5)
+    before = [s["source"] for s in e.mapping.outputs[0].set.surfaces]
+    r = say(careful, action="look", scene="One", main=3)
+    assert not err(r) and "3 Cloth (8 %, chosen)" in text_of(r), text_of(r)
+    assert [s["source"] for s in e.mapping.outputs[0].set.surfaces] == before and err(say(careful, action="put", scene="One"))
+    r = say(live, action="put", scene="one", main=3)
+    assert not err(r) and "back to before: 1 time" in text_of(r) and [s["source"] for s in e.mapping.outputs[0].set.surfaces] != before
+    assert "Back to before: the mapping with 14 shapes" in text_of(say(live, action="back"))
+    assert err(say(live, action="put", scene="nobody")) and err(say(live, action="save"))
+    assert not {"share", "mark", "export", "files", "remove", "rename"} & set(AI_OPS)
+    n = len(e.scenes.packs)
+    for c in (dict(op="share", id="one", private=False), dict(op="remove", id="one"), dict(op="export", id="one")):
+        assert err(call(live, "stage_command", dict(stage="main", commands=[dict(c, cmd="scene_pack")], target="live")))
+    assert len(e.scenes.packs) == n and e.scenes.packs["one"]["private"] is True
+
+
+def test_the_figures_tab_leads_here(open_section, show):
+    page = open_section()
+    page.locator("#tab-figures").click()
+    page.locator("[data-act=room-scenes]").click()
+    until(page, "document.body.dataset.tab === 'library' && !document.querySelector('.rs-pane').hidden")
