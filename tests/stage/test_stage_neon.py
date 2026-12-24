@@ -618,3 +618,106 @@ def test_an_ornament_is_mirrored_and_has_no_filled_places(ctx):  # noqa: F811
 def test_while_everything_is_lit_a_group_of_shapes_rests():
     act = [N.Sweeps().played(1.0, b / 8, False) for b in range(0, 64)]
     assert all(a[1] > 1.3 for a in act[35:58]) and act[40][3] // 8 != act[56][3] // 8, "another group every two bars"
+
+# ------------------------------------------------------------------ what an independent review found
+
+def busy(change, frames=300, sizes=((1920, 1080),)):
+    """The show's order of things, with the real helper: a frame, what is asked for the picture, the picture done."""
+    st = R.State()
+    v = {**R.DEFAULTS, "room_on": 1.0, "room_kind": 6.0, "room_hands": 2.0, "room_seen": 1.0}
+    out = []
+    for k in range(frames):
+        v.update(change(k))
+        st.frame(v, 1 / 60, loud=0.5, sig=dict(level=0.5, kick=float(k % 30 < 4)))
+        for size in sizes:
+            out.append(N.settings(st.values, st.sweeps, st.t, st.space(size), hands=st.sweeps.hands))
+        st.after()
+    return st, out
+
+
+def test_the_viewers_place_may_be_dragged_while_the_helper_works():
+    st, out = busy(lambda k: dict(room_vx=0.4 * math.sin(k / 20), room_vy=0.1 * math.cos(k / 13)))
+    assert all(len(s["bodies"]) == 2 for s in out[60:])
+    at = np.array([s["bodies"][1][1][:3, 3] for s in out[150:]])
+    assert np.abs(np.diff(at, axis=0)).max() < 0.06, "and the hands follow without a jump"
+
+
+def test_two_outputs_of_different_size_build_their_room_once(monkeypatch):
+    from stage.mapping import blocks as B
+    made = []
+    flat = B.flat
+    monkeypatch.setattr(B, "flat", lambda size: (made.append(size), flat(size))[1])
+    busy(lambda k: {}, frames=60, sizes=((1920, 1080), (1280, 800)))
+    assert len(made) == 2
+
+
+def test_without_a_helper_thread_the_hands_are_there_all_the_same(monkeypatch):
+    import concurrent.futures as CF
+
+    def none(*a, **k):
+        raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(CF.ThreadPoolExecutor, "submit", none)
+    st, out = busy(lambda k: {}, frames=120)
+    assert len(out[-1]["bodies"]) == 2 and st.sweeps.hands._helper is False
+
+
+def test_a_job_that_fails_costs_nothing():
+    st, _ = busy(lambda k: {}, frames=90)
+    h, whole = st.sweeps.hands, Hd.Hands._all
+    h._all = lambda space, middle, drawn: whole(h, space, middle, drawn) if drawn is None else 1 / 0
+    for k in range(30):
+        st.frame(dict(st.values), 1 / 60)
+        assert len(N.settings(st.values, st.sweeps, st.t, st.space((1920, 1080)), hands=h)["bodies"]) == 2
+        st.after()
+
+
+def test_a_frozen_picture_stands_still_and_after_a_gap_they_start_where_they_are():
+    st, out = busy(lambda k: {}, frames=200)
+    h, space = st.sweeps.hands, st.space((1920, 1080))
+    a = h.ahead(space, (0.0, 0.0))
+    st.after()
+    assert h.ahead(space, (0.0, 0.0)) is a, "the same frame gives the same hands"
+    for _ in range(300):                                                # a blackout: the show goes on, nothing is drawn
+        st.frame(dict(st.values), 1 / 60)
+    first = h.ahead(space, (0.0, 0.0))[0][1][1][:3, 3].copy()
+    st.after()
+    step = []
+    for _ in range(12):
+        st.frame(dict(st.values), 1 / 60)
+        now = h.ahead(space, (0.0, 0.0))[0][1][1][:3, 3].copy()
+        st.after()
+        step.append(np.linalg.norm(now - first))
+        first = now
+    assert max(step) < 0.04
+
+
+@pytest.mark.parametrize("hands", [1.0, 2.0])
+def test_one_hand_or_two_nobody_pops_in_or_out(hands):
+    from stage.mapping import mudras as MU
+    s, p, v = N.Sweeps(), MU.Player(), {**R.DEFAULTS, "room_hands": hands, "room_sweep": 0.0, "room_act": 0.0}
+    s.hands.show = p.tell
+    was = None
+    for k in range(60 * 14):
+        if k == 60 * 4:
+            p.play(["gyan"])
+        if k == 60 * 8:
+            p.play([])
+        if k == 60 * 11:
+            v["room_hands"] = 3.0 - hands
+        p.frame(1 / 60)
+        s.frame(v, {}, 1 / 60)
+        now = {o.n: float(o.x[18]) for o in s.hands._drawn()}
+        if was is not None:
+            for n in set(now) ^ set(was):
+                assert max(now.get(n, 0.0), was.get(n, 0.0)) < 0.05, (k, "a hand is shown or taken away only while it is in the wall")
+        was = now
+    assert s.hands.shown == int(3 - hands)
+
+
+def test_a_sliver_among_the_shapes_does_not_cost_the_others():
+    pytest.importorskip("cv2")
+    box = lambda x0, y0, x1, y1: [[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]]
+    for k in range(12):
+        x = 200 + 0.21 * k
+        f = N.build((640, 360), [(1, "wall", box(0, 0, 640, 360)), (2, "thing", box(x, 60, x + 1.1, 300)), (3, "thing", box(400, 100, 500, 200))])
+        assert np.isfinite(f.data).all() and np.isfinite(f.parts).all() and (f.ids == 3).sum() > 9000

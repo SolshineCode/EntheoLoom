@@ -133,9 +133,12 @@ def _axis(mask, x0, y0, centre):
     """The long axis of a part: (middle, direction, how many times longer than wide). Nearly round parts lie level, so that they stay mirrored."""
     ys, xs = np.nonzero(mask[::2, ::2])
     x, y = xs * 2.0 + x0 + 1, ys * 2.0 + y0 + 1
+    if len(x) < 8:                                                     # a sliver may fall between the pixels that are looked at
+        ys, xs = np.nonzero(mask)
+        x, y = xs + x0 + 0.5, ys + y0 + 0.5
     mid = np.array([x.mean(), y.mean()])
     c = np.cov(np.stack([x, y])) if len(x) > 2 else np.eye(2)
-    val, vec = np.linalg.eigh(c)
+    val, vec = np.linalg.eigh(np.nan_to_num(c))
     long_ = math.sqrt(max(val[1], 1e-6) / max(val[0], 1e-6))
     a = vec[:, 1] if long_ > 1.15 else np.array([1.0, 0.0])
     a = np.array([1.0, 0.0]) if abs(a[1]) < 0.12 else np.array([0.0, 1.0]) if abs(a[0]) < 0.12 else a

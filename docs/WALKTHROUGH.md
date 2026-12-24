@@ -926,6 +926,7 @@ mapped, the better it looks: it draws what is really there.
 - **Hands** (under **HANDS**) brings one hand or a mirrored pair out of the wall. The arm comes out of an ornament that the wall's pattern is drawn into. The hands hang, move in waves, gather, and cast on strong beats:
   the palms open towards the viewer and a ring of light leaves them. **Hand size** and **Reach** say how large they are and how far they come out, **Liveliness** how much they do.
 - They look for a place where the whole hands fit into the picture and between your walls. So they may stand a little to the side of where you put them, and very large ones are made a little smaller, never below 80 percent.
+- With several projectors the hands are on the main output only, as the blocks are.
 - They reach at the viewer's place: set **SEEN FROM** as for the blocks. It needs a [measured room](RIG.md#the-room-in-3d) to be right on more than one wall.
 - **Hand skin** is what is drawn on them: arcs over the back and the knuckles, rings round each finger, or level slices.
 

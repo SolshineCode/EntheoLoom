@@ -2693,3 +2693,9 @@ def test_hands_that_are_switched_on_stand_alone_unless_a_shape_is_asked_for_afte
     assert base("room_shape") == 2.0, "asked for with the hands there: both stay"
     send(env, dict(cmd="set", path="comp/room_hands", value=0.0), dict(cmd="mudra", names=["gyan"]))
     assert base("room_hands") == 2.0 and base("room_shape") == 0.0 and errors(env) == []
+    send(env, dict(cmd="mudra", names=[]), dict(cmd="mudra", save="wave", pose=[0.1] * 19), dict(cmd="mudra", names=["wave", "gyan"]), dict(cmd="set", path="comp/room_hands", value=0.0), dict(cmd="mudra", forget="wave"))
+    assert base("room_hands") == 0.0, "to forget a pose brings no hands"
+    send(env, dict(cmd="set", path="comp/room_shape", value=2.0), dict(cmd="set", path="comp/room_hands", value=2.0), dict(cmd="undo"))
+    assert base("room_hands") == 0.0 and base("room_shape") == 0.0
+    send(env, dict(cmd="undo"))
+    assert base("room_shape") == 2.0 and errors(env) == []
