@@ -18,7 +18,8 @@ KINDS = ("blocks", "hands", "wipe", "mudra")
 ROOMS = ("front", "corner")
 LAYERS = ("whole", "base", "accent", "hands")
 ONE_HAND = ("karana", "abhaya", "varada")
-RISES = 3.0                    # seconds a gesture takes to rise into the picture, and to sink again
+FROM_ABOVE = ("gyan", "chin", "varada")      # their arms come from the top of the picture, so that is where they come from and go to
+RISES, RISE_BY = 6.0, 0.16      # seconds a gesture takes to come up out of the dark, and to go again; how far it rises, in heights of the picture
 TURN = math.radians(27.0)      # the corner's back wall against the picture
 
 
@@ -168,22 +169,23 @@ class _Player:
         st.loop, st.model = self.secs, self.s.model
         return st
 
-    def _smaller(self, tex, alpha=None, less=None, under=False, low=0.0):
+    def _smaller(self, tex, alpha=None, less=None, under=False, low=0.0, seen=1.0, soft=0):
         """The picture averaged to its final size, all on the graphics card. alpha None: a texture of floats, to go on with; else uint8 (h, w, 4), straight alpha, rows
-        from the top. `less`: such a texture that is taken away first, or with `under` lies behind. `low`: so much of its height it stands below its place. Without alpha a grain of less than a step keeps soft shades from banding."""
+        from the top. `less`: such a texture that is taken away first, or with `under` lies behind. `low`: so much of its height it stands below its place. `seen`: how much of it there is. `soft`: 1 it goes over into the dark at the picture's lower edge and its sides, 2 at the upper edge and the sides, so that no arm is cut off. Without alpha a grain of less than a step keeps soft shades from banding."""
         ctx, k = self.ctx, self.big[0] // self.size[0]
         if self._small is None:
             prog = ctx.program(vertex_shader="#version 330\nvoid main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }",
                                    fragment_shader="""#version 330
 uniform sampler2D big, less;
-uniform int k, kind, minus; uniform int low;
+uniform int k, kind, minus; uniform int low, soft; uniform float seen;
 out vec4 o;
 float grain(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){
-    ivec2 at = ivec2(gl_FragCoord.xy) * k + ivec2(0, low); bool in_ = at.y < textureSize(big, 0).y;
+    ivec2 at = ivec2(gl_FragCoord.xy) * k + ivec2(0, low); bool in_ = at.y >= 0 && at.y < textureSize(big, 0).y;
     vec4 s = vec4(0.0);
     for (int y = 0; y < k; y++) for (int x = 0; x < k; x++) if (in_) s += texelFetch(big, at + ivec2(x, y), 0);
-    s /= float(k * k);
+    s *= seen / float(k * k);
+    if (soft > 0) { vec2 at_ = gl_FragCoord.xy / vec2(textureSize(big, 0) / k); s *= (soft == 2 ? smoothstep(0.0, 0.26, 1.0 - at_.y) : smoothstep(0.0, 0.17, at_.y)) * smoothstep(0.0, 0.07, min(at_.x, 1.0 - at_.x)); }
     if (minus == 2) s = vec4(s.rgb + texelFetch(less, ivec2(gl_FragCoord.xy), 0).rgb * (1.0 - s.a), 1.0);
     if (minus == 1) s = max(s - texelFetch(less, ivec2(gl_FragCoord.xy), 0), 0.0);
     if (kind == 1) s = vec4(s.rgb + (0.9 / 255.0) * (grain(gl_FragCoord.xy) - 0.5) * step(0.4 / 255.0, s.rgb), 1.0);
@@ -199,7 +201,7 @@ void main(){
         tex.use(0)
         if less is not None:
             less.use(1)
-        prog["big"].value, prog["less"].value, prog["k"].value, prog["kind"].value, prog["low"].value, prog["minus"].value = 0, 1, k, {None: 0, False: 1, True: 2}[alpha], int(round(low * self.big[1])), (2 if under else 1) if less is not None else 0
+        prog["big"].value, prog["less"].value, prog["k"].value, prog["kind"].value, prog["seen"].value, prog["soft"].value, prog["low"].value, prog["minus"].value = 0, 1, k, {None: 0, False: 1, True: 2}[alpha], seen, soft, int(round(low * self.big[1])), (2 if under else 1) if less is not None else 0
         vao.render(vertices=3)
         if alpha is None:
             return fine
@@ -303,7 +305,8 @@ void main(){
         v["room_size"] *= k
         sset = S.SurfaceSet(self.big, stage_set(self.big))
         space, n = facing.Space(g), N.Neon(self.ctx, self.models_dir)
-        still, self.low = self.s.kind == "mudra", 0.0
+        still, self.low, self.seen = self.s.kind == "mudra", 0.0, 1.0
+        self.edge = 0 if not still else 2 if self.s.gesture in FROM_ABOVE else 1
         fronts, casts = (range(0), range(0)) if still else (range(0, self.s.beats, 4), range(0, self.s.beats, 8))      # a front leaves on every bar; the hands gather for two and cast
         self.turns = 99 if still else len(fronts)                       # a quiet set keeps one colour
         st.sweeps.states = max(len(fronts), 1)
@@ -327,11 +330,13 @@ void main(){
                 sig = self._music(beat)
                 if not still:
                     self.casts.beat = beat
-                if still:                                                  # the gesture is whole from the first picture on: it rises from below, stays, and sinks again; both ends are empty
+                if still:                                                  # the gesture is whole from the first picture on: it comes slowly out of the dark, stays, and goes again; both ends are empty
                     if i == -before:
                         st.mudras.play([self.s.gesture])
                     t = i * self.dt
-                    self.low = 1.0 - _ease(t / RISES) * _ease((self.secs - 0.3 - t) / RISES)
+                    takes = min(RISES, 0.19 * self.secs)
+                    here = _ease(t / takes) * _ease((self.secs - 0.2 - t) / takes)
+                    self.low, self.seen = (-RISE_BY if self.edge == 2 else RISE_BY) * (1.0 - here), here
                     sig = dict.fromkeys(sig, 0.0)
                 st.frame(v, self.dt, sig=sig, loud=sig["level"])
                 if i < 0:
@@ -361,20 +366,21 @@ void main(){
             gather, thrown = cast(self.casts.beat)
             s["cast"] = (max(0.8 * gather, thrown), 1.0)                     # light gathers in the palms and is thrown
             s["holes"] = [((*c[:3], 0.55 * float(c[3])), u, w, at) for c, u, w, at in s["holes"]]      # what they come out of stays behind them
-        if self.s.gesture in ONE_HAND and s["held"] > 0.0:                 # its arm leaves the picture below: the opening it came from has no more to say
-            s["holes"] = [((*c[:3], float(c[3]) * (1.0 - s["held"])), u, w, at) for c, u, w, at in s["holes"]]
+        if self.s.kind == "mudra":                                         # what an arm comes out of says little beside the gesture, and nothing where the arm leaves the picture
+            k = 0.0 if self.s.gesture in ONE_HAND else 0.35
+            s["holes"] = [((*c[:3], k * float(c[3])), u, w, at) for c, u, w, at in s["holes"]]
 
         def one(strength, only=0):
             self.rest.use()
             n.draw(sset, self.big, dict(s, tone=(*s["tone"][:2], s["tone"][2] * strength, s["tone"][3]), only=only, by_turns=self.turns))
             return n.target[0]
         if self.s.layer == "hands":
-            return self._smaller(one(1.0, 1), True, low=self.low)
+            return self._smaller(one(1.0, 1), True, low=self.low, seen=self.seen, soft=self.edge)
         if self.s.kind == "mudra":
             hands, s["bodies"], s["holes"] = (s["bodies"], s["holes"]), [], []      # the set by itself: the gesture may still be below its place
             p = self._smaller(one(0.40))
             s["bodies"], s["holes"] = hands
-            return self._smaller(one(1.0, 1), False, p, under=True, low=self.low)
+            return self._smaller(one(1.0, 1), False, p, under=True, low=self.low, seen=self.seen, soft=self.edge)
         if self.s.layer == "accent":
             p = self._smaller(one(0.62))
             return self._smaller(one(1.7), False, p)
