@@ -418,6 +418,8 @@ class OutputView:
         v = self.store.room.values
         eyes = int(v["room_kind"] + 0.5) == 1 or any(s.get("look") == "eyes" for s in sset.surfaces)
         inside = v["room_things"] > 0.5 or any(s.get("look") in _room.INSIDE for s in sset.surfaces)
+        if size is not None and (int(v["room_kind"] + 0.5) == _room.DEPTH_KIND or any(s.get("look") == "depth" for s in sset.surfaces)):
+            self._depth_lines(sset)                                 # both are worked out side by side, not one after the other
         self._near.want(sset, v["room_size"] * _room.EYE_WIDE if eyes else 0.0, _room.MOST_EYES, inside)
         f = self._near.ready()
         if f is None and self._near_tex is None and self.store.room.in_room:           # a transition does not wait: until they are ready there is no margin
@@ -580,25 +582,32 @@ class OutputView:
             s.update(alone=True, model="", holes=())          # there the blocks part round the arms
         return self._neon.draw(sset, size, s, self._neon.measured_form(r.room_file, sset))
 
-    def _depth_picture(self, sset, size):
-        """Neon that knows depth; None on other windows, in Lean Mode, and until its lines are worked out."""
+    def _depth_lines(self, sset):
+        """The lines of neon in depth: asked for, and given when they are there."""
         r = self.store.room
-        if size is None or self.owner is not self or r.lean or r.form_file is None:
+        if self.owner is not self or r.lean or r.form_file is None:
             return None
         from . import depthneon as D, depthsource
         from .nearfield import outline
         if self._depth is None:
             self._depth = depthsource.Source(), D.DepthNeon(self.ctx)
-        source, painter = self._depth
+        source = self._depth[0]
         lines = source.get(r.form_file.parent, sset, lambda: [o for o in (outline(sset, s) for s in sset.enabled() if s.get("role") == "object") if o])
         if source.error != self._depth_said:
             self._depth_said = source.error
             if source.error:
                 self.log(f"[stage] neon in depth: {source.error}")
+        if lines is None and not source.error:
+            self._say_once("neon in depth: its lines are being worked out from the scan and the mapping, that takes about a minute; until then the show is seen")
+        return lines
+
+    def _depth_picture(self, sset, size):
+        """Neon that knows depth; None on other windows, in Lean Mode, and until its lines are worked out."""
+        lines = None if size is None else self._depth_lines(sset)
         if lines is None:
-            if not source.error:
-                self._say_once("neon in depth: its lines are being worked out from the scan and the mapping, that takes about a minute; until then the show is seen")
             return None
+        from . import depthneon as D
+        r, painter = self.store.room, self._depth[1]
         if self._depth_of is not lines:
             self._depth_of = lines
             painter.use(*lines)

@@ -156,6 +156,20 @@ def test_in_the_output(ctx, tmp_path):  # noqa: F811
     assert show.out._depth is None
 
 
+def test_the_lines_are_begun_at_once_and_not_after_the_distances(ctx, tmp_path, monkeypatch):  # noqa: F811
+    from stage.mapping import nearfield
+    monkeypatch.setattr(nearfield.NearField, "ready", lambda self: None)     # they take long
+    asked = []
+    monkeypatch.setattr(DS.Source, "get", lambda self, folder, sset, things: asked.append((folder, things())))
+    st = store(WALL, LEAF)
+    st.room.form_file = tmp_path / "form.npz"
+    show = Show(ctx, st, grey=90)
+    show.frame(values=ON, settle=False)
+    assert not asked, "not for the other looks"
+    show.frame(values=V, settle=False)
+    assert show.out.gate.error == "" and asked and asked[0][0] == tmp_path and len(asked[0][1]) == 1
+
+
 def test_the_drop_dims_it_like_the_other_looks(monkeypatch):
     s = R.State()
     s.frame(V, 1 / 60)

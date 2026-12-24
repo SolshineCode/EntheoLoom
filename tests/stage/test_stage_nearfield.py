@@ -87,6 +87,7 @@ def test_it_is_worked_out_beside_the_show_and_only_when_the_shape_changed(monkey
     while time.time() < end and (got is None or f._busy):
         got = f.ready() or got
         time.sleep(0.01)
+    got = f.ready() or got                                                  # (the last one may come between the look and the question whether it is done)
     assert got.key == N.key_of(s) and len(made) <= 2, "one at a time, and the newest last"
     st.command(dict(cmd="surf", op="set", id=1, opacity=0.5))
     f.want(s)
