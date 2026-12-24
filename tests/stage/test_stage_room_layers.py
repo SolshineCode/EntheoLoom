@@ -138,3 +138,13 @@ def test_browser_the_cell_and_its_strip_say_that_a_film_lies_under_a_look(browse
     page.wait_for_function("!document.querySelector('.lies-below')", timeout=8000)
     assert page.locator(mark).get_attribute("data-warn") is None and not bad, bad
     page.close()
+
+
+def test_in_lean_mode_nothing_lies_under_a_look_that_is_not_drawn():
+    layers = [layer(0, draw("gen:room_neon", uid=1)), layer(1, draw())]
+    assert L.below(layers) == {1: 0} and L.below(layers, {x.layer for x in L.items(layers, lean=True).items}) == {}
+
+
+def test_a_clip_without_a_number_goes_by_its_place():
+    a = L.items([layer(0, dict(draw("gen:room_neon"), uid=None)), layer(1, dict(draw("gen:room_neon"), uid=None))]).items
+    assert a[0].uid != a[1].uid and None not in (a[0].uid, a[1].uid)

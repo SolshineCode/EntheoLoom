@@ -78,6 +78,30 @@ def test_hands_come_with_the_shows_gesture_and_a_frozen_picture_stands():
     assert not cells.frame([item("neon", 5)], 1 / 60)[0].source["cell"].sweeps.hands.on, "neon in a cell brings none"
 
 
+def test_with_the_flash_limiter_no_look_can_flash():
+    """Whatever moves a layer's opacity or a look's strength, and however fast it is launched again."""
+    def swings(limiter, item_of):
+        cells, seen = Cells(R.State()), []
+        for k in range(240):
+            out = cells.frame([x for x in [item_of(k)] if x is not None], 1 / 60, limiter=limiter)
+            seen.append(out[0].much * out[0].source["cell"].values["room_strength"] if out else 0.0)
+        return max(seen[120:]) - min(seen[120:])
+    on = lambda k: k // 6 % 2 == 0
+    for item_of in (lambda k: item("blocks", 1, much=1.0 if on(k) else 0.01), lambda k: item("blocks", 1) if on(k) else None, lambda k: item("neon", 1, strength=2.0 if on(k) else 0.0)):
+        assert swings(False, item_of) > 0.9 and swings(True, item_of) < 0.25
+
+
+def test_two_cells_with_hands_do_not_hurry_the_gesture():
+    def steps(n):
+        main, got = R.State(), []
+        main.mudras.frame = lambda dt, *a: got.append(dt)
+        cells = Cells(main)
+        for _ in range(10):
+            cells.frame([item("hands", k) for k in range(n)], 1 / 60)
+        return len(got)
+    assert steps(1) == steps(2) == 10 and steps(0) == 0
+
+
 # ------------------------------------------------------------------ on a graphics card
 
 WALL = dict(corners=[[0, 0], [SIZE[0], 0], [SIZE[0], SIZE[1]], [0, SIZE[1]]])
@@ -188,3 +212,50 @@ def test_a_wall_whose_clip_is_gone_is_let_go(ctx):  # noqa: F811
         show.st.room.over = show.cells.frame([], 1 / 60)
     show.frame(dt=0.0, settle=False)
     assert show.out._cell_walls == {}
+
+
+def test_a_model_in_the_room_look_stays_while_a_cell_draws_with_the_same_painter():
+    from stage.mapping import neon as N
+    m, read = N.Models("."), []
+    m._read = lambda name: read.append(name) or setattr(m, "busy", False)
+    n = N.Neon.__new__(N.Neon)
+    n.models, n.mesh, n.ctx = m, None, None
+    import time
+    for _ in range(20):
+        for name in ("one", ""):
+            n._solids(SIZE, dict(space=None, model=name, bodies=()))
+        time.sleep(0.005)
+    assert read == ["one"]
+
+
+def test_a_look_answers_a_touch_with_its_own_light(ctx):  # noqa: F811
+    pytest.importorskip("cv2")
+    from stage.mapping.touches import Touch
+    for kind, more in (("neon", dict(act=0.0, size=30.0)), ("blocks", BRICKS)):
+        got = {}
+        for who in (None, 1):
+            show = show_of(ctx, WALL)
+            room = show.st.room
+            show.draw(item(kind, 1, **more), frames=5)
+            room.answers = who
+            room.touches.touched(Touch(None, 0.5, 0.5, "drum", 1.0, "x"), "ripple")
+            for _ in range(12):
+                room.frame({}, 1 / 60)
+            assert room.touches.count
+            got[who] = show.draw(item(kind, 1, **more), frames=1)
+        assert np.abs(got[1] - got[None]).max(-1).mean() > 0.3, kind
+
+
+def test_a_look_that_cannot_be_drawn_is_not_tried_in_every_frame(ctx, monkeypatch):  # noqa: F811
+    show, tries = show_of(ctx, WALL), []
+    show.draw()
+
+    def no(*a):
+        tries.append(1)
+        raise RuntimeError("no room on the card")
+    monkeypatch.setattr(show.out, "_lay_look", no)
+    st = show.st
+    for _ in range(10):
+        st.room.over = show.cells.frame([item("blocks", 1)], 1 / 60)
+        assert (show.frame(dt=1 / 60, settle=False) == 200).all()
+    assert len(tries) == 1

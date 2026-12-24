@@ -1557,7 +1557,7 @@ def build_server(hub, name="entheoloom-stage"):
         their hands do; `play` repeats it as a loop and `mudra` holds one, both without a camera; `stop` ends both. The
         person's hands go first: while they move the drawn ones (person_has_hands), mode, mudra, play, stop and off are
         refused; do not retry, wait. The drawn hands are only visible with comp/room_on 1, comp/room_kind 6 and
-        comp/room_hands 1 or 2. state and ask are always allowed; the rest needs a live-allowed stage."""
+        comp/room_hands 1 or 2, or while a clip made with the generator room_hands plays. state and ask are always allowed; the rest needs a live-allowed stage."""
         return guard(hub.tool_hands, stage, action, mode, mudra, gesture, hand, do, column, transition, look, to, name, ctx=ctx)
 
     @server.tool()

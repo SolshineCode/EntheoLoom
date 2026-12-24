@@ -269,3 +269,38 @@ def test_room_looks_in_the_running_show_each_keep_their_own_memory(eng):
     hands = after["hands"].sweeps.hands
     assert hands.on and all(o.x[18] > 0.5 for o in hands.each), "both hands are out of the wall after three seconds"
     assert errors(eng) == []
+
+
+def launch(kind, layer=0, column=0, **k):
+    return [dict(cmd="slot_from_generator", deck=0, layer=layer, column=column, generator=kind), dict(cmd="launch_cell", deck=0, layer=layer, column=column, unit="now", **k)]
+
+
+@pytest.mark.parametrize("kind", ["fade", "dive", "iris", "aperture"])
+def test_in_every_transition_the_old_look_goes_gently_and_does_not_come_back(eng, kind):
+    eng.go(*launch("room_blocks"), frames=10)
+    eng.go(*launch("noise", column=1, transition=dict(kind=kind, beats=1)), frames=0)
+    much = []
+    for _ in range(40):
+        eng.go(frames=1)
+        much.append(max((x.much for x in eng.mapping.room.over), default=0.0))
+    assert errors(eng) == [] and much[-1] == 0.0
+    steps = [a - b for a, b in zip([1.0] + much, much)]
+    assert min(steps) > -1e-6 and max(steps) < 0.2, much
+
+
+def test_a_freeze_holds_the_looks_too(eng):
+    eng.go(*launch("room_neon"), *launch("room_hands", 1), frames=30)
+    held = eng.mapping.room.over
+    t = held[0].source["cell"].t
+    eng.go(dict(cmd="freeze", op="on"), frames=2)
+    eng.go(dict(cmd="set", path="layer/0/opacity", value=0.2), *launch("room_blocks", 2), frames=20)
+    assert [(x.kind, x.much) for x in eng.mapping.room.over] == [("neon", 1.0), ("hands", 1.0)] and held[0].source["cell"].t == t
+    eng.go(dict(cmd="freeze", op="off"), frames=30)
+    assert [(x.kind, round(x.much, 1)) for x in eng.mapping.room.over] == [("neon", 0.2), ("hands", 1.0), ("blocks", 1.0)]
+
+
+def test_a_cast_reaches_the_hands_in_the_grid_and_a_gesture_brings_no_second_pair(eng):
+    eng.go(*launch("room_hands"), frames=200)
+    assert len(eng.mapping.room.cells.hands()) == 1
+    eng.go(dict(cmd="mudra", names=["gyan"]), frames=3)
+    assert eng.comp.bank.base("room_hands") < 0.5 and errors(eng) == []

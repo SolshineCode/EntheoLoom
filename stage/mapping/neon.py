@@ -1003,7 +1003,8 @@ class Neon:
         """The things in 3D, as what lies nearest at every pixel. Gives how many there are."""
         ctx, space = self.ctx, s["space"]
         if self.models:
-            self.models.want(s["model"])
+            if s["model"]:                                             # a look without one leaves it where it is: the same painter may draw one with it in this very frame
+                self.models.want(s["model"])
             got = self.models.ready()
             if got is not None:
                 self._drop("mesh")

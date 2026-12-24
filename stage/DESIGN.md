@@ -1136,6 +1136,9 @@ the list. In Lean Mode looks are not drawn, figures are.
 **The order that cannot be kept.** A film in a layer above a look lies below it, and an effect layer above a look works on the film alone. That is only without consequence when both layers are `add`: light upon light has no order. As soon as the look covers (blocks, the dark behind the hands), darkens or screens, or
 the film does anything but add, the picture is another one than the grid shows. `room_layers.below` names these layers. The panel says it where it happens: a small mark on the cell, and in the strip of its layer "Lies under the room look in layer 2: films go onto the walls first." The live packet carries it (`mapping.below`).
 
+**Transitions, freeze, flash limiter, edge blend.** A look has no edge to wipe along, so in every transition the old one goes as the new one comes (`_seen`). A freeze holds the list itself. The flash limiter works on the films and does not see what is laid over them; while it is on, a look comes, goes and changes its
+strength by at most its whole range a second (`room_cells.CALM`). Looks are laid on before the edge blend. All block walls of a window share their programs (`blocks.programs`).
+
 **Touches.** When a figure touches a real thing, one look answers with its light: the uppermost block wall or neon in the grid, else the Room look underneath, else none, and then the figures keep their own marks (`room_layers.answers`).
 
 **Film and blocks.** The Room look's own wall hides everything. In a cell it is drawn with open joints (`joints` in `blocks.py`): they end at the wall, let through what lies below with a little shade, and the blocks are cut to the walls, so that things before them keep their picture. With `multiply` what lies below lights the blocks. **Target** `on`: 0 everything, 1 the walls, 2 the things, 3 and more one surface.
@@ -1152,7 +1155,7 @@ the film does anything but add, the picture is another one than the grid shows. 
    laid over the looks below it. So for each such group one more pass of the compositor and one more surface pass, two more pictures in the program's size, a surface shader that hands alpha on (soft edges, cut-outs, borders), and the show's effects, soft highlights and the flash limiter moved behind the last group, or they would see
    only the lowest. Effect layers then work on their group and what lies below. One extra group a frame is probably what a small card can carry. The mark in the panel goes away where the order is kept.
 
-**Limits.** At most 4 room looks a frame; the upper ones stay and the panel is told which are left out. Looks and figures are on the main output only; preview and recordings do not have them. When a frame takes too long, the rays per pixel of the blocks go down first. Without such a cell nothing of this is computed, compiled or
+**Limits.** At most 4 room looks a frame; the upper ones stay (`room.left_out` knows the others; the panel does not say it yet). Looks and figures are on the main output only; preview and recordings do not have them. Without such a cell nothing of this is computed, compiled or
 drawn. **Cost** on the graphics card at 1920 x 1080 (GTX 1650 Ti Max-Q, off screen, a measured room): film alone 0.9 ms, with neon 2.2, with the wall of blocks 3.9, with the hands 5.1. The frame time in the running program is not measured yet.
 
 ### Neon contours (`stage/mapping/neon.py`, `facing.py`, built 2026-12-23)

@@ -649,17 +649,21 @@ def _bound(ctx):
     return f if f is not None and hasattr(f.mglo, "use") else ctx.screen
 
 
-class Blocks:
-    """The drawing part, one for a window's context. `draw` gives the texture with the blocks as light."""
+def programs(ctx):
+    """What walls are drawn with. Several walls may share them; whoever made them releases them after the last wall."""
+    return (ctx.program(vertex_shader=_FULL, fragment_shader=HEIGHT_FS), ctx.program(vertex_shader=_FULL, fragment_shader=PICTURE_FS.replace("%s", "")),
+            ctx.program(vertex_shader=MODEL_VS, fragment_shader=MODEL_FS), ctx.program(vertex_shader=_FULL, fragment_shader=TOPS_FS))
 
-    def __init__(self, ctx, models_dir=None):
+
+class Blocks:
+    """The drawing part, one for a window's context. `draw` gives the texture with the blocks as light. shared: `programs`, when several walls use them."""
+
+    def __init__(self, ctx, models_dir=None, shared=None):
         import moderngl
         self.ctx, self.mgl = ctx, moderngl
         back = _bound(ctx)
-        self.high = ctx.program(vertex_shader=_FULL, fragment_shader=HEIGHT_FS)
-        self.show = ctx.program(vertex_shader=_FULL, fragment_shader=PICTURE_FS.replace("%s", ""))
-        self.solid = ctx.program(vertex_shader=MODEL_VS, fragment_shader=MODEL_FS)
-        self.top = ctx.program(vertex_shader=_FULL, fragment_shader=TOPS_FS)
+        self.high, self.show, self.solid, self.top = made = shared or programs(ctx)
+        self.own = () if shared else made
         self.top_vao = ctx.vertex_array(self.top, [])
         self.high_vao, self.show_vao = ctx.vertex_array(self.high, []), ctx.vertex_array(self.show, [])
         make = lambda size, dtype: ctx.texture(size, 1, dtype=dtype)
@@ -690,7 +694,7 @@ class Blocks:
         if self.trans is not None:
             self.trans.release()
             self.trans = None
-        for o in (self.top_vao, self.top, self.tops_fbo, self.tops, self.grits, self.high_vao, self.show_vao, self.high, self.show, self.solid, *self.field_fbos, *self.fields, *self.paints, self.relief_fbo, self.relief, self.stones, *(self.mesh or ()), *(self.target or ())[1:], *(self.first or ())[1:]):
+        for o in (self.top_vao, self.tops_fbo, self.tops, self.grits, self.high_vao, self.show_vao, *self.own, *self.field_fbos, *self.fields, *self.paints, self.relief_fbo, self.relief, self.stones, *(self.mesh or ()), *(self.target or ())[1:], *(self.first or ())[1:]):
             o.release()
         self.mesh = self.target = self.first = None
 

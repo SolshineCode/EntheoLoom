@@ -274,6 +274,7 @@ class OutputView:
         self._blocks, self.block_rays = None, 2            # the living wall: made when it is first shown; samples a pixel
         self._neon = None                                  # neon contours, made when first shown
         self._figures = None                               # scenes of figures (stage.play.draw), made when first shown
+        self._rests, self._block_programs = {}, None        # looks that could not be drawn: when each is tried again; the programs of all block walls
         self._cell_walls, self._lay = {}, None             # block walls of cells in the grid, by clip; what lays looks over the picture (stage.mapping.laying)
         self._fairy, self._fairy_said = None, ""           # (what hides them, their painter), made when the first one is seen
         self._forms, self._form_said = None, ""            # the looks on the measured form: made when one is first shown
@@ -349,6 +350,12 @@ class OutputView:
         for w in self._cell_walls.values():
             w.release()
         self._cell_walls = {}
+        if self._over is not None:
+            self._over.release()
+            self._over = None
+        for p in self._block_programs or ():
+            p.release()
+        self._block_programs = None
         if self._lay is not None:
             self._lay.release()
             self._lay = None
@@ -507,7 +514,9 @@ class OutputView:
 
     def _new_blocks(self):
         from . import blocks as B
-        return B.Blocks(self.ctx, getattr(self.store, "models_dir", None))
+        if self._block_programs is None:                           # every wall draws with the same ones: a second one costs no compiling in the middle of a show
+            self._block_programs = B.programs(self.ctx)
+        return B.Blocks(self.ctx, getattr(self.store, "models_dir", None), self._block_programs)
 
     def _warm(self, size):
         """No transition runs. One may come: everything it needs is made now, or its first frame would stumble."""
@@ -618,32 +627,39 @@ class OutputView:
             target.clear(0.0, 0.0, 0.0, 1.0)
             return "mapped"
         mode = self._draw_surfaces(o, target, fw, fh, blend_on, now)
-        if self.owner is self and self.store.room.over and mode == "mapped":
-            self._over_all(target, (int(fw), int(fh)))
         if self._cell_walls:
             self._tidy_walls()
         return mode
 
     def _over_all(self, target, size):
         """What lies over everything on the wall, at the projector's own places, in the grid's order (room_layers). An error costs one of them, never the others and never the frame."""
+        if self.owner is not self:
+            return
+        now = time.monotonic()
         for x in self.store.room.over:
+            if now < self._rests.get(x.kind, 0.0):
+                continue
             try:
                 if x.kind == "figures":
                     self._lay_figures(x, target, size)
                 elif x.kind in _layers.DRAWN:
                     self._lay_look(x, target, size)
             except Exception as ex:
+                self._rests[x.kind] = now + 2.0                 # what cannot be made is not tried again in every frame
                 self._say_once(f"{x.kind}: {type(ex).__name__}: {ex}")
 
     def _lay_look(self, x, target, size):
         """A room look of the grid: drawn for the projector's own pixels, then laid over what is there with its layer's blend."""
         cell, o, main = x.source["cell"], self.output(), self.store.room
+        answers = main.answers == x.uid and main.touches.count > 0  # figures touch things: this is the look that answers with its light
         sset = self._draw_set(o)
         from . import neon as N
         if self._neon is None:                                     # one painter serves them all, one after the other: the shapes are on the card once
             self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))
-        if not self._neon.known(sset):
-            return                                                 # still being worked out
+        if not self._neon.known(sset):                             # still being worked out
+            if self._neon.fields.error:
+                self._say_once(f"room looks: the shapes of the mapping cannot be worked out: {self._neon.fields.error}")
+            return
         if x.kind == "blocks":
             from . import blocks as B
             wall = self._cell_walls.get(x.uid)
@@ -651,12 +667,16 @@ class OutputView:
                 wall = self._cell_walls[x.uid] = self._new_blocks()
             g = main.geometry(tuple(o.size))
             s = B.settings(cell.values, g, cell.t, cell.dt, cell.beat, calm=bool(getattr(self.store, "limited", False)), model=main.model, rays=self.block_rays)
+            if answers:
+                s["touches"] = main.touches.solid(g)
             tex = wall.draw(g, size, dict(s, joints=1.0), self.program_tex)
         else:
             hands = cell.sweeps.hands if x.kind == "hands" else None
             s = N.settings(cell.values, cell.sweeps, cell.t, main.space(tuple(o.size)), cell.watch, "", hands)
             if x.kind == "hands":
                 s.update(alone=True, clears=0.72)                      # what is below them dims near them, as the neon wall does
+            elif answers:
+                s.update(touches=main.touches.uniforms(tuple(sset.output), s["line"][0]))
             tex = self._neon.draw(sset, size, s, None)
         if tex is None:
             return
@@ -698,6 +718,7 @@ class OutputView:
                 tex, fbo = self._mapped_target(fw, fh)
                 self.surf.render(draw_set, self.program_tex, fbo, (fw, fh), self.t)
                 self._fairies(fbo, fw, fh, o)
+                self._over_all(fbo, (int(fw), int(fh)))        # before the edge blend: where two projectors overlap, it has to dim them, too
                 w, g, lift = blend_uniforms(o, fw, fh)
                 if level <= DARK:                          # at master 0 the audience sees nothing: the lifted black goes out too
                     lift = (0.0,) * 4
@@ -705,6 +726,7 @@ class OutputView:
             else:
                 self.surf.render(draw_set, self.program_tex, target, (fw, fh), self.t)
                 self._fairies(target, fw, fh, o)
+                self._over_all(target, (int(fw), int(fh)))
             self.gate.ok()
             if self.surf.warp_error != self._warp_said:    # a curved surface the GPU refused is drawn as its plain quad
                 self._warp_said = self.surf.warp_error

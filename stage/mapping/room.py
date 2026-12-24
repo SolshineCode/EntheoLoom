@@ -143,6 +143,7 @@ class State:
         self.play, self.touches = handplay.Player(self), touches.Answers()      # hands that play with the room; what the light on a touched thing does, whoever touched it
         self.things = things.Finder()                                        # the real things: `things.want(sset)` gives the newest, or None (stage.mapping.things)
         self.over, self.left_out = (), ()                             # what of the grid is drawn over the mapped picture, from the bottom up (room_layers.Item), and the looks there was no room for; set by the engine each frame
+        self.answers = None                                           # who answers when a figure touches a thing (room_layers.answers)
         self.cells = None                                             # what the looks in the grid remember (room_cells.Cells), made with the first one
         self.below = ()                                               # ((a layer, the look or the figures it lies under although the grid shows it above, what that is), ...)
         self.mudras, self.bar = _mudras.Player(), 0.0                  # what the hands hold (stage.mapping.mudras); where the music is, in bars

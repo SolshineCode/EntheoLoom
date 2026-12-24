@@ -62,11 +62,18 @@ def _seen(layers):
         if not isinstance(layer, dict):
             continue
         i = layer["layer"] if isinstance(layer.get("layer"), int) else n
-        for d in layer["draws"] if isinstance(layer.get("draws"), (list, tuple)) else ():
-            if isinstance(d, dict):
-                much = _much(layer.get("opacity"), d.get("opacity"), _part(d, "reveal", "progress"))
-                if much > LEAST:
-                    yield layer, i, d, much
+        draws = [d for d in layer["draws"] if isinstance(d, dict)] if isinstance(layer.get("draws"), (list, tuple)) else ()
+        shows = [_much(_part(d, "reveal", "progress")) for d in draws if isinstance(d.get("reveal"), dict) and d["reveal"].get("kind") != "dive_out"]
+        for d in draws:
+            if not isinstance(d.get("reveal"), dict):               # the old clip lies whole behind a wipe or an iris; a look has no such edge, so it goes as the new one comes
+                there = 1.0 - max(shows, default=0.0) if _kind(d) is not None else 1.0
+            else:
+                there = _part(d, "reveal", "progress")
+                if d["reveal"].get("kind") == "dive_out":           # this one counts how far the view has flown into the old clip
+                    there = 1.0 - _much(there)
+            much = _much(layer.get("opacity"), d.get("opacity"), there)
+            if much > LEAST:
+                yield layer, i, d, much
 
 
 def _kind(d):
@@ -107,9 +114,9 @@ def items(layers, lean=False):
     return Over(tuple(x for k, x in enumerate(out) if k not in drop), tuple(out[k].uid for k in sorted(drop)))
 
 
-def below(layers):
+def below(layers, drawn=None):
     """{layer: the lowest look under it that it cannot get over}. A film goes onto the surfaces before any look is drawn, and an effect layer works on the film alone. Only light upon light (both `add`) has
-    no order; a look that covers, darkens or screens makes a difference, whatever the film does."""
+    no order; a look that covers, darkens or screens makes a difference, whatever the film does. drawn: the layers whose looks are really drawn (`items`); None: all of them."""
     out, looks = {}, []
     done = set()
     for n, layer in enumerate(layers if isinstance(layers, (list, tuple)) else ()):
@@ -117,7 +124,7 @@ def below(layers):
             out[layer["layer"] if isinstance(layer.get("layer"), int) else n] = looks[0][0]
         for _, i, d, _ in _seen([dict(layer, layer=layer["layer"] if isinstance(layer.get("layer"), int) else n)] if isinstance(layer, dict) and not layer.get("fx_layer") else []):
             if _kind(d) is not None:
-                if i not in done:
+                if i not in done and (drawn is None or i in drawn):
                     done.add(i)
                     looks.append((i, layer.get("blend")))
             else:

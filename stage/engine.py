@@ -1172,9 +1172,15 @@ class Engine(TimelineMixin, LooksMixin):
         from .mapping import room_layers as _over
         from .mapping.touches import ANSWERS, Touch
         room, layers = self.mapping.room, self._plan.get("layers", ())
+        if self.safety_state()["frozen"]:                                # what is laid over the picture stands with it, on every window
+            if self.transport.figures_wishes:
+                self.transport.figures_wishes = []
+                self._figures_next()
+            self.figures.publish()
+            return
         got = _over.items(layers, lean=bool(room.lean))
         who = _over.answers(got.items, {2: "blocks", 6: "neon"}.get(int(round(room.values["room_kind"]))) if room.on else None)
-        out = []
+        room.answers, out = who, []
         for x in got.items:
             if x.kind == "figures" and who is not None:                  # a look answers the touches with its own light: the figures' own marks go
                 show = x.source["show"]
@@ -1191,7 +1197,7 @@ class Engine(TimelineMixin, LooksMixin):
             out = room.cells.frame(out, dt, dark=safe["blackout"], frozen=safe["frozen"], limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
         room.over, room.left_out = tuple(out), got.left_out
         kinds = {x.layer: x.kind for x in reversed(out)}
-        room.below = tuple((i, k, kinds.get(k, "look")) for i, k in sorted(_over.below(layers).items()))
+        room.below = tuple((i, k, kinds.get(k, "look")) for i, k in sorted(_over.below(layers, {x.layer for x in out}).items()))
         if self.transport.figures_wishes:
             self.transport.figures_wishes = []
             self._figures_next()
@@ -1629,7 +1635,7 @@ class Engine(TimelineMixin, LooksMixin):
     def _cmd_mudra(self, cid, c, ts):
         """What the hands on the wall hold (stage.mapping.mudras): one gesture, or several in turn."""
         self.mapping.mudra_command(c)
-        if self.mapping.room.mudras.names and "names" in c and self.comp.bank.base("room_hands") < 0.5:
+        if self.mapping.room.mudras.names and "names" in c and self.comp.bank.base("room_hands") < 0.5 and not (self.mapping.room.cells is not None and self.mapping.room.cells.hands()):
             self._hands_alone()
             self.comp.apply(dict(cmd="set", path="comp/room_hands", value=2.0))      # whoever asks for a gesture wants to see hands
 
@@ -2621,6 +2627,8 @@ class Engine(TimelineMixin, LooksMixin):
                 self._guard("figures", figures.event, "gesture", gesture, hand)
             if gesture == "push" and lh.c["push_casts"] or trigger is not None and trigger["do"] == "cast":
                 room.sweeps.cast()
+                for c in room.cells.hands() if room.cells is not None else ():
+                    c.sweeps.cast()
             if trigger is not None and trigger["do"] != "cast":
                 for c in self._gesture_commands(trigger):
                     self.submit(c, source="hands", who=dict(gesture=gesture, hand=hand))
