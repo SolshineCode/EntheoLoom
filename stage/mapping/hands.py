@@ -354,6 +354,8 @@ class Hands:
         self.each, self.t, self.since, self.shown, self.v = (_One(0), _One(1)), 0.0, 9.0, 0, None
         self.casts = True                                                 # whether this place in the music has casts
         self.live = self.play = None                                                  # see the top of this file
+        self.come = None                                                  # what a drop wants of them (stage.mapping.drop.Drop.come)
+        self.ready, self._waits = False, 0.0                             # whether they have found their place in the picture since they were last away; how long that has taken
         self.show = None                                                  # a mudra: what stage.mapping.mudras.Player.tell gives; `live` wins
         self._wall, self._helper, self._job, self._next = {}, None, None, None
         self._have, self._between, self._pace = None, False, 1            # the helper's last result; whether the middle on the way to it is shown now
@@ -389,6 +391,7 @@ class Hands:
         if not want and not self.on:
             for o in self.each:
                 o.x[18:], o.speed[:] = 0, 0
+            self.ready, self._waits = False, 0.0
             return
         self.life = life
         self.t += dt * (0.55 + 0.75 * life) * (0.5 if calm else 1.0)
@@ -401,7 +404,14 @@ class Hands:
             if want == 1 or said is not None or told is not None or self.play is not None:      # the only hand never leaves, and one that is told what to do, or plays, is not sent away; the one that is not wanted goes
                 act = act.copy()
                 act[0] = (1.0 if o.n or both else 0.0) * (self.play.there(o.n) if o.played and told is None else 1.0)
+            was = o.x[18]
             o.frame(o.goal(self.t, self.since, want, life, loud, bass, act), dt, calm, said, told)
+            if self.come is not None and want and (said is None or said[1] <= 0.02 or o.played):      # (a person's own hand is not taken away)
+                kind, far = self.come
+                o.x[18], o.speed[18] = min(was, o.x[18], far) if kind == "in" else far, 0.0
+            if not self.ready and self._search is not None and self._waits < 1.5:      # still looking for their place: nobody sees them there, or they would slide
+                o.x[18], o.speed[18] = min(o.x[18], 0.02), 0.0
+        self._waits += dt if not self.ready else 0.0
 
     def charge(self):
         """0..1: light that gathers in the palms before a cast and leaves with it."""
@@ -733,7 +743,7 @@ class Hands:
         if key != self._asked and self._search is None:
             self._asked, self._search = key, self._searching(space, middle)
         early = max(o.x[18] for o in self._drawn()) < 0.35                # still in the wall: nobody sees them
-        for _ in range(1 if self._to is not None or early else 99):       # one step a frame, so that no frame pays for all of it
+        for _ in range(5 if early and not self.ready else 1 if self._to is not None or early else 99):      # one step a frame, so that no frame pays for all of it; some more while they wait for it
             if self._search is None:
                 break
             got = next(self._search, None)
@@ -741,6 +751,7 @@ class Hands:
                 self._search = None
             else:
                 self._to = got
+        self.ready = self.ready or self._search is None
         if self._to is None:
             return np.array([0.0, 0.0, 1.0, 0.8])
         self._fit = self._to if self._fit is None or early else self._fit + (self._to - self._fit) * self._rate(0.06)

@@ -38,6 +38,22 @@ function control(name) {
 }
 export const roomOn = () => (baseOf('comp/room_on') || 0) > 0.002;
 
+// The drop (stage/mapping/drop.py): one button; the live packet says how many beats are left.
+let dropBtn = null;
+export function dropWords(d) { return d && d.state ? 'DROP in ' + d.beats + (d.beats === 1 ? ' beat' : ' beats') : 'Drop'; }
+export function paintDrop(live) {
+  if (!dropBtn) return;
+  const d = live && live.mapping && live.mapping.drop, on = !!(d && d.state), text = dropWords(d);
+  if (dropBtn.textContent !== text) dropBtn.textContent = text;
+  dropBtn.classList.toggle('on', on);
+  dropBtn.setAttribute('aria-pressed', String(on));
+}
+function dropRow() {
+  dropBtn = btn('Drop', () => cmd({ cmd: 'drop' }), 'toggle', { 'aria-pressed': 'false',
+    title: 'The wall goes dark for two beats and bursts open on the next bar. Hands that play, or a chosen clip with hands, come out on it. Press again before the beat to take it back. It needs to know the tempo: tap it, and RESYNC on the one.' });
+  return h('div', { class: 'row-inline', 'data-ui': 'mapping.drop' }, dropBtn);
+}
+
 let switchBtn = null, kindBtns = [], thingsBtn = null, playBtn = null, playPick = null, playAt = null, playKey = '';
 const playOn = () => (baseOf('comp/room_play') || 0) > 0.5;
 const surfaces = () => { const o = M.data && (M.data.outputs || [])[0]; return ((o && o.surfaces) || []).filter((s) => s.enabled !== false); };
@@ -121,7 +137,7 @@ export function roomCard() {
     { 'aria-label': 'Leaves and objects get looks too', title: 'Every leaf and object gets a look of its own: veins, scales, stripes, running light and more. Each surface can choose one.' });
   const card = h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
-    changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
+    dropRow(), changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
     nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), ...mudraPicker(), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),

@@ -139,6 +139,23 @@ def test_browser_ready_looks_the_rise_and_the_brick_wall_as_a_transition(browser
     page.close()
 
 
+def test_browser_the_drop_is_one_button_that_counts_and_takes_it_back(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    drop = page.locator('[data-ui="mapping.drop"] .btn')
+    assert drop.inner_text() == "Drop" and drop.get_attribute("aria-pressed") == "false" and "two beats" in drop.get_attribute("title")
+    n = len(mock.log)
+    drop.click()
+    assert tw(lambda: drop.inner_text() == "DROP in 4 beats" and drop.get_attribute("aria-pressed") == "true")
+    if os.environ.get("STAGE_SEEN"):
+        page.locator('section[aria-label="Room look"]').screenshot(path=os.path.join(os.environ["STAGE_SEEN"], "drop_button.png"))
+    drop.click()
+    assert tw(lambda: drop.inner_text() == "Drop" and drop.get_attribute("aria-pressed") == "false")
+    assert [c["cmd"] for c in mock.log[n:] if c["cmd"] == "drop"] == ["drop", "drop"]
+    assert tw(lambda: drop.get_attribute("data-midi") == "drop"), "it can be learned to a pad like GO"
+    assert not bad, bad
+    page.close()
+
+
 def test_browser_another_look_behind_the_wall_and_one_that_a_column_brings(browser, fresh):  # noqa: F811
     mock, page, bad = page_of(browser, fresh)
     n = len(mock.log)

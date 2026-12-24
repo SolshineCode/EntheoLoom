@@ -526,6 +526,38 @@ def test_the_fingers_of_two_hands_do_not_tangle(room):
     assert len(free) > 60 and (np.array(free) < 0).mean() < 0.03 and min(free) > -0.02, (min(free), np.median(free))
 
 
+@pytest.mark.parametrize("room", ["flat", "corner", "tall"])
+def test_hands_find_their_place_before_they_are_seen(room):
+    """Or they come out in one place and slide to another. And nobody waits long for them."""
+    s, space, was, step, out = N.Sweeps(), F.Space(rooms()[room], (0.05, 0.1, -0.1)), None, [], None
+    v = dict(R.DEFAULTS, room_hands=2.0, room_hand_big=0.9, room_hand_apart=0.7, room_hand_y=0.3)
+    for k in range(180):
+        s.frame(v, dict(level=0.6), 1 / 60, bar=k / 120)
+        s.hands.bodies(space)
+        fit = np.array(s.hands._fit) if s.hands._fit is not None else None
+        if max(o.x[18] for o in s.hands.each) > 0.05:
+            out = k if out is None else out
+            assert s.hands.ready
+            if was is not None:
+                step.append(np.abs(fit - was).max())
+            was = fit
+    assert out < 45 and max(step) < 1e-6, (out, max(step))
+
+
+def test_a_hand_in_the_wall_darkens_nothing_there():
+    """While one hand is alone, the place where the other one waits is as bright as the rest: both palms are where the seen hand is, and they part without a jump."""
+    was, step, alone = None, [], 0
+    for v, s, space, _ in sixteen_bars(every=1):
+        p, out = np.array(N.settings(v, s, 0.0, space, hands=s.hands)["palms"]).reshape(-1, 2), [o.x[18] for o in s.hands.each]
+        if min(out) < 0.35 and max(out) > 0.99 and len(p) == 2:
+            alone += 1
+            assert np.abs(p[0] - p[1]).max() < 0.02
+        if was is not None:
+            step.append(np.abs(p - was).max())
+        was = p
+    assert alone > 30 and max(step) < 0.08, (alone, max(step))
+
+
 def test_open_palms_look_at_the_viewer_for_a_good_part_of_sixteen_bars():
     seen = []
     for v, s, space, (bodies, _, _) in sixteen_bars(every=15):

@@ -1155,6 +1155,10 @@ strength by at most its whole range a second (`room_cells.CALM`). Looks are laid
    laid over the looks below it. So for each such group one more pass of the compositor and one more surface pass, two more pictures in the program's size, a surface shader that hands alpha on (soft edges, cut-outs, borders), and the show's effects, soft highlights and the flash limiter moved behind the last group, or they would see
    only the lowest. Effect layers then work on their group and what lies below. One extra group a frame is probably what a small card can carry. The mark in the panel goes away where the order is kept.
 
+**The drop** (`drop.py`, command `drop`, `{unit?, on?}`): the wall goes dark for the last two beats and bursts open on the next line. It draws nothing: it takes hold of how far the phrase is open (`Sweeps.act`), which neon and the blocks of a cell follow anyway; looks without a phrase follow with their brightness (`Drop.light`). It lets go
+where the phrase is wide open by itself, so the change-over is not seen. Its time stands in a freeze, and a bar line that passed meanwhile is not made up for off the beat. Hands follow `Drop.come` (in, then out so that the fingers break through on the line). Hands that are only chosen get a cell in the dark, unseen, so that they have found
+their place (`Hands.ready`), and are launched on the line: before that there is nothing to take back.
+
 **Limits.** At most 4 room looks a frame; the upper ones stay (`room.left_out` knows the others; the panel does not say it yet). Looks and figures are on the main output only; preview and recordings do not have them. Without such a cell nothing of this is computed, compiled or
 drawn. **Cost** on the graphics card at 1920 x 1080 (GTX 1650 Ti Max-Q, off screen, a measured room): film alone 0.9 ms, with neon 2.2, with the wall of blocks 3.9, with the hands 5.1. The frame time in the running program is not measured yet.
 

@@ -371,9 +371,11 @@ class Sweeps:
         self.step, self.fronts, self._since, self._was, self.t, self.loud, self.bass = 0, [], 0.0, 0.0, 0.0, 0.0, 0.0
         self.bar, self.act = 0.0, (0.0, 2.0, 0.0, 0.0)
 
-    def cast(self):
-        """Sends a front out now, if there is room for one."""
-        if len(self.fronts) < FRONTS and self._since > 0.25:
+    def cast(self, sure=False):
+        """Sends a front out now, if there is room for one. sure: the hands cast also where the choreography has none (on a drop)."""
+        if sure:
+            self.hands.casts = True
+        if len(self.fronts) < FRONTS and (sure or self._since > 0.25):
             self.fronts.append(-0.09 if self.hands.on else 0.0)            # it leaves when the hands are out in front
             self._since = 0.0
             self.hands.cast()
@@ -1194,6 +1196,10 @@ def settings(v, sweeps, t, space, watch=(0.5, 0.5), model="", hands=None):
         middle = (v["room_px"], v["room_py"]) if model else (0.0, 0.0)
         hands.beside = 1.8 * big if model else 0.0
         bodies, p, holes = hands.ahead(space, middle)
+        if len(p) == 2:                                                # a hand that is in the wall has no light and no shade of its own there: its palm goes over into the other one's
+            out = [min(max((o.x[18] - 0.36) / 0.5, 0.0), 1.0) for o in hands.each]
+            if max(out) > 0.99:
+                p = [tuple(b + (a - b) * k * k * (3 - 2 * k) for a, b in zip(p[n], p[1 - n])) for n, k in enumerate(out)]
         palms, cast = (*p[0], *p[-1]) if p else (0.0,) * 4, (hands.charge(), 1.0 if p else 0.0)
     thick = min(max(gap * v["room_width"] * 0.36 * (1.0 + 0.25 * sweeps.bass), 1.0), 0.6 * gap)
     u = sweeps.uniforms()

@@ -20,9 +20,9 @@ export const sourceKey = (b) => b.type + '|' + (b.type === 'pitchbend' ? 0 : b.n
 
 const ACTION = {
   go: 'GO', cancel: 'CANCEL', tap: 'TAP', resync: 'RESYNC', 'nudge+': 'Nudge later', 'nudge-': 'Nudge earlier', blackout: 'BLACKOUT',
-  undo: 'Undo', redo: 'Redo', rec: 'REC (record)', adjust_toggle: 'Flip ADJUST between LIVE and NEXT', deck_next: 'Next deck', deck_prev: 'Previous deck',
+  undo: 'Undo', redo: 'Redo', rec: 'REC (record)', adjust_toggle: 'Flip ADJUST between LIVE and NEXT', deck_next: 'Next deck', deck_prev: 'Previous deck', drop: 'Drop (dark, then the wall opens on the bar)',
 };
-export const ACTION_LIST = ['go', 'cancel', 'tap', 'resync', 'blackout', 'undo', 'redo', 'rec', 'adjust_toggle', 'deck_prev', 'deck_next', 'nudge-', 'nudge+'];
+export const ACTION_LIST = ['go', 'cancel', 'tap', 'resync', 'blackout', 'undo', 'redo', 'rec', 'adjust_toggle', 'deck_prev', 'deck_next', 'nudge-', 'nudge+', 'drop'];
 export const actionName = (t) => ACTION[t] || null;
 
 // The target text a binding holds -> one plain phrase.

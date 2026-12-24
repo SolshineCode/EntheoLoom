@@ -9,6 +9,8 @@ KEEP = 120                     # frames a cell is remembered after it was drawn 
 class Cell(State):
     """One cell's look. The room itself, where people sit and what the hands are told come from the show's own (`main`)."""
 
+    leads = False
+
     def __init__(self, main, kind):
         super().__init__()
         self.main, self.kind, self.seen = main, kind, 0
@@ -54,7 +56,12 @@ class Cells:
                     c.much += min(max(x.much - c.much, -step), step)
                 else:
                     c.much = x.much
+                c.sweeps.hands.come = main.drop.come
                 c.frame(v, dt, **how)
+                if not how.get("frozen"):
+                    c.sweeps.act = main.drop.act(c.sweeps.act)
+                    if main.drop.broke and x.kind == "hands":
+                        c.sweeps.cast(sure=True)
             out.append(x._replace(source=dict(x.source, cell=c), much=min(x.much, c.much) if calm and x.much > c.much else c.much if calm else x.much))
         for k in [k for k, c in self.all.items() if self.tick - c.seen > KEEP]:
             del self.all[k]

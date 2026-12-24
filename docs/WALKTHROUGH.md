@@ -982,6 +982,16 @@ mapped, the better it looks: it draws what is really there.
 - **A 3D shape and hands**: switching the hands on switches a 3D shape off, because it would hide them. If you want both, switch the shape on afterwards; it is then kept small and between the hands.
 - They can hold **mudras**, one or several in turn, and poses of your own: [what they are, where they come from and how to use them](MUDRAS.md).
 
+### Drop: dark, then the wall bursts open
+
+Beside the Room look there is a button **Drop**. Press it before the moment in the music: for the last two beats before the next bar the wall goes dark, and on the bar it bursts open. Hands that play go into the wall in the dark and come out on the beat, with a cast of light.
+
+- **Hands that are not playing yet** come out on it as well: select or cue a clip with **Room: hands** first. It is launched only on the beat.
+- **Pressed again** before the beat, it is taken back, and nothing has happened. The button counts the beats. When fewer than two beats are left in the bar, it takes the next one.
+- **It has to know where the bar is.** Tap the tempo and press **RESYNC** on the one, or follow MIDI or Link. Without that it says so and does nothing.
+- **A pad:** learn the action `drop`. The assistant presses it only when you ask for a drop.
+- With the flash limiter on, the wall takes a full second to open. **FREEZE** holds it, also in the dark, and afterwards it waits for the next bar. **BLACKOUT** stays black, whatever the drop does.
+
 ### Room looks as layers
 
 Neon, the wall of blocks and the hands are also generators: **Room: neon lines**, **Room: wall of blocks** and **Room: hands**. Put one into a cell and launch it like a clip. Each has its own controls in the clip panel, and several can play at once, one over the other.
