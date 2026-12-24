@@ -295,8 +295,14 @@ def test_hands_come_in_cast_on_strong_beats_and_withdraw_without_a_jump():
     late = a[200:]
     assert np.abs(late[:, 0] - late[:, 1]).max() < 1e-6, "a pair is mirrored"
     assert np.abs(np.diff(late, axis=0)).max((1, 2)).min() > 1e-4, "never still"
+    begun = np.flatnonzero(np.diff(a[:, 0, 16]) > 0.02)                    # the wrist lifts
+    assert len(begun) and np.diff(begun)[np.diff(begun) > 60].size < 4, "they finish a cast, and breathe, before the next one, however many beats there are"
     n = len(s.fronts)
-    s._since = 9.0
+    s._since, s.hands.since = 9.0, 1.0
+    s.cast()
+    assert s.hands.since == 1.0, "one is not broken off for another"
+    s.fronts.pop()
+    s._since, s.hands.since = 9.0, 9.0
     s.cast()
     assert s.hands.since == 0.0 and s.fronts[n:] == [-0.09], "the front leaves when they are out in front"
     for _ in range(600):
@@ -318,7 +324,8 @@ def test_hands_come_out_of_the_wall_at_the_viewer(eye):
         assert np.linalg.norm(m[:3, 3] - c) > 0.45 * Hd.LONG * np.linalg.norm(m[:3, 1]), "at least a palm's length of forearm stands out of the wall"
         near = space.nearness(0)
         wrist, tip = (near @ m @ b[k] @ np.array([*at, 1.0]) for k, at in ((0, (0, 0, 0)), (10, Hd.DIGITS[1]["root"] + Hd.DIGITS[1]["ahead"] * 11)))
-        assert 0.15 < tip < wrist < 1.0, "the fingertips are nearest to the viewer, and never in their face"
+        knuckle = near @ m @ b[0] @ np.array([*Hd.DIGITS[1]["root"], 1.0])
+        assert 0.15 < min(tip, knuckle) < wrist < 1.0 and tip < wrist + 0.01, "the hand reaches at the viewer, curved fingers and all, and never into their face"
         assert near @ m @ np.array([0, -30.0, 0, 1]) > 1.0, "the arm comes out of the wall"
     a, b = Hd.palms(s.hands.bodies(space), space)
     assert a[0] < b[0]
@@ -408,7 +415,7 @@ def test_a_cast_shows_the_palm_to_the_viewer():
     space, best = R.State().space((1920, 1080)), 180.0
     s.hands.cast()
     v = dict(R.DEFAULTS, room_hands=2.0, room_sweep=0.0)
-    for _ in range(40):
+    for _ in range(100):                                                    # a gentle one takes a good second to open
         s.frame(v, {}, 1 / 60)
         b, m = s.hands.bodies(space)[0]
         best = min(best, F.readable(-(m @ b[0])[:3, 2], m[:3, 3], space.eye))

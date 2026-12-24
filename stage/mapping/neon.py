@@ -373,12 +373,10 @@ class Sweeps:
 
     def cast(self, sure=False):
         """Sends a front out now, if there is room for one. sure: the hands cast also where the choreography has none (on a drop)."""
-        if sure:
-            self.hands.casts = True
         if len(self.fronts) < FRONTS and (sure or self._since > 0.25):
             self.fronts.append(-0.09 if self.hands.on else 0.0)            # it leaves when the hands are out in front
             self._since = 0.0
-            self.hands.cast()
+            self.hands.cast(sure)
             return True
         return False
 

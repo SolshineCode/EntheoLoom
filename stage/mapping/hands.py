@@ -165,8 +165,8 @@ def arcs():
         j1, j2 = (long_[0], long_[0] + long_[1]) if i else (0.0, long_[1])
         tip = float(long_.sum()) if i else float(long_[1:].sum())
         on = [-0.25] if i else [-0.10]                                  # few and far between: rings round every joint would draw the bones
-        on += [0.55 * j1, j1 + 0.10] if i else []
-        on += [0.5 * (j1 + j2) + 0.25 if i else 0.55 * j2, j2 + 0.30, 0.35 * j2 + 0.65 * tip]
+        on += [j1 + 0.10] if i else []
+        on += [j2 + 0.30, 0.30 * j2 + 0.70 * tip]
         t = np.where(mine, bow + lines(2 + i, on), t)
         nb = n @ b
         full = 0.80 * np.clip((nb + 0.05) / 0.65, 0, 1) * np.clip((u + (0.9 if i else 0.6)) / 0.35, 0, 1) * np.interp(u, (0.0, j2, tip), (1.0, 0.85, 0.45))
@@ -198,7 +198,7 @@ def bones(poses):
     a = np.empty((n, len(_AXES)))
     a[:, 0:2] = q[:, 16:18]
     a[:, 2:3] = 0.30 * (spread - 0.35) - (q[:, 19:20] if q.shape[1] > 19 else 0.0)      # (the 20th, when there is one: how far the thumb lies towards the index, radians)
-    a[:, 3:7] = _MORE * (spread - 0.25) * (1 - 0.6 * np.maximum(j[:, 1:, 0], 0))
+    a[:, 3:7] = _MORE * (spread - 0.25) * (1 - 0.6 * np.maximum(j[:, 1:, 0], 0)) + (q[:, 20:24] if q.shape[1] > 23 else 0.0)      # (and how each finger leans besides)
     a[:, 7] = 0.55 * j[:, 0, 0] - (1.15 * q[:, 18] if q.shape[1] > 18 else 0.0)
     a[:, 8], a[:, 9:13] = -0.45 * j[:, 0, 0], 0.22 - 1.45 * j[:, 1:, 0]
     a[:, 13], a[:, 14:18] = 0.10 - 0.85 * j[:, 0, 1], -0.03 - 1.70 * j[:, 1:, 1]
@@ -253,7 +253,8 @@ def _soft(x):
 # straight knuckles and hooked tips, is a claw. How far each digit is bent at its knuckle, radians, the thumb first:
 REST = np.array([0.14, 0.24, 0.30, 0.37, 0.46])      # loose, long fingers
 GATHER = np.array([0.26, 0.48, 0.56, 0.64, 0.72])    # a soft hollow hand, as if it held water
-OPEN = np.array([0.02, 0.06, 0.06, 0.09, 0.14])      # open, and never bent back
+OPEN = np.array([0.04, 0.10, 0.17, 0.23, 0.33])      # open, and still a little curved: straight fingers side by side are a stop sign. Never bent back
+LEANS = np.radians([3.5, -0.6, 2.6, -3.5])            # and each has a direction of its own, + towards the thumb: the middle and the ring finger are a pair, the index and the little one stand a little off
 _NIL, _PER = np.array([-0.22, 0.03, -0.05]), np.array([1.45, 1.70, 1.15])      # what `bones` makes of a goal's joint of a finger: _NIL + _PER * it, radians
 _T_NIL, _T_PER = np.array([0.0, -0.10, -0.22]), np.array([0.45, 0.85, 1.25])      # and of the thumb's
 SECOND, THIRD, HOOK = 0.72, 0.60, 0.14                 # the middle joint against the knuckle, the last against the middle one; how much more than the knuckle (radians) a middle joint may ever be bent
@@ -336,7 +337,7 @@ class _One:
     @property
     def pose(self):
         """What `bones` needs. A free hand's thumb lies near the index and moves off at the height of a cast; one that is told what to do has it where it is told."""
-        return np.append(_posed(self.x), self.near * (0.46 - 0.34 * min(max(self.x[15] - 0.25, 0.0), 0.6) / 0.6))
+        return np.concatenate([_posed(self.x), [self.near * (0.46 - 0.34 * min(max(self.x[15] - 0.25, 0.0), 0.6) / 0.6)], self.near * LEANS])
 
     def goal(self, t, since, want, life, loud, bass, play=None):
         there, _, lively, waves, reach, close, open_wide = play if play is not None else (1.0, *map(float, FREE))
@@ -345,7 +346,7 @@ class _One:
         s = since                                                          # both the same: a pair is mirrored
         gather = 0.85 * _soft((s - 2.6) / 2.6) * (0.35 + 0.65 * math.sin(0.23 * t) ** 2) * (1 - 0.8 * open_wide)
         base = REST + (GATHER - REST) * gather
-        base = base + (OPEN + 0.05 - base) * open_wide
+        base = base + (OPEN + 0.03 - base) * open_wide
         g = np.zeros(25)
         roll = (t * 0.13) % 1.0 * 4.2                                      # now and then the fingers close a little and open again one after the other, from the little one; then they rest
         amount = (0.035 + 0.07 * life) * waves * (0.3 + 0.7 * quiet) + 0.006
@@ -435,8 +436,9 @@ class Hands:
         self._tips = ()
         self._fit, self._asked, self._to, self._search = None, None, None, None               # how the pair is moved and shrunk to stay in the picture: now, what for, where that goes
 
-    def cast(self):
-        if self.casts:
+    def cast(self, sure=False):
+        """On a beat neon sends a ring of light out as often as it likes; the hands finish one cast, and breathe, before they begin another. sure: now, whatever they do (a drop)."""
+        if sure or self.casts and self.since > BREATH:
             self.since = 0.0
 
     @property
@@ -879,6 +881,7 @@ class Hands:
 
 
 INWARDS = -32                  # degrees: how far each arm of a pair points at the middle
+BREATH = 4.2                   # seconds from one cast of the hands to the next, at least: it takes them three to open and sink back
 BEND = 0.86                    # radians: as far as a wrist bends, up or down
 ARM = 3.9                      # cm: how thick the forearm is, half of it
 
