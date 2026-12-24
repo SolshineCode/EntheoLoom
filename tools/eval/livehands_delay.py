@@ -57,7 +57,7 @@ def main(argv=None):
     from stage.livehands import apart, desk as D, track as T
     from stage.sources import camera
     if a.threads:
-        apart.Apart.__init__.__defaults__ = (a.threads, True)
+        apart.Apart.__init__.__defaults__ = (a.threads, True, "opencv")
     if a.inside:
         D.LiveHands._load = lambda self: T.Tracker(model.read(a.model or model.find()))
     if a.model:
@@ -111,6 +111,7 @@ def main(argv=None):
         e.submit(dict(cmd="livehands", on=True), source="panel")
         time.sleep(a.seconds)
         box["off"] = time.monotonic()
+        box["engine_name"] = getattr(box["desk"]._tracker, "engine", "inside")
         box["packet"], box["fps"], box["errors"], box["work"] = e.live()["livehands"], e.live()["fps"], e.live()["errors"], box["desk"].work_ms
         box["turns"] = box["desk"].rate
         import _thread
@@ -146,6 +147,7 @@ def main(argv=None):
         print(f"one picture, median / worst twentieth in ms ({len(st)}): waits until the last one is done {part(0, 1)}, worked on {part(1, 2)}, waits for the next frame {part(2, 3)}, in all {part(0, 3)}")
     print("the drawn fingers begin to move after:", row(begun))
     print("the drawn fingers are half way after: ", row(half))
+    print("engine:", box.get("engine_name"))
     print("status:", p.get("status"), "| hands:", {k: v.get("gesture") for k, v in (p.get("hands") or {}).items()}, "| errors:", box.get("errors"))
 
 

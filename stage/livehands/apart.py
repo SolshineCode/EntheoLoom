@@ -45,11 +45,12 @@ def settings(c):
 
 
 class Apart:
-    def __init__(self, path, threads=THREADS, low=True):
+    def __init__(self, path, threads=THREADS, low=True, engine=""):
+        """engine: "opencv", or "" for the quicker one that is there."""
         self.shared = shared_memory.SharedMemory(create=True, size=LARGEST)
         self.told, self.bright, self.waiting = None, 0.0, None
         try:
-            self.p = subprocess.Popen([sys.executable, "-m", "stage.livehands.apart", str(path), self.shared.name, str(int(threads))], cwd=str(Path(__file__).resolve().parents[2]), stdin=subprocess.PIPE,
+            self.p = subprocess.Popen([sys.executable, "-m", "stage.livehands.apart", str(path), self.shared.name, str(int(threads)), engine or "any"], cwd=str(Path(__file__).resolve().parents[2]), stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=(LOW if low else 0x08000000) if sys.platform == "win32" else 0)
             late = threading.Timer(START_S, self.p.kill)               # one that never answers is ended, and that is said
             late.daemon = True
@@ -58,8 +59,9 @@ class Apart:
                 said = _take(self.p.stdout)
             finally:
                 late.cancel()
-            if said != "ready":
+            if said[0] != "ready":
                 raise (ImportError if said[0] == "ImportError" else RuntimeError)(said[1])
+            self.engine = "mediapipe" if said[1] == "Quick" else "opencv"
         except EOFError:
             self.close()
             raise RuntimeError("the hands' recognition could not be started") from None
@@ -97,19 +99,26 @@ class Apart:
 
 def main(argv=None):
     """The child. Its output belongs to the answers alone."""
-    path, name, threads = sys.argv[1:] if argv is None else argv
+    path, name, threads, engine = sys.argv[1:] if argv is None else argv
     out, inp = sys.stdout.buffer, sys.stdin.buffer
     sys.stdout = sys.stderr
     try:
         import cv2
         cv2.setNumThreads(int(threads))
         from . import desk, model, track
-        tracker, people, reach = track.Tracker(model.read(path), pair=True), {s: desk._Person(s) for s in desk.SIDES}, 0.8
+        data = model.read(path)
+        try:
+            if engine == "opencv":
+                raise ImportError
+            tracker = track.Quick(path)
+        except Exception:   # noqa: BLE001  not installed, or another version: OpenCV does it, slower
+            tracker = track.Tracker(data, pair=True)
+        people, reach = {s: desk._Person(s) for s in desk.SIDES}, 0.8
         shared = shared_memory.SharedMemory(name=name)
     except Exception as ex:   # noqa: BLE001
         _send(out, ("ImportError" if isinstance(ex, ImportError) else type(ex).__name__, str(ex)[:300]))
         return 1
-    _send(out, "ready")
+    _send(out, ("ready", type(tracker).__name__))
     while True:
         try:
             shape, t, now = _take(inp)

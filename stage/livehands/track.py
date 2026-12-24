@@ -147,6 +147,10 @@ class Tracker:
                 continue
             kept.append((*nxt, right))
             out.append((len(kept) - 1, self._hand(bgr, *got)))
+        return self._sides(kept, out)
+
+    def _sides(self, kept, out):
+        """kept: the squares of the hands that are followed, each with how surely it is a right one; out: [(which of them, Hand), ...]."""
         self.squares = kept
         rights = [k[4] if k[4] is not None else 0.5 for k in kept]
         for i, hand in out:
@@ -210,3 +214,40 @@ class Tracker:
         size = float((a * b).sum() / max((b * b).sum(), 1e-9)) / h
         size = max(size, 1e-6)
         return Hand("right" if right > 0.5 else "left", pts, at[:, :2] / (w, h), size, score, a * (1.0, -1.0) / (h * size))
+
+
+class Quick(Tracker):
+    """The same two networks run by Google's own program (the package mediapipe), where it is installed: about a third of the time on half the processor. Only for a process of its own
+    (stage.livehands.apart): left to Python's garbage collection it waits for itself for ever."""
+
+    def __init__(self, path):
+        import cv2
+        import mediapipe as mp
+        v, base = mp.tasks.vision, mp.tasks.BaseOptions
+        self.cv, self.mp, self.pair, self.turns = cv2, mp, None, False
+        self.hands = v.HandLandmarker.create_from_options(v.HandLandmarkerOptions(base_options=base(model_asset_path=str(path)), num_hands=HANDS, running_mode=v.RunningMode.VIDEO))
+        self.squares, self.bright, self.waiting, self.ms, self._took, self._clock = [], 0.0, None, 0, 0.0, time.perf_counter
+
+    def forget(self):
+        self.squares = []
+
+    def _see(self, bgr, t):
+        self.bright = light(bgr)
+        if self.bright < DIM:
+            bgr = self.cv.convertScaleAbs(bgr, alpha=min(110.0 / max(self.bright, 1.0), 4.0))
+        self.ms = max(self.ms + 1, int(t * 1000))                     # it wants every picture to be later than the last
+        r = self.hands.detect_for_video(self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=self.cv.cvtColor(bgr, self.cv.COLOR_BGR2RGB)), self.ms)
+        h, w = bgr.shape[:2]
+        kept, out = [], []
+        for which, flat, space in zip(r.handedness, r.hand_landmarks, r.hand_world_landmarks):
+            at = np.array([(p.x * w, p.y * h, p.z * w) for p in flat])
+            sq = from_points(at)
+            if any(math.hypot(sq[0] - k[0], sq[1] - k[1]) < 0.35 * k[2] for k in kept):
+                continue
+            right = which[0].score if which[0].category_name == "Right" else 1 - which[0].score
+            was = min(self.squares, key=lambda k: math.hypot(sq[0] - k[0], sq[1] - k[1]), default=None)
+            if was is not None and math.hypot(sq[0] - was[0], sq[1] - was[1]) < 0.6 * was[2]:
+                right = was[4] + 0.2 * (right - was[4])
+            kept.append((*sq, right))
+            out.append((len(kept) - 1, self._hand(bgr, at, np.array([(p.x, p.y, p.z) for p in space]), right, float(which[0].score))))
+        return self._sides(kept, out)

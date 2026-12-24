@@ -50,7 +50,8 @@ def test_a_second_hand_is_found_while_the_first_is_followed(pictures):
 
 
 def test_the_other_process_answers_as_this_one_would_and_ends_with_it(pictures):
-    a, c = Apart(FILE), dict(D.DEFAULTS)
+    a, c = Apart(FILE, engine="opencv"), dict(D.DEFAULTS)
+    assert a.engine == "opencv"
     try:
         people = {s: D._Person(s) for s in D.SIDES}
         D.tune(people, c["smoothing"], {})
@@ -108,3 +109,25 @@ def test_a_wrong_model_file_is_said(tmp_path):
     (tmp_path / "x.task").write_bytes(b"no")
     with pytest.raises(RuntimeError, match="wrong size"):
         Apart(tmp_path / "x.task")
+
+
+@pytest.mark.parametrize("light", [1.0, 0.3])
+def test_the_quicker_engine_sees_the_same_hands(light):
+    import importlib.util
+    if importlib.util.find_spec("mediapipe") is None:
+        pytest.skip("mediapipe is not installed: OpenCV does it")
+    img = P.picture([(P.POSES["open"], "right", P.PALM, (0.3, 0.85), 0.55), (P.POSES["point"], "left", P.PALM, (0.7, 0.85), 0.55)], size=(640, 480), light=light)
+    c, got = dict(D.DEFAULTS), {}
+    for engine in ("", "opencv"):
+        a = Apart(FILE, engine=engine)
+        try:
+            assert a.engine == (engine or "mediapipe")
+            for i in range(12):
+                seen = a.look(img, 5 + i / 30, c)[0]
+            got[a.engine] = seen
+        finally:
+            a.close()
+    assert set(got["mediapipe"]) == set(got["opencv"]) == {"left", "right"}
+    for s in ("left", "right"):
+        m, o = got["mediapipe"][s], got["opencv"][s]
+        assert np.linalg.norm(m.points - o.points, axis=1).mean() < 0.02 and np.abs(np.array(m.at) - o.at).max() < 0.02 and m.gesture == o.gesture == ("open" if s == "right" else "point")
