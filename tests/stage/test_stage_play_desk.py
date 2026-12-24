@@ -254,3 +254,18 @@ def test_what_the_panel_reads(eng):
     assert len(json.dumps(eng.live()["figures"])) < 1500
     eng.go(F("fire", rule=eng.figures.scene["rules"][0]["id"]))
     assert eng.figures.show is not None and any(eng.live()["figures"]["now"].values())
+
+
+def test_room_looks_in_the_running_show_each_keep_their_own_memory(eng):
+    """Through the program itself, from the click to what is drawn: two cells must never be taken for one, or each frame begins both anew and hands never come out of the wall."""
+    for k, kind in enumerate(("neon", "blocks", "hands")):
+        eng.go(dict(cmd="slot_from_generator", deck=0, layer=k, column=0, generator="room_" + kind), dict(cmd="launch_cell", deck=0, layer=k, column=0, unit="now"))
+    eng.go(frames=10)
+    before = {x.kind: x.source["cell"] for x in eng.mapping.room.over}
+    assert set(before) == {"neon", "blocks", "hands"} and len({x.uid for x in eng.mapping.room.over}) == 3 and None not in {x.uid for x in eng.mapping.room.over}
+    eng.go(frames=170)
+    after = {x.kind: x.source["cell"] for x in eng.mapping.room.over}
+    assert all(after[k] is before[k] for k in before) and after["neon"].t > 2.0
+    hands = after["hands"].sweeps.hands
+    assert hands.on and all(o.x[18] > 0.5 for o in hands.each), "both hands are out of the wall after three seconds"
+    assert errors(eng) == []

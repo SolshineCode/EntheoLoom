@@ -101,7 +101,7 @@ def items(layers, lean=False):
         source = d["figures"] if kind == "figures" else d
         much = much if kind != "figures" else _much(much, _part(d, "gen", "light"))
         if much > LEAST:
-            out.append(Item(kind, source, much, layer.get("blend") if layer.get("blend") in BLENDS else "alpha", d.get("uid"), i))
+            out.append(Item(kind, source, much, layer.get("blend") if layer.get("blend") in BLENDS else "alpha", d["uid"] if d.get("uid") is not None else (i, d.get("clip_id")), i))      # without a number of its own a clip goes by its place
     looks = [k for k, x in enumerate(out) if x.kind != "figures"]
     drop = set(looks[:-MOST])                                              # the upper ones stay: they are what is seen
     return Over(tuple(x for k, x in enumerate(out) if k not in drop), tuple(out[k].uid for k in sorted(drop)))

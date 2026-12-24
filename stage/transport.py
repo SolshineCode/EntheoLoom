@@ -1067,7 +1067,7 @@ class Transport:
                             opacity *= reveal["progress"]
                 elif kind == "dive":                                        # the old picture: the view flies into it
                     reveal = dict(kind="dive_out", progress=p, soft=st.tr["soft"], x=st.tr["x"], y=st.tr["y"])
-            out.append(dict(clip_id=slot.clip_id, name=slot.name, position=play.position,
+            out.append(dict(clip_id=slot.clip_id, uid=slot.uid, name=slot.name, position=play.position,
                             frame=min(int(play.position * slot.frames), slot.frames - 1), frames=slot.frames,
                             opacity=opacity, reveal=reveal,
                             values={k: vals[k] for k in ("scale", "x", "y", "rotate")}, motion=play.motion,
