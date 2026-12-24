@@ -129,7 +129,9 @@ class Source:
     def get(self, path, sset):
         stamp = None
         try:
-            stamp = path.stat().st_mtime_ns if path is not None else None
+            if path is not None:
+                st = path.stat()
+                stamp = st.st_mtime_ns, st.st_size                         # (two files written one after the other may have the same time)
         except OSError:
             pass
         key = (str(path), stamp, tuple(sset.output)) if stamp is not None else (id(sset), sset.rev, tuple(sset.output))

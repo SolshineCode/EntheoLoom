@@ -21,6 +21,8 @@ from typing import NamedTuple
 
 import numpy as np
 
+from . import stories as _stories
+
 MOST, TRAIL = 8, 12
 HOW = ("knock", "drum", "land", "pluck", "brush", "press", "pinch", "draw", "hold")
 ANSWERS = ("own", "ripple", "tremble", "glow", "sparks", "print", "pull", "trail", "none")
@@ -63,6 +65,8 @@ class _One:
 class Answers:
     def __init__(self):
         self.each, self.things, self.calm, self.ball = {}, None, False, None
+        self.story = None                                              # stories.Light while one is told
+        self.clock = 0.0
         self.duck = 0.0                                                # 0..1: the pattern steps back a little while something answers; slowly, or it would flash
         self.lens = (1.0, 0.0, 0.0)                                    # the projector's focal length and centre, px
         self._key = 0
@@ -115,8 +119,11 @@ class Answers:
         if things is not None:
             self.things = things
         self.calm = calm
+        self.clock += dt
         up = 0.35 if calm else 0.05
         goal = max((a.level * a.touch.much for a in self.each.values()), default=0.0)
+        if self.story is not None:
+            goal = max(goal, 0.85 * self.story.level)                  # one shall see where the light goes
         self.duck += (goal - self.duck) * (1 - math.exp(-dt / (0.45 if goal > self.duck else 0.9)))
         for k, a in list(self.each.items()):
             a.age += dt
@@ -176,7 +183,7 @@ class Answers:
                 ends = len(pts)
             i += 1
         ball = (self.ball[0] * w, self.ball[1] * h, self.ball[2] * w, self.ball[3]) if self.ball else (0.0,) * 4
-        return dict(touches=i, tR=near, tA=A, tB=B, tC=C, trail=trail, ends=ends, ball=ball, duck=self.duck, stamp=stamp, pads=pads)
+        return dict(touches=i, tR=near, tA=A, tB=B, tC=C, trail=trail, ends=ends, ball=ball, duck=self.duck, stamp=stamp, pads=pads, **_stories.uniforms(self.story, self.clock))
 
     def _pads(self, shape):
         """(6, 3): the fingertips and the ball of the hand, px, and how large they are."""
@@ -222,6 +229,7 @@ def _to_line(p, a, b):
 
 
 SWAY_GLSL = """
+float sq_(float x);""" + _stories.GLSL + """
 uniform int touches; uniform vec2 tR[%(M)d]; uniform vec4 tA[%(M)d], tB[%(M)d], tC[%(M)d];      // place (px), seconds since it (-1: it lasts), strength | what, which part, the way along it | see touches.py
 uniform vec4 trail[%(T)d]; uniform float duck; uniform int ends; uniform sampler2D stamp; uniform vec3 pads[6]; uniform vec4 ball;      // where a finger went, how many places; a hand's own shape, as it was when it pressed, and where its pads lay (px, radius); a ball of light: place, radius, strength
 float sq_(float x){ return x * x; }                                   // pow of what may be below 0 is undefined
@@ -250,7 +258,7 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
     if (r < 5.0 * S && t < 0.8) o.y += L * exp(-7.0 * t) * exp(-r * r / (2.4 * S * S)) * 0.9;      // the spot itself
     if (body) continue;
     bool in_ = of_(i, id);
-    if (k == 1) { float c = crest(i, r, S) * L * (in_ ? 1.0 : 0.35) * (1.0 - 0.5 * smoothstep(0.15, 0.7, r / view_.z)); o += c > 0.0 ? vec3(6.0, 0.95, 0.55) * c * c : vec3(0.75, 0.0, 0.0) * c; }
+    if (k == 1) { float c = crest(i, r, S) * L * (in_ ? 1.0 : 0.35) * (1.0 - 0.5 * smoothstep(0.15, 0.7, r / view_.z)); o += c > 0.0 ? vec3(2.4, 0.40, 0.25) * c * c : vec3(0.75, 0.0, 0.0) * c; }
     else if (k == 2 && in_) {
       vec2 a = tB[i].zw; float z = abs(dot(q, a)), y = abs(dot(q, vec2(-a.y, a.x))), f = smoothstep(tC[i].y * 1.15, tC[i].y * 0.85, y), x = (z - t * tC[i].x) / (3.0 * S);
       if (tA[i].z < 0.0) o += vec3(3.6, 0.25, 0.55) * L * f * exp(-r * r / (30.0 * S * S));
@@ -271,6 +279,7 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
     } else if (k == 6) { vec2 D = tC[i].xy; q -= D; float w = 3.0 * S + 0.95 * length(D); o += vec3(2.6, 0.06, 0.1) * L * exp(-dot(q, q) / (2.0 * w * w)); }
     else if (k == 7) for (int j = 1; j < ends; j++) { float e = line_(px, trail[j - 1].xy, trail[j].xy); o.y = max(o.y, trail[j].z * L * (exp(-sq_(e / (0.22 * S))) + 0.16 * exp(-e / (0.9 * S)))); }
   }
+  if (told.x + fill_.z > 0.0 && !body) o += story_(px, id, d, S);
   if (ball.w > 0.0) { float e = length(px - ball.xy) / ball.z; o.y += ball.w * (smoothstep(1.0, 0.75, e) * 0.9 + 0.35 * exp(-max(e - 1.0, 0.0) * 1.3)) * (body ? 0.7 : 1.0); }
   return o;
 }
