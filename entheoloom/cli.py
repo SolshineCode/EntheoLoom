@@ -607,6 +607,53 @@ def cmd_doctor(argv):
     return 1 if bad else 0
 
 
+def cmd_check(argv):
+    """The checks before a show, from the command line. 0 good, 3 look, 4 stop, 1 not checked."""
+    use = "Say what to check:  entheoloom check picture | flicker FILE | speed | sound FILE | all [--display N] [--camera N] [--state FOLDER]"
+    what, rest = (argv[0], list(argv[1:])) if argv else ("", [])
+    if what not in ("picture", "flicker", "speed", "sound", "all"):
+        _err(use)
+        return 2
+    if what in ("flicker", "sound") and len(rest) != 1:
+        _err(use)
+        return 2
+    state = Path(play_option(rest, "--state", str(default_state())))
+    worst = 0
+
+    def tell(d):
+        _say(f"  {d['state'].upper():5s} {d['words']}")
+        return dict(good=0, look=3, stop=4).get(d["state"], 1)
+    try:
+        if what in ("picture", "all"):
+            from stage.rig.__main__ import main as rig
+            more = [x for k in ("--display", "--camera", "--camera-size") if k in rest for x in (k, play_option(rest, k, ""))]
+            from stage.engine import _scan_home
+            base = _scan_home(state) / "scan"                                 # the scan that Stage's own check compares with
+            base = base if (base / "decode.npz").is_file() else None
+            worst = max(worst, rig(["picture", *more, *(["--base", str(base)] if base else [])]))
+        if what in ("speed", "all"):
+            from stage import speedcheck
+            d = speedcheck.run(state, say=lambda t: _say(f"  {t}"))
+            for p in d["parts"]:
+                _say(f"        {p['words']}")
+            worst = max(worst, tell(d))
+        if what in ("flicker", "sound"):
+            from stage import filecheck
+            worst = max(worst, tell(getattr(filecheck, what)(rest[0])))
+        if what == "all":
+            from stage import filecheck
+            found = sorted((state / "recordings").glob("*.mp4"), key=lambda p: p.stat().st_mtime) if (state / "recordings").is_dir() else []
+            if found:
+                worst = max(worst, tell(filecheck.sound(found[-1])))
+            else:
+                _say("  NONE  Sound: there is no recording yet.")
+            _say("  NONE  Flashing light: from here one file at a time, with  entheoloom check flicker FILE.  The Checks card in Setup looks at every clip of the show.")
+    except ValueError as ex:
+        _err(str(ex))
+        return 1
+    return worst
+
+
 def cmd_devices(argv):
     out = dict(audio=[], displays=[], midi_in=[], midi_out=[])
     try:
@@ -877,6 +924,13 @@ COMMANDS = {
                        "  entheoloom preview looks [LOOK ...] [--palette NAME] [--seed N]\n"
                        "  entheoloom preview effects [--clips a,b,c,d] [--out FOLDER]"),
     "doctor": Command("Set up and check", "entheoloom doctor [--json]", "Check that this machine has everything EntheoLoom needs.", cmd_doctor),
+    "check": Command("Set up and check", "entheoloom check picture|flicker FILE|speed|sound FILE|all", "Before a show: is the picture where it belongs, does a clip flash, does the map hold 60, has a recording holes.", cmd_check,
+                     "No internet, no AI and no account are needed. The same checks are in the panel under Setup, Checks.\n"
+                     "  picture    three still, dim pictures and the webcam: about 12 seconds  (--display N  --camera N)\n"
+                     "  flicker    does a clip change its light more than three times a second?\n"
+                     "  speed      your map alone, with fairies, with hands, with four layers: about 100 seconds, no window\n"
+                     "  sound      holes in the sound of a recording\n"
+                     "Exit 0: good, 3: something to look at, 4: something is wrong, 1: it could not be checked."),
     "devices": Command("Set up and check", "entheoloom devices [--json]", "List displays, sound devices and MIDI ports.", cmd_devices),
     "test": Command("Set up and check", "entheoloom test [pytest options]", "Run the test suite (about 20 minutes in full).", cmd_test,
                     "With no folder named it runs every suite. Examples:\n"

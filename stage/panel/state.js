@@ -27,7 +27,7 @@ const FALLBACK_PARAMS = {
   comp: [['master', 0, 1, 1], ['crossfade', 0, 1, 0], ...Array.from({ length: 8 }, (_, i) => ['macro' + i, 0, 1, 0]),
     // the room look (stage/mapping/room.py CONTROLS)
     ['room_on', 0, 1, 0],
-    ['room_kind', 0, 7, 0],
+    ['room_kind', 0, 10, 0],
     ['room_strength', 0, 2, 1],
     ['room_speed', -1, 1, 0.24],
     ['room_size', 10, 300, 57],
@@ -70,6 +70,8 @@ const FALLBACK_PARAMS = {
     ['room_vx', -1.5, 1.5, 0],
     ['room_vy', -1.5, 1.5, 0],
     ['room_vz', -2, 0.9, 0],
+    ['room_sway', 0, 1, 0.5],
+    ['room_plants', 0, 1, 0.8],
     ['room_mix', 0, 1, 1],
     ['room_near', 0, 2, 0.8],
     ['room_far', 0, 2, 1],

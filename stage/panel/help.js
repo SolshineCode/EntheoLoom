@@ -286,6 +286,7 @@ export function closeHelp() {
   overlay.remove();
   overlay = null;
   window.removeEventListener('resize', place);
+  for (const e of document.querySelectorAll('.qs-target')) e.classList.remove('qs-target');
   markHelpSeen();
 }
 export function markHelpSeen() { try { localStorage.setItem(SEEN, '1'); } catch { /* storage blocked: it just shows again next time */ } }
@@ -306,6 +307,9 @@ function place() {
   if (!overlay) return;
   const hl = overlay.querySelector('.qs-hl'), card = overlay.querySelector('.qs');
   const box = keysView ? null : union(STEPS[step].target);
+  // the top bar lies above the shade: what a step points at in there is outlined by itself
+  for (const e of document.querySelectorAll('.qs-target')) e.classList.remove('qs-target');
+  if (!keysView) for (const t of STEPS[step].target) { const e = document.querySelector(t); if (e && e.closest('#topbar')) e.classList.add('qs-target'); }
   hl.hidden = !box;
   if (box) {
     const pad = 4;
@@ -314,7 +318,7 @@ function place() {
   }
   // the card goes to the half of the screen the highlight is not in
   const mid = box ? (box.t + box.b) / 2 : 0;
-  card.style.top = box && mid < window.innerHeight / 2 ? 'auto' : '12px';
+  card.style.top = box && mid < window.innerHeight / 2 ? 'auto' : 'calc(var(--safe-top, 0px) + 12px)';
   card.style.bottom = box && mid < window.innerHeight / 2 ? '40px' : 'auto';
 }
 
@@ -379,6 +383,7 @@ export function initHelp() {
   // the first time on this browser the quick start opens by itself, once there is something to look at
   let seen = false;
   try { seen = localStorage.getItem(SEEN) === '1'; } catch { seen = false; }
+  if (S.telemetry.phoneMode) seen = true;       // the cards are about the desktop panel, and would lie over the phone page
   if (!seen) {
     // The first run opens it by itself, but never over a person who has already started (a tap or a key since the page loaded
     // has chosen where they are going), and never when it was seen in the meantime (another tab, or closed a moment ago).

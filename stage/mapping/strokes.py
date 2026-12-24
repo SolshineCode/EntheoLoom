@@ -366,8 +366,8 @@ def folds(form, r, unit, off=None, seed=3):
         return []
     way = np.where(strong[..., None] > 0, f / np.maximum(strong, 1e-6)[..., None], 0)
     out, go = [], 3.0
-    room = np.zeros((int(form.size[1]) // 2 + 1, int(form.size[0]) // 2 + 1), np.uint8)      # half size: where a line may not go any more
     H, W = r.part.shape
+    room = np.zeros((int(max(form.size[1], H * step)) // 2 + 2, int(max(form.size[0], W * step)) // 2 + 2), np.uint8)      # half size: where a line may not go any more. (The cells may reach a little past the picture)
     for kind, apart, long_, wide in FOLDS:
         if kind == FEATHER:
             room[:] = 0                                                    # the fine ones may run beside the great ones, not on them

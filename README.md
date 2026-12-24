@@ -672,6 +672,7 @@ weights here are a later retrain with club-style synthetic data added; that page
 - **Room look, borders and maps from several scans** have been used with one real projector in one room, for short tests and not in a show. The eyes
   and the looks for objects need OpenCV. They are drawn on the projector only: the preview, recordings and the clean Spout picture show the film without them.
 - **Lamp, Waves and Crystals** on a measured form, and the scan for them (`entheoloom rig form`), have been tried with one real projector indoors, for short tests; not yet outdoors.
+- **Shadows of light, Sanctuary and Two lamps** have been looked at on the screen, over the scan of one real room; not yet on a real wall.
 - **The room in 3D** has been checked on one real room with a grid on its walls, not with a tape and not with a finished film.
 - **Plants droop and move.** A map of them was up to 10 projector pixels off an hour later: scan again shortly before a show.
 

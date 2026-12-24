@@ -1,12 +1,13 @@
 """Neon that knows depth: lines of light along the true form of whatever stands there (stage.mapping.strokes), over bodies that are nearly dark.
 
-    d = DepthNeon(ctx); d.use(form, relief, table)      once a scan
+    d = DepthNeon(ctx); d.use(DepthNeon.prepared(form, relief, table, tone))      once a scan; `prepared` in a thread of its own
     tex = d.draw(size, settings(...))                 a texture for the whole output, black where nothing is
 
 The lines are glass tubes with a sheen like brushed metal that wanders as the light turns; feathers unfold slowly from their middle and sink back; sparks run along the
 threads, go behind what stands before the wall and come out again at the right time; and a wave of light travels from what is near to what is far, over everything at
 once, because each spot knows its distance. Every clock comes from outside, 0..1 and 0 again, so nothing jumps when the show is held."""
 import math
+from typing import NamedTuple
 
 import numpy as np
 
@@ -23,13 +24,13 @@ const float TAU = 6.2831853;
 float bump(float x, float wide) { x = abs(fract(x + 0.5) - 0.5) / wide; return exp(-x * x); }
 vec4 light(float z, float s, float long_, float a, vec2 d) {
     float kind = w.y, own = w.z, far = clamp((z - range.x) / max(range.y - range.x, 1e-3), 0.0, 1.0), k, t = s / max(long_, 1.0);
-    float passing = bump(far * 0.86 + 0.07 - sweep, 0.115) + 0.30 * smoothstep(0.30, 0.0, fract(sweep - far * 0.86 - 0.07));      // the wave, and what it leaves behind
+    float passing = bump(far * 0.86 + 0.07 - sweep, 0.115) + 0.30 * (1.0 - smoothstep(0.0, 0.30, fract(sweep - far * 0.86 - 0.07)));      // the wave, and what it leaves behind
     passing *= wave;
     vec3 c = far < 0.5 ? mix(near_, mid_, far * 2.0) : mix(mid_, far_, far * 2.0 - 1.0);
     float nearer = mix(levels.x, levels.y, smoothstep(0.05, 0.75, far)), h = abs(dot(d, vec2(cos(turn), sin(turn)))), sheen = pow(max(1.0 - h * h, 0.0), 7.0);      // brushed metal: brightest where it lies across the light
     float open = 0.5 + 0.5 * sin(TAU * (own + unfold)), mid = abs(2.0 * t - 1.0);
     if (kind < 0.5) { k = 0.50 + 0.12 * breath + 0.75 * passing; c = mix(rim_, c, 0.30 + 0.45 * far); }
-    else if (kind < 1.5) { k = smoothstep(open + 0.35, open - 0.25, mid * 0.9) * (0.40 + 0.75 * sheen) + 0.60 * passing; c = mix(c, spark_, 0.12 + 0.25 * sheen); }
+    else if (kind < 1.5) { k = (1.0 - smoothstep(open - 0.25, open + 0.35, mid * 0.9)) * (0.40 + 0.75 * sheen) + 0.60 * passing; c = mix(c, spark_, 0.12 + 0.25 * sheen); }
     else if (kind < 2.5) { k = 0.24 + 0.50 * sheen + 0.45 * passing; c = mix(c, spark_, 0.55); }
     else if (kind < 3.5) { k = 0.10 + 0.60 * passing; c = mix(c, spark_, 0.4); }
     else if (kind < 4.5) { float x = s / most - sparks * (own > 0.5 ? 1.0 : -1.0) + own * 7.0, b = bump(x * 2.0, 0.055); k = 0.045 + 1.0 * b + 0.15 * passing; c = mix(c, spark_, clamp(b, 0.0, 1.0)); }
@@ -63,7 +64,7 @@ void main() {
     vec2 uv = gl_FragCoord.xy * reach / (step_ * cells); vec4 n = texture(facing, uv), f = texture(form, uv); float here = smoothstep(0.45, 0.75, f.b), l = length(n.xyz);
     if (here < 0.01 || l < 0.2) { o = vec4(0, 0, 0, 1); return; }
     vec3 N = n.xyz / l; float far = clamp((f.r - range.x) / max(range.y - range.x, 1e-3), 0.0, 1.0);
-    vec3 H = normalize(lamp + vec3(0, 0, -1)); float lit = max(dot(N, lamp), 0.0), gloss = pow(max(dot(N, H), 0.0), 26.0), side = pow(1.0 - max(-N.z, 0.0), 2.0);
+    vec3 H = normalize(lamp + vec3(0, 0, -1)); float lit = max(dot(N, lamp), 0.0), gloss = pow(max(dot(N, H), 0.0), 26.0), side = pow(clamp(1.0 + N.z, 0.0, 1.0), 2.0);
     float tone = f.a > 0.0 ? f.a : far; vec3 c = tone < 0.5 ? mix(near_, mid_, tone * 2.0) : mix(mid_, far_, tone * 2.0 - 1.0); float out1 = smoothstep(0.002, 0.03, n.w);                                      // the bare wall stays dark, things have a body
     o = vec4(here * bright * out1 * mix(levels.x, 0.6 * levels.y, far) * (c * (0.014 + 0.060 * lit * lit + 0.050 * side) + rim_ * 0.045 * gloss + c * 0.10 * wave * bump(far * 0.86 + 0.07 - sweep, 0.115)), 1);
 }"""
@@ -90,6 +91,14 @@ void main() {
 }"""
 
 
+class Ready(NamedTuple):
+    form: object               # stage.mapping.forms.Form
+    count: int                 # pieces of line
+    range: tuple               # how near and how far away things are
+    pictures: tuple            # the bytes of two RGBA16F pictures: facing and height; the form and the tone
+    table: bytes
+
+
 class DepthNeon:
     def __init__(self, ctx):
         import moderngl
@@ -104,20 +113,28 @@ class DepthNeon:
             o.release()
         self.vaos, self.full, self.made, self.tex, self.targets = {}, {}, None, (), {}
 
-    def use(self, form, relief, table, tone=None):
-        """Takes the lines and the form of a scan over. Drops the ones before. tone: strokes.tone, for bodies coloured from root to tip."""
-        for o in (*(self.made or ()), *self.tex):
-            o.release()
-        self.scan, self.count, self.made, self.tex = form, len(table), None, ()
+    @staticmethod
+    def prepared(form, relief, table, tone=None):
+        """What `use` puts on the card, worked out anywhere: this takes too long for a frame. tone: strokes.tone, for bodies coloured from root to tip."""
         rows, cols = form.data.shape[:2]
         m = form.data[..., 2] > 0.5
-        self.range = tuple(float(x) for x in np.percentile(form.data[..., 0][m], [1, 99])) if m.any() else (0.0, 1.0)
-        tex = [self.ctx.texture((cols, rows), 4, a.astype("f2").tobytes(), dtype="f2") for a in (np.dstack([relief.normal, relief.height]), np.dstack([np.nan_to_num(form.data[..., :3]), np.zeros(form.data.shape[:2]) - 1 if tone is None else tone]))]
+        range_ = tuple(float(x) for x in np.percentile(form.data[..., 0][m], [1, 99])) if m.any() else (0.0, 1.0)
+        tone = np.full((rows, cols), -1.0) if tone is None else tone
+        pics = tuple(np.ascontiguousarray(a, "f2").tobytes() for a in (np.dstack([relief.normal, relief.height]), np.dstack([np.nan_to_num(form.data[..., :3]), tone])))
+        return Ready(form, len(table), range_, pics, np.ascontiguousarray(table, "f4").tobytes())
+
+    def use(self, ready):
+        """Takes the lines and the form of a scan over. Drops the ones before."""
+        for o in (*(self.made or ()), *self.tex):
+            o.release()
+        self.scan, self.count, self.range, self.made, self.tex = ready.form, ready.count, ready.range, None, ()
+        rows, cols = ready.form.data.shape[:2]
+        tex = [self.ctx.texture((cols, rows), 4, a, dtype="f2") for a in ready.pictures]
         for t in tex:
             t.filter, t.repeat_x, t.repeat_y = (self.mgl.LINEAR,) * 2, False, False
         self.tex = tuple(tex)
         if self.count:
-            vbo = self.ctx.buffer(np.ascontiguousarray(table, "f4").tobytes())
+            vbo = self.ctx.buffer(ready.table)
             self.made = (self.ctx.vertex_array(self.lines, [(vbo, "4f 2f 3f 2f 3f /i", "p", "z", "s", "a", "w")]), vbo)
 
     def _target(self, name, size):

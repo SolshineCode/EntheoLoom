@@ -14,6 +14,7 @@ import { statusText as showpilotStatusText } from './showpilot.js';
 import { createFlyControl } from './fly.js';
 import { wallPhotoCard } from './mapping_photo.js';
 import { focusRow } from './focus_chart.js';
+import { whoChip } from './ai_view.js';
 import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
 let active = false;
@@ -55,7 +56,7 @@ export function setPhoneMode(on_, updateUrl = false) {
   if (updateUrl) setUrlPhoneParam(active);
   if (active && rootEl) {
     if (!built) {
-      buildPhoneUi(rootEl);
+      rootEl.prepend(buildPhoneUi(rootEl));          // BLACKOUT, FREEZE and who plays, before everything else
       built = true;
     } else if (repaintPhone) {
       repaintPhone();
@@ -184,9 +185,11 @@ function buildPhoneUi(root) {
     h('div', { class: 'phone-master-head' }, h('span', { text: 'Master' }), masterVal),
     masterIn);
 
-  const panicCard = h('section', { class: 'phone-card', 'aria-label': 'Safety and master' },
-    h('div', { class: 'phone-panic-row' }, blackBtn, freezeBtn),
-    masterWrap);
+  // BLACKOUT, FREEZE and who plays: at the top of the window at every moment, also when the page is scrolled and under a question (safe_top.js)
+  const who = whoChip(null);
+  on('live', who.paint);
+  const panicBar = h('section', { class: 'phone-panic', 'aria-label': 'Always there: blackout, freeze and who plays' }, h('div', { class: 'phone-panic-row' }, blackBtn, freezeBtn), who.el);
+  const panicCard = h('section', { class: 'phone-card', 'aria-label': 'Master' }, masterWrap);
 
   const wallPhoto = wallPhotoCard();          // hidden unless automatic mapping has its still pattern on the wall
 
@@ -523,6 +526,7 @@ function buildPhoneUi(root) {
   const sysAcc = h('details', { class: 'phone-acc' },
     h('summary', { text: 'Status, Telemetry & Pairing' }),
     h('div', { class: 'phone-acc-body' },
+      focusRow('phone'),                            // held in the hand while standing at the lens
       statusDetail,
       leanGateBox,
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Telemetry rate (slower when hidden)' }), rateSel.el),
@@ -530,7 +534,6 @@ function buildPhoneUi(root) {
       pairInfo,
       snapBtn,
       snapImg));
-  sysAcc.querySelector('summary')?.after(h('div', { class: 'phone-acc-body' }, focusRow('phone')));       // held in the hand while standing at the lens
   sysAcc.addEventListener('toggle', () => {
     if (sysAcc.open) {
       refreshPairing();
@@ -785,4 +788,5 @@ function buildPhoneUi(root) {
   on('live', paintLive);
   on('conn', paintConn);
   repaintPhone();
+  return panicBar;
 }
