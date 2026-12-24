@@ -928,6 +928,10 @@ border of the picture. Used on one real projector so far, for short tests.
 
   *What Stage sends to the projector for a **simulated** trunk, rock and bush.*
 
+- **Shadows** and **Sanctuary** play on your real room, once it is [measured as a whole](RIG.md#the-whole-room-for-shadows-and-the-sanctuary). In **Shadows** two lamps that are not there, a golden and a blue one, part slowly and wander: the shadows
+  of your real plants come loose from them and move over wall and cloth. In **Sanctuary** a surface marked as **Cloth** opens on a long hall of light, and light runs up in the stems and veins of the plants beside it. It is right from where you sit: with
+  **SEEN FROM** at 0 the place the room was scanned from, else the place you set there. **The view sways** and **Light in the plants** are under **SHADOWS AND SANCTUARY**. Both are also sources for a layer of the grid. Not drawn in Lean Mode, and only by the main window.
+
 - **Blocks** instead of **Lines** turns the walls and the ceiling into rows of stone that push out into the room, lit hard from the side, with true shadows. Under **BLOCKS**: how big they are and how far they
   push, and what pushes them: ripples, an eye that looks round and blinks, a **3D model** from your library that turns, or the show's own picture. The bass lifts them, a snare sends a ring outwards, and the level brings light and
   depth; everything swells and nothing jumps. **Follow the music** sets how much. It needs a [measured room](RIG.md#the-room-in-3d), given to Stage with `entheoloom rig room ... --use`; without one, everything is one flat

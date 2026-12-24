@@ -199,6 +199,18 @@ it was rebuilt, and the new one has met that webcam's faults (bands, its own ton
 
 Try it without a projector: `entheoloom rig form --sim yard --sim-small`.
 
+## The whole room, for shadows and the sanctuary
+
+```
+entheoloom rig space SCAN1 SCAN2 --use STATE        # finished scans from two places or more; --lens room.json if you have it
+```
+
+The Room looks **Shadows** and **Sanctuary** ([how they look](WALKTHROUGH.md#light-that-follows-the-real-things)) need the whole room as one depth picture, walls, cloth and leaves together. This makes it from scans you already
+have, in a few minutes, without projector or webcam; the projector must not have moved between them. The sanctuary is right from one place: the one where the scan was made that saw the most, or the one you name with `--seat N`. The file
+shows your room, and is private like the scans.
+
+**What has been tried.** One real room, scanned from four places, looked at on the screen only. The looks have not been on a real wall yet.
+
 ## A phone photo from another place
 
 `entheoloom rig pattern` puts a still pattern of small squares on the wall. Photograph it from anywhere, without flash, and give the

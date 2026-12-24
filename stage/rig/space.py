@@ -249,18 +249,24 @@ def build(r, views, step=2, say=lambda text: None):
     full = np.where(m, z, FO.carried_on(np.where(m, z, 0.0), m & (z > 0)))
     z = np.where(got & m, smooth(full, m, 1), full)
     here = np.clip(2.2 * cv2.GaussianBlur(m.astype(np.float32), (0, 0), 0.8) - 0.9, 0, 1) * m
-    return dict(z=z, here=here.astype(np.float32), light=col, pieces=FO._groups(np.where(m, z, 0.0)), before=before, after=after, seen=float(seen.mean()), agree=agree, step=step)
+    return dict(z=z, here=here.astype(np.float32), light=col, pieces=FO._groups(np.where(m, z, 0.0)), before=before, after=after, seen=float(seen.mean()), agree=agree, step=step, best=int(np.argmax([v["ok"].sum() for v in views])))
 
 
-def save(s, r, path):
-    """The room's shape: private, like the scans."""
+def save(s, r, path, seat=None):
+    """The room's shape: private, like the scans. seat: number of the place one watches from, 1 the first; as a rule the one that saw the most."""
     P, m = r["projector"], s["here"] > 0
     unit = float(np.median(s["z"][m]))
     z = (s["z"] / unit).astype(np.float32)
     words = [f"The places disagreed by {s['before']:.2%} of the distance before they were brought together, and by {s['after']:.2%} after.", f"{s['seen']:.0%} of the picture was measured."]
+    seat = s["best"] if seat is None else seat - 1
+    try:
+        flat = [p for p in R.flats(r) if p["rough"] < 0.0005]
+    except (ValueError, KeyError, np.linalg.LinAlgError):
+        flat = []
+    walls = np.array([[*p["normal"], *(np.asarray(p["at"]) / unit)] for p in flat], float).reshape(-1, 6)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.stem + ".part.npz")
     np.savez_compressed(tmp, version=FO.VERSION, z=z, broad=z, here=np.rint(s["here"] * 255).astype(np.uint8), focal=P.focal, centre=np.array(P.centre, float), size=np.array(P.size, np.int32),
-                        step=s["step"], pieces=np.minimum(s["pieces"], 32000).astype(np.int16), light=np.rint(s["light"] * 255).astype(np.uint8), unit=unit, **(dict(rim=np.rint(s["rim"] * 100).astype(np.int16)) if "rim" in s else {}), report=json.dumps(dict(words=words)))
+                        step=s["step"], pieces=np.minimum(s["pieces"], 32000).astype(np.int16), light=np.rint(s["light"] * 255).astype(np.uint8), unit=unit, seat=np.asarray(r["cameras"][seat].at, float) / unit, walls=walls, **(dict(rim=np.rint(s["rim"] * 100).astype(np.int16)) if "rim" in s else {}), report=json.dumps(dict(words=words)))
     tmp.replace(path)
     return unit

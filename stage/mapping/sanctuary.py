@@ -136,11 +136,11 @@ void main(){
           float g = (-LOW - p0.y) / lean.y, before = i == 0 ? 0.0 : thick_ + 0.28 + 0.56 * (n - 1.0) + 0.085 * (n - 1.0) * (n - 1.0);
           if (lean.y < -1e-4 && g > before && g <= w) {                                                                                   // the floor between this wall and the one before: a lattice of light, and what the arch above throws on it
             vec2 f = vec2(p0.x + lean.x * g, g); float fq = pix * (back_ / H + g) / (back_ / H), fw = fq * (back_ / H + g) / 1.3; vec2 cell = abs(fract(f * 2.5 + 0.5) - 0.5) / 2.5; float cross_ = min(abs(fract((f.x + f.y) * 2.5) - 0.5), abs(fract((f.x - f.y) * 2.5) - 0.5)) / 3.5;
-            c += open * (0.12 + 0.88 * exp(-0.75 * g)) * (mix(gold, rose, 0.6) * 0.34 * (smoothstep(0.003 + fq, 0.0, cell.x) * min(1.0, 0.004 / fq) + smoothstep(0.003 + fw, 0.0, cell.y) * min(1.0, 0.004 / fw)) + white * 0.13 * smoothstep(0.002 + fw, 0.0, cross_) * min(1.0, 0.003 / fw)
+            c += open * (0.06 + 0.86 * exp(-0.95 * g)) * (mix(gold, rose, 0.6) * 0.34 * (smoothstep(0.003 + fq, 0.0, cell.x) * min(1.0, 0.004 / fq) + smoothstep(0.003 + fw, 0.0, cell.y) * min(1.0, 0.004 / fw)) + white * 0.13 * smoothstep(0.002 + fw, 0.0, cross_) * min(1.0, 0.003 / fw)
               + mix(gold, white, 0.4) * 0.035 * exp(-f.x * f.x * 5.0) + gold * 0.07 * exp(-12.0 * abs(w - g)) * smoothstep(1.0, 0.6, abs(f.x)));
             open = 0.0; break;
           }
-          vec4 a = wall(p, n, q, w); c += a.rgb * open * (0.10 + 0.95 * pow(0.60, n)); open *= 1.0 - a.a;
+          vec4 a = wall(p, n, q, w); c += a.rgb * open * (0.05 + 1.0 * pow(0.54, n)); open *= 1.0 - a.a;
         }
         // the light at the end: rings that never quite close, thin rays, and a soft glow
         vec2 e = lean * 4.2; float r = length(e), a = atan(e.y, e.x), q = pix / (back_ / H) * 4.2; float rays = pow(0.5 + 0.5 * cos(a * 24.0 + sin(r * 9.0 - T * 0.15) * 0.8), 14.0) * smoothstep(0.02, 0.22, r) * exp(-r * 3.0);
