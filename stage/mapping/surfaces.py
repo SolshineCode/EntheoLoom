@@ -420,7 +420,7 @@ _FIELDS = {
     "rect": _rect,
     "color": _color,
     "look": lambda v: _choice(v, _room.LOOKS, "look"),
-    "look_own": lambda v: _choice(v, _room.LOOKS, "look_own"),      # its own choice, put aside while the room look dresses everything (op "dress")
+    "look_own": lambda v: None if v is None else _choice(v, _room.LOOKS, "look_own"),      # its own choice, put aside while the room look dresses everything (op "dress")
     "role": lambda v: _choice(v, ROLES, "role"),
     "fairy": lambda v: _choice(v, _hiding.CHOICES, "fairy"),
     "inset": lambda v: _num(v, 0.0, MAX_INSET, "inset"),

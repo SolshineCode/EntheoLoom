@@ -217,9 +217,11 @@ def _ends_with_its_stage():
     """When the Stage that wants the lines is gone, its end of the pipe closes, and this program ends too."""
     def wait():
         try:
-            sys.stdin.buffer.read()
-        finally:
-            os._exit(3)
+            while os.read(0, 64):                                          # (not sys.stdin: whoever holds that at the end keeps Python from ending)
+                pass
+        except OSError:
+            pass
+        os._exit(3)
     threading.Thread(target=wait, daemon=True).start()
 
 
@@ -236,6 +238,10 @@ def main(argv, alone=True):
 
 
 if __name__ == "__main__":
-    code = main(sys.argv[1:])
-    sys.stdout.flush()
+    try:
+        code = main(sys.argv[1:])
+    except Exception as ex:                                                # noqa: BLE001  one line that a person can read, for the Stage that waits
+        sys.stderr.write(f"{type(ex).__name__}: {ex}")
+        code = 1
+    sys.stderr.flush()
     os._exit(code)
