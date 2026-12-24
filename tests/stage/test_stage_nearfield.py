@@ -133,3 +133,13 @@ def test_every_eye_is_whole_on_its_own_surface_and_clear_of_what_lies_on_it():
                     assert not np.any((np.abs(q) < 1) & (np.abs(cy + side * b * (1 - t * t) - y) < B * (1 - q * q) - 1)), "no eye lies on another"
             boxes.append((cx, cy, a, b))
         assert [s[2] for s in spots] == sorted((s[2] for s in spots), reverse=True)
+
+
+def test_many_points_at_once_give_the_same_answer_as_one_by_one():
+    import random
+    from stage.mapping import nearfield as N
+    rnd = random.Random(3)
+    for _ in range(120):
+        rings = [[(rnd.uniform(0, 100), rnd.uniform(0, 100)) for _ in range(rnd.randint(3, 40))] for _ in range(rnd.randint(1, 3))]
+        pts = [(rnd.uniform(-5, 105), rnd.uniform(-5, 105)) for _ in range(40)] + [rings[0][0]]
+        assert list(N._which(rings, pts)) == [N._inside(rings, *p) for p in pts]
