@@ -152,7 +152,7 @@ def test_undo_takes_the_files_back_too_also_the_mappings_own_undo(desk, tmp_path
 def test_without_a_scan_and_without_light(tmp_path):
     d = Desk(tmp_path, scan=False)
     p = d.do()
-    assert states(p)["fits"] == "none" and p["state"] == "good" and not p["can_fix"]
+    assert states(p)["fits"] == "none" and p["state"] == "none" and "not whether the map fits" in p["words"] and not p["can_fix"]            # what was not compared is not called good
     with pytest.raises(ValueError, match="nothing to put back"):
         d.do("fix")
     d.kw["light"] = 0.0002
