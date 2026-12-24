@@ -154,3 +154,42 @@ def test_the_distance_along_a_rim_does_not_jump_to_the_wall_and_back():
     q = of(S.strokes(form, L.relief(form, [truth["wall"]]), things), S.RIM)
     on = truth["what"][cells(q)] == 2
     assert np.percentile(np.abs(q[on, 5] - q[on, 4]), 97) < 0.012 and np.median(q[on, 4]) < 0.9 and (q[on, 4] < 1.0).mean() > 0.95
+
+
+def test_a_leaf_with_lobes_gets_a_vein_into_every_lobe():
+    """As wide as long, five lobes, cut in deep between them, and held in the map as two things that touch."""
+    import cv2
+    form, truth = scene()
+    m = np.zeros((H, W), np.uint8)
+    heart, tips = np.array([500.0, 300.0]), []
+    for a in np.radians([-100, -50, 0, 50, 100]):
+        tip = heart + 130 * np.array([np.cos(a), np.sin(a)])
+        tips.append(tip)
+        cv2.ellipse(m, tuple(int(v) for v in heart + 0.55 * (tip - heart)), (75, 24), np.degrees(a), 0, 360, 1, -1)
+    stem = np.zeros_like(m)
+    cv2.line(stem, (495, 300), (330, 330), 1, 5)
+    upper, lower = m.copy(), m | stem
+    upper[300:], lower[:300] = 0, 0
+    lower |= stem
+    ring = lambda q: [[r[:, 0] + 0.5 for r in cv2.findContours(q, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0] if len(r) > 20][0]]
+    b, = S.blades(form, [ring(upper), ring(lower)], W / 1920)
+    assert b.stem and len(b.veins) > 20
+    ends = np.array([q[-1] for q in b.veins])
+    assert all(np.hypot(*(ends - t).T).min() < 16 for t in tips)
+    assert np.ptp(np.array([q[0] for q in b.veins]), axis=0).max() < 12, "they all come from the stem"
+    p = np.concatenate(b.veins)
+    x, y = p.round().astype(int).T
+    assert cv2.dilate(m | stem, np.ones((9, 9), np.uint8))[y, x].mean() > 0.99, "and none crosses what is cut out"
+    great = [l for l in S.leaves(form, [b], W / 1920) if l.kind == S.GREAT]
+    assert 5 <= len(great) <= 9 and all(min(np.hypot(*(l.at[-1] - t)) for l in great) < 20 for t in tips)
+
+
+def test_very_small_leaves_and_specks_do_no_harm():
+    form, truth = scene()
+    r = L.relief(form, [truth["wall"]])
+    tiny = lambda x, y, a, b: [[(x, y), (x + a, y), (x + a, y + b), (x, y + b)]]
+    for size in (3, 8, 15, 22, 40):
+        t = S.strokes(form, r, [tiny(400, 200, size, 2 * size), tiny(400 + size, 200 + size, 30, 3), tiny(700, 100, 1, 1), [[(5, 5), (6, 6)]], []])
+        assert np.isfinite(t).all()
+    b = S.Blade(np.array([[10.0, 10.0], [14.0, 12.0]]), np.array([[0.0, 1.0]] * 2), np.array([1.0, 1.0]), None, True, None)
+    assert all(len(l.at) == len(l.much) for l in S.leaves(form, [b, b._replace(veins=[np.array([[1.0, 1.0], [4.0, 5.0]])] * 3)], 0.5))

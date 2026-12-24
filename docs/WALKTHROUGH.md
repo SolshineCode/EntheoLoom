@@ -919,6 +919,12 @@ border of the picture. Used on one real projector so far, for short tests.
 
   ![Leaves with veins, stripes, contour lines, running light and an eye, a vase with scales, and dimmed walls](img/room_look_things.jpg)
 
+- **Neon in depth** draws lines along the true form of the room: on every leaf from its stem to its tip, in a leaf with lobes into every
+  lobe, long sweeps down the folds of a cloth with fine ones between them. Sparks run along threads on the wall, go behind the plant and
+  come out again, and a wave of light travels from what is near to what is far. Under **NEON IN DEPTH** you set how bright near and far
+  things are, how strong the wave is and how many bars it takes. It needs a scan of the room and outlines of the things in the mapping (kind
+  *object*); without a scan it takes the outlined things to be round. After a scan or a change of the mapping the lines are worked out
+  anew beside the show, for about a minute or two; until then the show is seen.
 - **Lamp**, **Waves** and **Crystals** are for trunks, bushes, rocks and roots, also outdoors after dark. They use the true form of the thing: a lamp wanders round it and
   its bark throws shadows and swells, bands of light bend over it, or crystals grow out of its surface. They look right for whoever stands near the projector. First
   [scan the form](RIG.md#a-tree-trunk-a-bush-rocks) (`entheoloom rig form`, about three minutes); a running Stage takes it over at once. Without a scan, draw a polygon round the thing: its form is then

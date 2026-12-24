@@ -4,7 +4,7 @@ import pytest
 
 moderngl = pytest.importorskip("moderngl")
 pytest.importorskip("cv2")
-from stage.mapping import depthneon as D, relief as L, strokes as S
+from stage.mapping import depthneon as D, relief as L, room as R, strokes as S
 from test_stage_relief import H, STEP, W, inner, scene
 
 
@@ -24,8 +24,8 @@ def made():
 
 
 def shot(d, size=(W, H), t=3.0, bar=1.0, **k):
-    tex = d.draw(size, D.settings(t, bar, **k))
-    return np.frombuffer(tex.read(), np.uint8).reshape(size[1], size[0], 4)[..., :3].astype(float) / 255
+    tex = d.draw(size, D.settings(dict(R.DEFAULTS, **k), t, bar / 4))
+    return np.frombuffer(tex.read(), np.uint8).reshape(size[1], size[0], 4)[::-1, :, :3].astype(float) / 255
 
 
 def big(mask):
@@ -37,7 +37,7 @@ def test_it_shines_on_black(made):
     v = shot(d)
     top = v.max(2)
     assert d.ctx.error == "GL_NO_ERROR" and top.max() > 0.6 and np.median(top) < 0.12 and (v.min(2) > 0.97).mean() < 0.002
-    assert shot(d, bright=0.0).max() == 0.0, "turned down it is black, without noise"
+    assert shot(d, room_strength=0.0).max() == 0.0, "turned down it is black, without noise"
 
 
 def test_the_leaf_is_drawn_where_it_is(made):
@@ -87,3 +87,25 @@ def test_a_scan_without_lines_and_a_new_scan(made):
     few = shot(d).max(2).mean()
     d.use(form, r, S.strokes(form, r))
     assert few < 0.5 * shot(d).max(2).mean() and d.ctx.error == "GL_NO_ERROR"
+
+
+def test_near_and_far_have_their_own_brightness(made):
+    d, form, truth, r = made
+    leaf, cloth = big(truth["what"] == 2), big(truth["what"] == 3)
+    a = shot(d, room_pass=0.0).max(2)
+    near, far = shot(d, room_pass=0.0, room_near=0.0).max(2), shot(d, room_pass=0.0, room_far=0.0).max(2)
+    assert near[leaf].mean() < 0.35 * a[leaf].mean() and near[cloth].mean() > 0.55 * a[cloth].mean(), "(this cloth hangs only half way back)"
+    assert far[cloth].mean() < 0.35 * a[cloth].mean() and far[leaf].mean() > 0.7 * a[leaf].mean()
+
+
+def test_without_the_wave_nothing_travels(made):
+    d, form, truth, r = made
+    a, b = shot(d, bar=0.0, room_pass=0.0), shot(d, bar=2.0, room_pass=0.0)
+    assert np.abs(a - b).max() < 0.01
+
+
+def test_a_colour_that_was_chosen_is_used(made):
+    d, form, truth, r = made
+    v = shot(d, room_hue=0.33, room_range=0.0)
+    lit = v.max(2) > 0.4
+    assert v[lit][:, 1].mean() > 1.15 * v[lit][:, 0].mean()

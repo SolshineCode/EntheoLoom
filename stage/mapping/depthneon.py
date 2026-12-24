@@ -1,7 +1,7 @@
 """Neon that knows depth: lines of light along the true form of whatever stands there (stage.mapping.strokes), over bodies that are nearly dark.
 
     d = DepthNeon(ctx); d.use(form, relief, table)      once a scan
-    tex = d.draw(size, **settings(...))                 a texture for the whole output, black where nothing is
+    tex = d.draw(size, settings(...))                 a texture for the whole output, black where nothing is
 
 The lines are glass tubes with a sheen like brushed metal that wanders as the light turns; feathers unfold slowly from their middle and sink back; sparks run along the
 threads, go behind what stands before the wall and come out again at the right time; and a wave of light travels from what is near to what is far, over everything at
@@ -17,19 +17,20 @@ WARM, ROSE, DEEP = (1.0, 0.45, 0.22), (0.75, 0.35, 0.90), (0.16, 0.20, 0.95)    
 
 LINES_VS = """#version 330
 in vec4 p; in vec2 z; in vec3 s; in vec2 a; in vec3 w;
-uniform vec2 out_; uniform float most, px, sweep, breath, sparks, turn, bright; uniform vec2 range; uniform vec3 near_, mid_, far_, rim_, spark_; uniform float unfold;
+uniform vec2 out_; uniform float most, px, sweep, breath, sparks, turn, bright; uniform vec2 range; uniform vec3 near_, mid_, far_, rim_, spark_; uniform float unfold, wave; uniform vec2 levels;
 flat out vec4 seg; flat out float half_; out vec2 at; flat out vec4 c0, c1; 
 const float TAU = 6.2831853;
 float bump(float x, float wide) { x = abs(fract(x + 0.5) - 0.5) / wide; return exp(-x * x); }
 vec4 light(float z, float s, float long_, float a, vec2 d) {
     float kind = w.y, own = w.z, far = clamp((z - range.x) / max(range.y - range.x, 1e-3), 0.0, 1.0), k, t = s / max(long_, 1.0);
     float passing = bump(far * 0.86 + 0.07 - sweep, 0.115) + 0.30 * smoothstep(0.30, 0.0, fract(sweep - far * 0.86 - 0.07));      // the wave, and what it leaves behind
+    passing *= wave;
     vec3 c = far < 0.5 ? mix(near_, mid_, far * 2.0) : mix(mid_, far_, far * 2.0 - 1.0);
-    float nearer = mix(1.25, 0.62, far), h = abs(dot(d, vec2(cos(turn), sin(turn)))), sheen = pow(max(1.0 - h * h, 0.0), 7.0);      // brushed metal: brightest where it lies across the light
+    float nearer = mix(levels.x, levels.y, smoothstep(0.05, 0.75, far)), h = abs(dot(d, vec2(cos(turn), sin(turn)))), sheen = pow(max(1.0 - h * h, 0.0), 7.0);      // brushed metal: brightest where it lies across the light
     float open = 0.5 + 0.5 * sin(TAU * (own + unfold)), mid = abs(2.0 * t - 1.0);
     if (kind < 0.5) { k = 0.50 + 0.12 * breath + 0.75 * passing; c = mix(rim_, c, 0.30 + 0.45 * far); }
-    else if (kind < 1.5) { k = smoothstep(open + 0.35, open - 0.25, mid * 0.9) * (0.16 + 0.60 * sheen) + 0.55 * passing; }
-    else if (kind < 2.5) { k = 0.13 + 0.42 * sheen + 0.40 * passing; c = mix(c, spark_, 0.55); }
+    else if (kind < 1.5) { k = smoothstep(open + 0.35, open - 0.25, mid * 0.9) * (0.40 + 0.75 * sheen) + 0.60 * passing; c = mix(c, spark_, 0.12 + 0.25 * sheen); }
+    else if (kind < 2.5) { k = 0.24 + 0.50 * sheen + 0.45 * passing; c = mix(c, spark_, 0.55); }
     else if (kind < 3.5) { k = 0.10 + 0.60 * passing; c = mix(c, spark_, 0.4); }
     else if (kind < 4.5) { float x = s / most - sparks * (own > 0.5 ? 1.0 : -1.0) + own * 7.0, b = bump(x * 2.0, 0.055); k = 0.045 + 1.0 * b + 0.15 * passing; c = mix(c, spark_, clamp(b, 0.0, 1.0)); }
     else if (kind < 5.5) { float x = fract(s / 420.0 - sparks * 9.0 + own), b = smoothstep(0.0, 0.05, x) * exp(-x * 4.5); k = 0.36 + 0.95 * b + 0.65 * passing; c = mix(c, rim_, 0.78); }      // quickly in, slowly out
@@ -56,7 +57,7 @@ void main() {
 }"""
 
 BODY_FS = """#version 330
-uniform sampler2D facing, form; uniform vec2 out_, cells; uniform float step_, reach, sweep, bright, much; uniform vec3 lamp, near_, mid_, far_, rim_; uniform vec2 range; out vec4 o;
+uniform sampler2D facing, form; uniform vec2 out_, cells; uniform float step_, reach, sweep, bright; uniform vec3 lamp, near_, mid_, far_, rim_; uniform vec2 range, levels; uniform float wave; out vec4 o;
 float bump(float x, float wide) { x = abs(fract(x + 0.5) - 0.5) / wide; return exp(-x * x); }
 void main() {
     vec2 uv = gl_FragCoord.xy * reach / (step_ * cells); vec4 n = texture(facing, uv), f = texture(form, uv); float here = smoothstep(0.45, 0.75, f.b), l = length(n.xyz);
@@ -64,7 +65,7 @@ void main() {
     vec3 N = n.xyz / l; float far = clamp((f.r - range.x) / max(range.y - range.x, 1e-3), 0.0, 1.0);
     vec3 H = normalize(lamp + vec3(0, 0, -1)); float lit = max(dot(N, lamp), 0.0), gloss = pow(max(dot(N, H), 0.0), 26.0), side = pow(1.0 - max(-N.z, 0.0), 2.0);
     float tone = f.a > 0.0 ? f.a : far; vec3 c = tone < 0.5 ? mix(near_, mid_, tone * 2.0) : mix(mid_, far_, tone * 2.0 - 1.0); float out1 = smoothstep(0.002, 0.03, n.w);                                      // the bare wall stays dark, things have a body
-    o = vec4(here * bright * much * out1 * mix(1.2, 0.55, far) * (c * (0.014 + 0.060 * lit * lit + 0.050 * side) + rim_ * 0.045 * gloss + c * 0.10 * bump(far * 0.86 + 0.07 - sweep, 0.115)), 1);
+    o = vec4(here * bright * out1 * mix(levels.x, 0.6 * levels.y, far) * (c * (0.014 + 0.060 * lit * lit + 0.050 * side) + rim_ * 0.045 * gloss + c * 0.10 * wave * bump(far * 0.86 + 0.07 - sweep, 0.115)), 1);
 }"""
 
 SOFT_FS = """#version 330
@@ -81,7 +82,7 @@ ALL_FS = """#version 330
 uniform sampler2D lines, body, g1, g2, g3; uniform vec2 out_; out vec4 o;
 float grain(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
-    vec2 uv = gl_FragCoord.xy / out_; vec3 l = texelFetch(lines, ivec2(gl_FragCoord.xy), 0).rgb; float m = max(l.r, max(l.g, l.b)), core = texelFetch(lines, ivec2(gl_FragCoord.xy), 0).a;
+    vec2 at = vec2(gl_FragCoord.x, out_.y - gl_FragCoord.y), uv = at / out_; vec4 q = texelFetch(lines, ivec2(at), 0); vec3 l = q.rgb; float m = max(l.r, max(l.g, l.b)), core = q.a;      // up to here the first row was the top
     vec3 c = mix(l, vec3(m), 0.55 * smoothstep(0.35, 1.2, m) * core * core) + texture(body, uv).rgb + 0.55 * texture(g1, uv).rgb + 0.50 * texture(g2, uv).rgb + 0.60 * texture(g3, uv).rgb;
     float top = max(c.r, max(c.g, c.b)); c *= top > 0.75 ? (0.75 + 0.25 * (1.0 - exp(-(top - 0.75) / 0.25))) / top : 1.0;            // strong light bends off and keeps its colour
     c *= smoothstep(0.0015, 0.010, top);                                                                                          // and the ground stays black
@@ -143,7 +144,7 @@ class DepthNeon:
         self.vaos[name].render(self.mgl.TRIANGLES, vertices=3)
 
     def draw(self, size, s):
-        """size: (width, height). s: what `settings` gives. The first row of the texture is the top of the picture."""
+        """size: (width, height). s: what `settings` gives. The first row of the texture is the bottom of the picture, as everywhere on the card."""
         ctx, mgl, back, f = self.ctx, self.mgl, _bound(self.ctx), self.scan
         size = tuple(int(x) for x in size)
         s = dict(s, range=self.range, out_=tuple(map(float, size)))
@@ -188,9 +189,15 @@ class DepthNeon:
         return out[2]
 
 
-def settings(t, bar, level=0.0, bright=1.0, near=WARM, mid=ROSE, far=DEEP, rim=GOLD, spark=ICE, body=1.0):
-    """The numbers of one frame. t: seconds that stand still when the show is held; bar: bars since the beginning, as a number that grows evenly; level: how loud, 0..1, slow."""
+def settings(v, t, passed, loud=0.0):
+    """The numbers of one frame. v: the room's controls; t: the look's own seconds, which stand still in a freeze; passed: how many waves have gone; loud: 0..1, slow."""
+    from .blocks import _colour
     turn = 2 * math.pi * (t / 47.0 % 1.0)
     lamp = np.array([math.cos(turn), 0.55 * math.sin(turn) - 0.35, -0.9])
-    return dict(sweep=bar / 4.0 % 1.0, breath=0.5 - 0.5 * math.cos(2 * math.pi * (t / 7.0 % 1.0)), unfold=t / 23.0 % 1.0, sparks=t / 31.0 % 1.0, turn=0.5 * turn, bright=bright * (0.9 + 0.25 * level),
-                lamp=tuple(lamp / np.linalg.norm(lamp)), near_=near, mid_=mid, far_=far, rim_=rim, spark_=spark, much=body)
+    near, mid, far, rim, spark, h, wide = WARM, ROSE, DEEP, GOLD, ICE, v["room_hue"], v["room_range"]
+    if h > 0.004:
+        near, mid, far = (tuple(0.08 + 0.92 * _colour((h + k * wide) % 1.0)) for k in (0.0, 0.30, 0.55))
+        rim, spark = tuple(0.18 + 0.82 * _colour(h)), tuple(0.22 + 0.78 * _colour((h + 0.45 * wide) % 1.0))
+    bright = v["room_strength"] * (0.88 + 0.5 * v["room_music"] * loud)
+    return dict(sweep=passed % 1.0, breath=0.5 - 0.5 * math.cos(2 * math.pi * (t / 7.0 % 1.0)), unfold=t / 23.0 % 1.0, sparks=t / 31.0 % 1.0, turn=0.5 * turn, bright=bright,
+                lamp=tuple(lamp / np.linalg.norm(lamp)), near_=near, mid_=mid, far_=far, rim_=rim, spark_=spark, levels=(v["room_near"], v["room_far"]), wave=v["room_pass"] / 0.6)

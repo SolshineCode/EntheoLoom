@@ -100,14 +100,83 @@ class Blade(NamedTuple):
     side: object               # (n, 2) unit, across
     half: object               # (n,) px, half its width there
     mask: object               # half size
+    stem: bool                 # a leaf: it hangs on something thin. Else it is only shaped like one, and steps back
+    veins: object              # for a leaf as wide as long, with lobes: [(n, 2) px from its stem to its rim, ...]; else None
+
+
+def _together(masks, unit):
+    """Small things that touch each other are one: the lobes of a leaf that the map holds as several."""
+    import cv2
+    few = [i for i, m in enumerate(masks) if m.any() and m.mean() < 0.03]
+    near = {i: cv2.dilate(masks[i], np.ones((max(int(9 * unit), 3),) * 2, np.uint8)) for i in few}
+    group = {i: i for i in few}
+    for a in few:
+        for b in few:
+            if a < b and group[a] != group[b] and (near[a] & masks[b]).any():
+                old = group[b]
+                group = {k: group[a] if v == old else v for k, v in group.items()}
+    out = [m for i, m in enumerate(masks) if i not in group]
+    for g in sorted(set(group.values())):
+        m = np.maximum.reduce([masks[i] for i in few if group[i] == g])
+        if sum(v == g for v in group.values()) > 1:
+            m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((max(int(9 * unit), 3),) * 2, np.uint8))
+        out.append(m)
+    return out
+
+
+def _veins(m, root, unit, apart=9.0):
+    """From the stem to every place along the rim, inside the leaf all the way and round what is cut out of it: the way the leaf itself is veined. The longest first."""
+    import cv2
+    ys, xs = np.nonzero(m)
+    y0, x0 = ys.min() - 2, xs.min() - 2
+    k = max(int(max(np.ptp(xs), np.ptp(ys)) / 160), 1)                     # worked out on at most 160 cells or so
+    a = np.zeros((ys.max() - y0 + 3, xs.max() - x0 + 3), np.uint8)
+    a[ys - y0, xs - x0] = 1
+    a = np.pad(a, ((0, -a.shape[0] % k), (0, -a.shape[1] % k))).reshape(-(-a.shape[0] // k), k, -(-a.shape[1] // k), k).mean((1, 3)) > 0.45
+    a = np.pad(a, 1)
+    inside = cv2.distanceTransform(a.astype(np.uint8), cv2.DIST_L2, 5)
+    cost = 1.0 + 1.6 * np.exp(-inside / 1.6)                               # rather along the middle of a lobe than along its rim
+    r = np.array([root[1] - y0, root[0] - x0]) / k + 1
+    gy, gx = np.nonzero(a)
+    n = np.argmin(np.hypot(gy + 0.5 - r[0], gx + 0.5 - r[1]))
+    far = np.full(a.shape, np.inf)
+    far[gy[n], gx[n]] = 0
+    way = [(dy, dx, math.hypot(dy, dx)) for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1), (1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1))]
+    big = np.pad(far, 2, constant_values=np.inf)
+    C = np.where(a, cost, np.inf)
+    for _ in range(4 * max(a.shape)):
+        new = big[2:-2, 2:-2]
+        best = np.minimum.reduce([new] + [big[2 + dy:big.shape[0] - 2 + dy, 2 + dx:big.shape[1] - 2 + dx] + d * C for dy, dx, d in way])
+        if not (best < new - 1e-9).any():
+            break
+        big[2:-2, 2:-2] = best
+    far = np.where(a, big[2:-2, 2:-2], np.inf)
+    ring, _ = cv2.findContours(a.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    ring = max(ring, key=len)[:, 0]
+    out = []
+    for x, y in ring[::max(int(apart * unit / k), 1)]:
+        if not np.isfinite(far[y, x]):
+            continue
+        path = [(x, y)]
+        while far[y, x] > 0 and len(path) < 2000:                          # back down to the stem
+            near = [(far[y + dy, x + dx] + d * cost[y, x], y + dy, x + dx) for dy, dx, d in way if 0 <= y + dy < a.shape[0] and 0 <= x + dx < a.shape[1]]
+            _, y1, x1 = min(near)
+            if far[y1, x1] >= far[y, x]:
+                break
+            y, x = y1, x1
+            path.append((x, y))
+        q = np.array(path[::-1], float) + 0.5
+        if len(q) > 4:
+            q = _soft(_even((q - 1) * k + (x0, y0), 1.0), 9 * unit, False)
+            out.append((far[path[0][1], path[0][0]], q))
+    return [q for _, q in sorted(out, key=lambda t: -t[0])]
 
 
 def blades(form, things, unit, scale=2.0):
     """The leaves among the things: long flat shapes, each with its midline from where its stem comes in to its tip."""
     import cv2
     out = []
-    all_ = np.zeros((int(math.ceil(form.size[1] / scale)), int(math.ceil(form.size[0] / scale))), np.uint8)
-    masks = [_filled(form, t, scale) for t in things]
+    masks = _together([_filled(form, t, scale) for t in things], unit / scale)
     k = int(2 * STEM * unit / scale) | 1
     for m in masks:
         wide = cv2.morphologyEx(np.pad(m, 1), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))[1:-1, 1:-1]
@@ -121,11 +190,27 @@ def blades(form, things, unit, scale=2.0):
             p = np.stack([xs, ys], 1) + 0.5
             c = p.mean(0)
             ev, ax = np.linalg.eigh(np.cov((p - c).T))
-            if ev[1] < 1.9 * ev[0]:
-                continue                                                   # as wide as long
             u, v = (p - c) @ ax[:, 1], (p - c) @ ax[:, 0]
-            rest = m & (1 - cv2.dilate(b, np.ones((3, 3), np.uint8)))      # its stem: the side of the thing's other parts, near it
+            rest = m & (1 - cv2.dilate(b, np.ones((3, 3), np.uint8)))      # its stem: what leads away from it, no sliver along its rim
+            nr, lr = cv2.connectedComponents(rest)
+            away = cv2.distanceTransform(1 - b, cv2.DIST_L2, 5)
+            for j in range(1, nr):
+                if away[lr == j].max() < 3 * STEM * unit / scale:
+                    rest[lr == j] = 0
             ry, rx = np.nonzero(rest & cv2.dilate(b, np.ones((31, 31), np.uint8)))
+            ty, tx = np.nonzero(b & cv2.dilate(rest, np.ones((7, 7), np.uint8)))
+            stem = len(tx) > 2 and np.hypot(np.ptp(tx), np.ptp(ty)) < 5 * STEM * unit / scale
+            hull = cv2.convexHull(cv2.findNonZero(b))
+            lobes = area / max(cv2.contourArea(hull), 1.0) < 0.86          # cut in deeply
+            if stem:
+                along = (np.array([tx.mean(), ty.mean()]) - c) @ ax[:, 1]
+                lobes = lobes or abs(along) < 0.5 * min(u.max(), -u.min())      # or its stem comes in at the side of it
+            if ev[1] < 1.9 * ev[0] or lobes and stem:                      # as wide as long
+                if stem:
+                    veins = _veins(b, np.array([tx.mean(), ty.mean()]) + 0.5, unit / scale)
+                    tip = max(veins, key=lambda q: np.hypot(*(q[-1] - q[0])))[-1] if veins else c
+                    out.append(Blade(np.array([[tx.mean(), ty.mean()], tip]) * scale, np.zeros((2, 2)), np.zeros(2), b, True, [q * scale for q in veins]))
+                continue
             low = float((np.stack([rx, ry], 1) - c + 0.5).mean(0) @ ax[:, 1]) if len(rx) > 4 else -float((c - np.array([c[0], m.shape[0]])) @ ax[:, 1])
             if low > 0:
                 u, ax = -u, np.stack([ax[:, 0], -ax[:, 1]], 1)
@@ -140,13 +225,28 @@ def blades(form, things, unit, scale=2.0):
             q = _soft(np.stack([0.5 * (lo + hi), 0.5 * (hi - lo)], 1), much, False)
             t = np.linspace(0, 1, len(at))
             q[:, 1] = np.maximum(q[:, 1], 0) * np.clip(np.minimum(t, 1 - t) / 0.10, 0, 1) ** 0.6      # they all meet at both ends
-            out.append(Blade((c + at[:, None] * ax[:, 1] + q[:, :1] * ax[:, 0]) * scale, np.broadcast_to(ax[:, 0], (len(at), 2)), q[:, 1] * scale, b))
+            out.append(Blade((c + at[:, None] * ax[:, 1] + q[:, :1] * ax[:, 0]) * scale, np.broadcast_to(ax[:, 0], (len(at), 2)), q[:, 1] * scale, b, stem, None))
     return out
 
 
 def leaves(form, found, unit):
     out = []
     for b in found:
+        if b.veins:
+            ends = np.array([q[-1] for q in b.veins])
+            tips, away = [0], np.hypot(*(ends - ends[0]).T)                # the great ones: the longest, then always the one whose end is farthest from theirs, so that every lobe has one
+            while len(tips) < 9 and away.max() > 46 * unit:
+                tips.append(int(away.argmax()))
+                away = np.minimum(away, np.hypot(*(ends - ends[tips[-1]]).T))
+            for i, q in enumerate(b.veins):
+                great = i in tips
+                p = _even(q, 3.0)
+                n = len(p) if great else min(max(int(len(p) * (0.72 + 0.24 * abs(math.sin(2.4 * i + 0.7)))), 6), len(p))
+                t = np.linspace(0, 1, n)
+                kind = GREAT if great else DUST if i % 4 == 3 else HAIR
+                out.append(Line(p[:n], None, np.clip(t / 0.05, 0, 1) * np.clip((1 - t) / 0.20, 0, 1), {GREAT: 1.5, HAIR: 0.62, DUST: 0.55}[kind] * unit, kind))
+            continue
+        part = 1.0 if b.stem else 0.45
         wide = 2 * float(b.half.max())
         for kind, count, half in ((GREAT, max(int(round(wide / (24 * unit))), 3), 1.5), (HAIR, max(int(wide / (4.6 * unit)), 6), 0.62), (DUST, max(int(wide / (12 * unit)), 3), 0.55)):
             for i in range(count):
@@ -157,9 +257,9 @@ def leaves(form, found, unit):
                 p = _even(p, 3.0)
                 n = len(p)
                 reach = 1.0 if kind == GREAT else 0.62 + 0.38 * abs(math.sin(2.4 * i + 0.7))      # the fine ones end at different heights
-                n = max(int(n * reach), 6)
+                n = min(max(int(n * reach), 6), n)
                 t = np.linspace(0, 1, n)
-                out.append(Line(p[:n], None, np.clip(t / 0.05, 0, 1) * np.clip((1 - t) / 0.22, 0, 1), half * unit, kind))
+                out.append(Line(p[:n], None, part * np.clip(t / 0.05, 0, 1) * np.clip((1 - t) / 0.22, 0, 1), half * unit, kind))
     return out
 
 
@@ -217,11 +317,12 @@ def outlines(form, things, found, unit):
             x, y = np.clip((p / 2).astype(int), 0, (int(W) // 2 - 1, int(H) // 2 - 1)).T
             leaf = np.zeros(len(p))
             for b in found:
-                leaf = np.maximum(leaf, b.mask[np.minimum(y, b.mask.shape[0] - 1), np.minimum(x, b.mask.shape[1] - 1)])
+                if b.stem:
+                    leaf = np.maximum(leaf, b.mask[np.minimum(y, b.mask.shape[0] - 1), np.minimum(x, b.mask.shape[1] - 1)])
             r = min(8, len(p) // 3)
             leaf = np.clip(np.convolve(np.pad(leaf, r, mode="wrap"), np.ones(2 * r + 1) / (2 * r + 1), "valid") * 2, 0, 1)
             inside = np.minimum.reduce([p[:, 0], p[:, 1], W - p[:, 0], H - p[:, 1]])
-            much = (0.42 + 0.58 * leaf) * np.clip((inside - 5) / 12, 0, 1)
+            much = (0.34 + 0.66 * leaf) * np.clip((inside - 5) / 12, 0, 1)
             out.append(Line(p, None, much, 1.9 * unit, RIM))
     return out
 
