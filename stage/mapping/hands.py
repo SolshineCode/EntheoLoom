@@ -586,7 +586,7 @@ class Hands:
         for again in range(1 if steady else 6):
             lo, hi, z = self._extent(space, at + ((near * np.array(half)[:, None]) @ over)[:, None], cm)
             gain = (0.5 * M[:, 2, 3] / z)[:, None] * np.array([1.0, -tall])        # what a step of a hand is in the picture
-            to = self._go(lo - gain * near, hi - gain * near) / gain * (outs * free)[:, None]
+            to = self._go(lo - gain * near, hi - gain * near) / gain * (outs * np.clip(2.6 * free, 0.0, 1.0))[:, None]
             near = near + (0.7 if steady else 1.0) * (to - near)
             if firm > 0.0 and len(near) == 2:                             # hands that belong together move together
                 both = np.where(np.abs(near[0]) > np.abs(near[1]), near[0], near[1])

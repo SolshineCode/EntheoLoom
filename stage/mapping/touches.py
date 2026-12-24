@@ -143,7 +143,8 @@ class Answers:
         w, h = output
         A, B, C = (np.zeros((MOST, 4), "f4") for _ in range(3))
         marks, trail, ends = np.zeros((MARKS, 4), "f4"), np.zeros((TRAIL, 4), "f4"), [0, 0]
-        for i, a in enumerate(list(self.each.values())[:MOST]):
+        near, i, S = np.zeros((MOST, 2), "f4"), 0, spacing                # px from where to where each one can be seen: the graphics card skips the rest
+        for a in list(self.each.values())[:MOST]:
             t, much = a.touch, a.touch.much * a.level * (0.55 if self.calm else 1.0)
             A[i] = a.at[0] * w, a.at[1] * h, -1.0 if a.held else a.age, much
             B[i] = CODE[a.code], a.thing.order + 1 if a.thing is not None else 0, *a.way
@@ -153,6 +154,15 @@ class Answers:
                 C[i] = a.long / (0.9 if self.calm else 0.45), a.wide, 1.2 if self.calm else 3.4, 0
             else:
                 C[i] = min(0.16 * w, 1.6 * 5.6 * spacing) if self.calm else 0.30 * w, float(t.finger), 0, 0
+            age, at = max(a.age, 0.0) if not a.held else 0.0, a.at * (w, h)
+            front = age * float(C[i, 0])
+            near[i] = dict(ripple=(front - 20.5 * S, front + 3.6 * S), sparks=(0.0, max(24.0 * S, front + 12.0 * S)), print=(0.0, 0.45 * w), trail=(0.0, 0.6 * w),
+                           pull=(0.0, 4.0 * (3.0 * S + 0.95 * float(np.hypot(*(self._pulled(a) * (w, h)))))), tremble=(0.0, 2.2 * a.long + 12.0 * S)).get(a.code, (0.0, 4.0 * w))
+            if age < 0.8:
+                near[i] = min(near[i, 0], 0.0), max(near[i, 1], 5.0 * S)
+            far = math.hypot(max(at[0], w - at[0]), max(at[1], h - at[1]))
+            if much < 0.006 or near[i, 0] > far:                        # gone out, or past every corner
+                continue
             if a.code == "print" and t.marks:
                 marks[:] = 0
                 for j, (p, q, r) in enumerate(t.marks[:MARKS]):
@@ -164,8 +174,9 @@ class Answers:
                 for j, (x, y, old) in enumerate(pts):
                     trail[j] = x * w, y * h, math.exp(-0.45 * old), 0
                 ends[1] = len(pts)
+            i += 1
         ball = (self.ball[0] * w, self.ball[1] * h, self.ball[2] * w, self.ball[3]) if self.ball else (0.0,) * 4
-        return dict(touches=min(len(self.each), MOST), tA=A, tB=B, tC=C, marks=marks, trail=trail, ends=tuple(ends), ball=ball, duck=self.duck)
+        return dict(touches=i, tR=near, tA=A, tB=B, tC=C, marks=marks, trail=trail, ends=tuple(ends), ball=ball, duck=self.duck)
 
     def solid(self, g, arms=()):
         """For BLOCKS_GLSL: the same in the room. g: blocks.Geometry. arms: Hands.openings: there the blocks make room."""
@@ -199,7 +210,7 @@ def _to_line(p, a, b):
 
 
 SWAY_GLSL = """
-uniform int touches; uniform vec4 tA[%(M)d], tB[%(M)d], tC[%(M)d];      // place (px), seconds since it (-1: it lasts), strength | what, which part, the way along it | see touches.py
+uniform int touches; uniform vec2 tR[%(M)d]; uniform vec4 tA[%(M)d], tB[%(M)d], tC[%(M)d];      // place (px), seconds since it (-1: it lasts), strength | what, which part, the way along it | see touches.py
 uniform vec4 marks[%(K)d], trail[%(T)d]; uniform float duck; uniform ivec2 ends; uniform vec4 ball;      // a palm's shape; where a finger went; how many of each; a ball of light: place, radius, strength
 float sq_(float x){ return x * x; }                                   // pow of what may be below 0 is undefined
 bool of_(int i, int id){ return tB[i].y < 0.5 || abs(tB[i].y - float(id)) < 0.5; }
@@ -209,8 +220,8 @@ vec2 sway(vec2 px, int id, float S, float d){      // d: px to the part's outlin
                                   // where the pattern is looked up instead: this is what makes lines tremble and bend
   vec2 s = vec2(0.0), e = vec2(0.0);
   for (int i = 0; i < touches; i++) {
-    vec2 q = px - tA[i].xy; float L = tA[i].w; int k = int(tB[i].x + 0.5);
-    if (k == 1) { float r = length(q); e += q / max(r, 1.0) * crest(i, r, S) * L * 1.35 * S * (of_(i, id) ? 1.0 : 0.3); }
+    vec2 q = px - tA[i].xy; float L = tA[i].w, r = length(q); if (r < tR[i].x || r > tR[i].y) continue; int k = int(tB[i].x + 0.5);
+    if (k == 1) { e += q / max(r, 1.0) * crest(i, r, S) * L * 1.35 * S * (of_(i, id) ? 1.0 : 0.3); }
     else if (k == 2 && of_(i, id)) {
       vec2 a = tB[i].zw, b = vec2(-a.y, a.x); float z = dot(q, a), y = abs(dot(q, b)), in_ = smoothstep(tC[i].y * 1.15, tC[i].y * 0.85, y);
       if (tA[i].z < 0.0) s += b * 1.1 * S * L * exp(-z * z / (32.0 * S * S)) * in_;      // a finger lies on it and bends it
@@ -223,8 +234,8 @@ float line_(vec2 p, vec2 a, vec2 b){ vec2 d = b - a; return length(p - a - d * c
 vec3 answer(vec2 px, int id, float d, float S, bool body){             // how much brighter the lines are, white light, light from within; d: px to the part's outline
   vec3 o = vec3(0.0);
   for (int i = 0; i < touches; i++) {
-    vec2 q = px - tA[i].xy; float L = tA[i].w, r = length(q), t = max(tA[i].z, 0.0); int k = int(tB[i].x + 0.5);
-    o.y += L * exp(-7.0 * t) * exp(-r * r / (2.4 * S * S)) * 0.9;      // the spot itself
+    vec2 q = px - tA[i].xy; float L = tA[i].w, r = length(q), t = max(tA[i].z, 0.0); if (r < tR[i].x || r > tR[i].y) continue; int k = int(tB[i].x + 0.5);
+    if (r < 5.0 * S && t < 0.8) o.y += L * exp(-7.0 * t) * exp(-r * r / (2.4 * S * S)) * 0.9;      // the spot itself
     if (body) continue;
     bool in_ = of_(i, id);
     if (k == 1) { float c = crest(i, r, S) * L * (in_ ? 1.0 : 0.35) * (1.0 - 0.5 * smoothstep(0.15, 0.7, r / view_.z)); o += c > 0.0 ? vec3(6.0, 0.95, 0.55) * c * c : vec3(0.75, 0.0, 0.0) * c; }
