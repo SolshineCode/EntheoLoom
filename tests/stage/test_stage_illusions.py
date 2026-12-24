@@ -177,7 +177,10 @@ def shine(ctx):
 
     def go(sp, t=0.0, size=IR.SIZE, over=None, **k):
         s = dict(I.turned(sp, t, **k), **(over or {}))
-        return np.frombuffer(d.draw(sp, size, s).read(), np.uint8).reshape(size[1], size[0], 4)[::-1, :, :3]
+        import cv2
+        t = d.draw(sp, size, s)
+        assert size[0] < 1600 or t.size == (size[0] // 2, size[1] // 2), "drawn half as fine; whoever lays it on the wall smooths it, as here"
+        return cv2.resize(np.frombuffer(t.read(), np.uint8).reshape(t.size[1], t.size[0], 4)[::-1, :, :3], size, interpolation=cv2.INTER_LINEAR)
     yield go
     d.release()
 
