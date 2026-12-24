@@ -118,7 +118,7 @@ COMMANDS = {
     "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
     "text_hide": _e("transport", "take the text off", "", "unit"),
     "mudra": _e("transport", "neon hands hold these in turn, `every` 0 1 2 4 8 16 bars; [] ends: gyan chin prana apana surya karana abhaya varada dhyana anjali dharmachakra. "
-                "Religious gestures: calm and whole, never flashing decoration", "names", "every"),
+                "Religious and cultural gestures: show them calmly and whole, never as flashing decoration", "names", "every"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
@@ -1251,7 +1251,7 @@ def build_manual():
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
     ranges.pop("0..1", None)
     add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
-        + ". Faces, hands look at the audience (room_seen). Unless asked, room_across, room_hand_turn 0, room_turn < 0.5. room_hands ends room_shape.")
+        + ". Faces and hands look at the audience (room_seen). Unless asked, room_across, room_hand_turn 0, room_turn < 0.5. room_hands ends room_shape.")
     add("Fairies: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
@@ -1271,7 +1271,7 @@ def build_manual():
         gens = {k: v for k, v in gens.items() if k not in looks}
         scene_keys = [k for k, v in gens.items() if len(v["params"]) >= 12 and v["params"][0].name == "zoom" and not _fx.is_isf(k)]
         if len(scene_keys) > 1:
-            base_gens = {k: v for k, v in gens.items() if k not in scene_keys}
+            base_gens = {k: v for k, v in gens.items() if k not in scene_keys and k != "room_scene"}      # a cell of figures is made with the command `figures`; put in by hand it is empty
             L.extend(_fmt_group(base_gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
             first_line = _fmt_group({scene_keys[0]: gens[scene_keys[0]]}, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True)[0]
             _, _, shared_params = first_line.partition(". ")
