@@ -93,6 +93,13 @@ def parser():
     r.add_argument("--seen", type=_three, metavar="RIGHT,UP,FRONT", help="with --export: also a script for a film seen from there (as Room look, Seen from says it)")
     r.add_argument("--tape", action="append", default=[], metavar="X1,Y1,X2,Y2,METRES",
                    help="a distance measured in the room between the places two projector pixels light; the first gives metres, more are only compared")
+    q = sub.add_parser("space", help="the whole room as one depth picture, for the illusions (shadows that wander, a sanctuary behind the cloth), from two or more scans, the projector not moved in between")
+    q.add_argument("scan", nargs="+", help="folders of finished scans")
+    q.add_argument("--lens", metavar="ROOM.JSON", help="lenses measured before (room.json of `rig room`)")
+    q.add_argument("--seat", type=int, metavar="N", help="the place you watch from stood where scan N was made (1 the first); default: the one that saw the most")
+    q.add_argument("--map", metavar="MAPPING.JSON", help="a saved map: the outlines of its things make leaves and stems exact (default: mapping.json of the --use folder, if there is one)")
+    q.add_argument("--out", help="folder for space.npz (default: beside the first scan)")
+    q.add_argument("--use", metavar="STATE", nargs="?", const="stage_state", help="also give it to Stage (its state folder; default stage_state). A running Stage shows it at once")
     f = common(sub.add_parser("form", help="the true form of a trunk, a bush, rocks, for the looks lamp, waves and crystals; indoors or out"))
     f.add_argument("scan", nargs="*", help="folders of finished scans; none: scan now")
     f.add_argument("--places", type=int, default=2, choices=(1, 2, 3, 4), help="from how many places the webcam looks (default 2; 1 needs --lens)")
@@ -499,6 +506,41 @@ def _refused(why, folders, use):
     return 1
 
 
+def do_space(args):
+    from . import form as FO, roomfit as F, scan as SC, space as SP
+    known = json.loads(Path(args.lens).read_text(encoding="utf-8")) if args.lens else None
+    if len(args.scan) < 2 and known is None:
+        raise ValueError("a room needs two scans or more, from places at least a step apart")
+    try:
+        got = [_scored(SC.with_photo(SC.completed(SC.load(Path(f))), Path(f))) for f in args.scan]
+    except (OSError, KeyError) as ex:
+        raise ValueError(f"not a finished scan: {ex}") from None
+    if args.seat is not None and not 1 <= args.seat <= len(got):
+        raise ValueError(f"--seat takes 1 to {len(got)}: the number of a scan in the order given")
+    print("Working out the room (about a minute).", flush=True)
+    say = lambda t: print("... " + t, flush=True)
+    try:
+        r = FO.lenses(got, known, say=say)
+        s = SP.build(r, got, say=say)
+        plan = Path(args.map) if args.map else Path(args.use) / "mapping.json" if args.use else None
+        things = SP.mapped(plan, r["projector"].size) if plan is not None and (args.map or plan.exists()) else []
+        if things:
+            say(f"{len(things)} mapped things give their outlines")
+            s = SP.outlined(s, things, tuple(int(v) for v in r["projector"].size))
+        else:
+            print("No mapped things: leaves are only as exact as the scan. Map them first (role: object) and run this again for clean edges.")
+    except F.TooLittle as ex:
+        print(f"No room: {ex}")
+        return 1
+    out = (Path(args.out) if args.out else Path(args.scan[0]).parent) / "space.npz"
+    SP.save(s, r, out, args.seat)
+    print(f"The room is in {out}. It shows your room: keep it to yourself, like the scans.")
+    if args.use:
+        SP.save(s, r, Path(args.use) / "space.npz", args.seat)
+        print(f"Stage uses it now ({args.use}). In the panel: MAPPING, Room look, then Shadows or Sanctuary. Sanctuary opens in a surface that is a cloth (its setting In the room).")
+    return 0
+
+
 def do_form(args):
     from . import form as FO, roomfit as F, scan as SC
     only = None
@@ -663,8 +705,8 @@ def main(argv=None):
             return do_black(args)
         if args.do == "pattern":
             return do_pattern(args)
-        if args.do in ("photo", "merge", "show", "room", "form"):
-            return dict(photo=do_photo, merge=do_merge, show=do_show, room=do_room, form=do_form)[args.do](args)
+        if args.do in ("photo", "merge", "show", "room", "form", "space"):
+            return dict(photo=do_photo, merge=do_merge, show=do_show, room=do_room, form=do_form, space=do_space)[args.do](args)
         s = open_session(args)
         if args.do == "status":
             print(N.table(s))
