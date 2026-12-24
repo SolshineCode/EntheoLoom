@@ -133,7 +133,7 @@ class State:
         self.watch, self._goal, self._hit, self._since = [0.5, 0.5], [0.5, 0.5], 0.0, 9.0      # where the eyes look, 0..1 of the picture, y up
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
         self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
-        self.sweeps, self._space, self._look_at_file = _neon.Sweeps(), None, 0.0
+        self.sweeps, self._space, self._look_again, self._looked_at = _neon.Sweeps(), None, 0.0, None
         self.form_file = None                                         # the measured form (stage.rig.form), for the looks of stage.mapping.forms
         self.run, self.gone, self.soon = None, False, False           # the running `blocks` transition (stage.walltrans.Run.frame); its wall broke away and the look is not off yet; one may come
         self.wall = None                                              # what the transition's wall is made of: dict(values, model, rise) as they were when it began
@@ -160,9 +160,9 @@ class State:
         """The measured room, or one flat wall when there is none. Read again when the file changes."""
         from . import blocks as B
         now = time.monotonic()
-        if self._geometry is not None and self._geometry[0][1:] == (size, self.room_file) and now < self._look_at_file:      # asking for the file in every frame costs milliseconds on a busy machine
+        if self._geometry is not None and self._geometry[0][1] == size and self._looked_at == self.room_file and now < self._look_again:      # asking for the file in every frame costs milliseconds on a busy machine
             return self._geometry[1]
-        self._look_at_file, stamp = now + 1.0, None
+        self._look_again, self._looked_at, stamp = now + 1.0, self.room_file, None
         try:
             stamp = self.room_file.stat().st_mtime_ns if self.room_file is not None else None
         except OSError:
@@ -222,6 +222,8 @@ class State:
             self.mudras.frame(dt, self.bar, limiter)
             self.play.frame(dt, sig, limiter)
             self.sweeps.frame(self.play.values(self.values), sig or dict(level=loud), dt, limiter)
+        else:
+            self.play.off()
         self.touches.frame(dt, self.things.now, limiter)
         self._look(dt, loud)
         speed = self.values["room_speed"]
@@ -543,7 +545,7 @@ vec3 thing_look(vec2 p, vec3 film){
 }
 vec3 room_wall(vec2 p, vec3 behind){                                            // the wall while blocks come or go: light, and what it hides
   vec2 uv = p * nearK; vec4 c = texture(wallover, uv);
-  if (wallOver > 1.5) return c.rgb * wallLight + behind * (1.0 - c.a);      // not a wall: drawn hands that play with the room
+  if (wallOver > 1.5) return mix(behind, c.rgb * wallLight + behind * (1.0 - c.a), clamp(wallOver - 2.0, 0.0, 1.0) * ra.x);      // not a wall: drawn hands that play with the room
   return mix(behind, c.rgb * smoothstep(1.5, 5.0, texture(near, uv).r) * wallLight + behind * (1.0 - c.a), wallOver);
 }
 vec3 room_blocks(vec2 p, vec3 film){                                            // the living wall, drawn beforehand for the whole output

@@ -23,7 +23,7 @@ SHAPES = dict(
     gyan=dict(touch=[(T, I)], straight=[M, R, L], spread=0.35),
     prana=dict(touch=[(T, R), (T, L)], straight=[I, M], spread=0.30),
     apana=dict(touch=[(T, M), (T, R)], straight=[I, L], spread=0.35),
-    surya=dict(base=R, hold=[R], straight=[I, M, L], spread=0.40, near=14.0, thumb_bend=0.85),
+    surya=dict(base=R, hold=[R], folded=[R], straight=[I, M, L], spread=0.45, near=8.0, thumb_bend=0.85),
     karana=dict(hold=[M, R], folded=[M, R], straight=[I, L], spread=0.45),
     flat=dict(straight=[I, M, R, L], spread=0.0, thumb=(0.02, 0.10, 0.02), opposition=0.0),
     open=dict(straight=[I, M, R, L], spread=0.08, thumb=(0.10, 0.20, 0.10), opposition=0.05))
@@ -76,7 +76,7 @@ def cost(q, shape):
         v = v / d[:, None]
         c += 1.6 * (1 - np.einsum("ni,ni->n", pad[:, i], v)) + 1.6 * (1 + np.einsum("ni,ni->n", pad[:, j], v))
     for k in shape.get("hold", ()):                                      # the thumb's pad on the outer side of the finger's middle bone
-        mid = 0.5 * (a[:, k, 1] + e[:, k, 1]) if shape.get("base") is not None else 0.35 * a[:, k, 1] + 0.65 * e[:, k, 1]
+        mid = 0.35 * a[:, k, 1] + 0.65 * e[:, k, 1]
         v = mid - tip[:, T]
         d = np.linalg.norm(v, axis=1)
         far = between(a[:, T, 2], e[:, T, 2], a[:, k, 1], e[:, k, 1])
@@ -85,7 +85,7 @@ def cost(q, shape):
         k = shape["base"]
         ball = np.einsum("nij,j->ni", H.bones(q)[:, 0], np.array([-1.25, 4.3, -1.75, 1.0]))[:, :3]      # the ball of the thumb, on the palm
         d = np.linalg.norm(tip[:, k] - ball, axis=1)
-        c += 6 * (np.maximum(d - (TIP[k] + 0.35), 0) / 0.5) ** 2 + 2 * np.maximum(q[:, 18] - 0.7, 0) ** 2 * 10
+        c += 0.5 * np.maximum(d - (TIP[k] + 0.35), 0) ** 2 + 2 * np.maximum(q[:, 18] - 0.7, 0) ** 2 * 10
     for k in shape.get("folded", ()):                                    # the tip lies against the palm
         d = np.min([between(a[:, k, 2], e[:, k, 2], palm[:, m, 0], palm[:, m, 1]) for m in range(4)], axis=0)
         c += 8 * (np.maximum(d - 1.75, 0) / 0.5) ** 2
@@ -173,13 +173,13 @@ def anjali():
     """Palm to palm: each hand leans in until the balls of the thumbs and the fingertips meet in the middle at once."""
     q = np.zeros(19)
     q[:15] = np.tile((0.04, 0.02, 0.02), 5)
-    q[:3], q[15] = (0.02, 0.06, 0.02), 0.0
-    lo, hi = -0.02, 0.22
+    q[:3], q[15], q[18] = (0.0, 0.12, 0.05), 0.0, -0.55                    # the thumb lies along the hand, or only the thumbs would touch
+    lo, hi = -0.10, 0.22
     for _ in range(30):
         lean = 0.5 * (lo + hi)
         m = MU._turned(MU._frame(MU.UP, (-1.0, 0.0, 0.0), False, (0, 0, 0)), roll=lean)
         p, rest = skin(q, m)
-        heel, tip = p[rest[:, 1] < 9.0, 0].max(), p[rest[:, 1] > 15.0, 0].max()
+        heel, tip = p[rest[:, 1] < 8.0, 0].max(), p[rest[:, 1] > 15.5, 0].max()
         lo, hi = (lean, hi) if tip < heel else (lo, lean)
     m[0, 3] = -p[:, 0].max() + 0.05
     m[1, 3] = -9.0
@@ -198,10 +198,10 @@ def dhyana(seed=3):
     width = np.array([0.4] * 8 + [1.5, 0.7])
     top = np.array([1.0] * 8 + [14.0, 4.5])
     for start in range(5):
-        mean = np.concatenate([rng.uniform(0.0, 0.7, 8), [rng.uniform(9.0, 13.0), 3.2]])
+        mean = np.concatenate([rng.uniform(-0.2, 0.7, 8), [rng.uniform(9.0, 13.0), 3.2]])
         width = np.array([0.35] * 8 + [1.5, 0.3])
         for turn in range(70):
-            x = np.clip(mean + rng.normal(size=(110, 10)) * width, [0] * 8 + [8.0, 2.9], top)
+            x = np.clip(mean + rng.normal(size=(110, 10)) * width, ([0] * 3 + [-0.45]) * 2 + [8.0, 2.9], top)
             n = len(x)
             q = np.zeros((2, n, 19))
             q[:, :, :15], q[:, :, 15] = rest, 0.05
@@ -215,7 +215,7 @@ def dhyana(seed=3):
             t0, t1 = one[1][:, T, 2], two[1][:, T, 2]
             d = np.linalg.norm(t0 - t1, axis=1)
             v = (t1 - t0) / d[:, None]
-            c = 60 * ((d - 2 * 0.95 * TIP[T]) / 0.5) ** 2 + 40 * overlap(one, two) + 3 * np.maximum(2.0 - (0.5 * (t0 + t1)[:, 1] - x[:, 9]), 0) ** 2
+            c = 60 * ((d - 2 * 0.95 * TIP[T]) / 0.5) ** 2 + 40 * overlap(one, two) + 6 * np.maximum(4.6 - (0.5 * (t0 + t1)[:, 1] - x[:, 9]), 0) ** 2
             c += 0.15 * (x[:, 9] - 3.1) ** 2 + 0.3 * (np.abs(x[:, :3] - x[:, 4:7]).sum(1)) + 4 * np.maximum(x[:, [2, 6]] - 0.45, 0).sum(1) + 0.02 * np.abs(t0[:, 0] + t1[:, 0]) + 0.0 * v[:, 0]
             for h, s in ((q[0], one), (q[1], two)):                          # nor do the thumbs sink into their own hands
                 for u in (1, 2):
@@ -233,7 +233,7 @@ def dhyana(seed=3):
     for h in (0, 1):
         a = m[h].copy()
         a[:3, 3] -= middle
-        out.append(MU._turned(a, pitch=0.80))                             # the palms lean towards the viewer, or only their edges would be seen
+        out.append(MU._turned(a, pitch=0.42))                             # the palms lean towards the viewer, or only their edges would be seen
     return {"dhyana": q[0], "dhyana_left": q[1]}, tuple(out)
 
 

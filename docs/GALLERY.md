@@ -63,6 +63,21 @@ and a look of its own for every leaf and object. A dark cloth gets one great eye
 **Where:** MAPPING, the **Room look** card. [How to](WALKTHROUGH.md#light-that-follows-the-real-things). *Tried on one real projector, at 60 frames a second on
 the test laptop; not yet in a show.*
 
+## Neon, and hands that come out of the wall
+
+![Two large hands drawn in thin lines reach out of a leaf-shaped ornament in the middle of a mirrored stage set](img/neon_hands.jpg)
+
+![The same hands in a cast: the palms open towards the viewer and rings of light run outwards](img/neon_hands_cast.jpg)
+
+Only the real outlines light up: thin lines, dashes and rosettes, black between them. A pair of hands can come out of the wall, let waves run through their fingers and cast on strong beats; what the light passes takes a new
+colour. They can also hold [mudras](MUDRAS.md):
+
+![Eleven hand gestures of Buddhist and Hindu images and of yoga](img/mudras/all.jpg)
+
+*The pictures show what Stage sends to the projector, on an **invented** set.*
+
+**Where:** MAPPING, the **Room look** card, **Neon**. [How to](WALKTHROUGH.md#neon). *An earlier form of the look was tried on one real projector; the hands as shown here were not yet.*
+
 ## Stage lights
 
 [![The picture beside simulated lamps, an LED strip and an LED panel that take its colours](media/new_lights.webp)](media/new_lights.mp4)

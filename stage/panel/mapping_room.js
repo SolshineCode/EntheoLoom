@@ -8,6 +8,7 @@ import { baseOf, paramInfo } from './state.js';
 import { ROOM, roomLabel } from './room_words.js';
 import { makeControl } from './control.js';
 import { nfold } from './clip_opts.js';
+import { mudraPicker, paintMudras } from './mudras.js';
 
 const FIRST = ['room_strength', 'room_speed', 'room_size', 'room_music'];
 const REST = ['room_width', 'room_fine', 'room_wave', 'room_hue', 'room_range', 'room_tint', 'room_walls', 'room_film', 'room_edge', 'room_from', 'room_mix'];
@@ -19,7 +20,7 @@ const WALL_LOOK = { room_kind: 2, room_shape: 2, room_stand: 0.85, room_block: 0
 const READY = [['One stone', 0, 'The model in the same stone as the wall: only light and shadow show it.'], ['Pixel art', 1, 'Every block takes the model\'s own colour, and glowing parts glow. For a model that has colours.']];
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
 const NEON = ['room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_lift', 'room_true'];
-const HANDS = ['room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_apart', 'room_hand_y', 'room_hand_turn', 'room_hand_life'];
+const HANDS = ['room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_apart', 'room_hand_y', 'room_hand_turn', 'room_hand_life', 'room_hand_skin'];
 const PLAY = ['room_play_life', 'room_play_knock', 'room_play_stroke', 'room_play_drum', 'room_play_press', 'room_play_pinch', 'room_play_draw', 'room_play_hold', 'room_play_throw'];
 const ACTS = [['knock', 'Knock'], ['stroke', 'Stroke a leaf'], ['drum', 'Drum'], ['press', 'Press the palm'], ['pinch', 'Pluck a line'], ['draw', 'Draw'], ['hold', 'Hold'], ['throw', 'Throw']];
 const KINDS = [['Lines', 0, 'Bands of colour that flow round the outlines.'], ['Eyes', 1, 'Eyes open wherever one fits whole, and all of them watch the same moving point.'],
@@ -41,6 +42,7 @@ let switchBtn = null, kindBtns = [], thingsBtn = null, playBtn = null, playPick 
 const playOn = () => (baseOf('comp/room_play') || 0) > 0.5;
 const surfaces = () => { const o = M.data && (M.data.outputs || [])[0]; return ((o && o.surfaces) || []).filter((s) => s.enabled !== false); };
 export function paintRoom() {
+  paintMudras();
   if (!switchBtn) return;
   const on = roomOn();
   switchBtn.textContent = on ? 'On' : 'Off';
@@ -87,7 +89,7 @@ function changeRow() {
 
 // Drawn hands that touch the real things (stage/mapping/handplay.py): the switch, one action now, and which things.
 function paintPlay() {
-  const only = (M.data && M.data.play_with) || [], list = surfaces(), key = JSON.stringify([only, list.map((s) => [s.id, s.name])]);
+  const list = surfaces(), only = ((M.data && M.data.play_with) || []).filter((i) => list.some((s) => s.id === i)), key = JSON.stringify([only, list.map((s) => [s.id, s.name])]);
   if (key === playKey) return;
   playKey = key;
   const was = playAt.value;
@@ -122,7 +124,7 @@ export function roomCard() {
     changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
-    nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),
+    nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), ...mudraPicker(), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),
     nfold('roomplay', 'HANDS PLAY', 'mapping.room_play', () => '', playPart()),
     nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [seenPhoto(), ...SEEN.map(control),
       h('p', { class: 'dim hint', text: 'Set the place where people sit. Relief near the wall holds from everywhere. What is drawn deep behind the wall is right from this one place only.' })]),
