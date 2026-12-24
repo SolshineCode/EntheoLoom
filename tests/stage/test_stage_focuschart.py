@@ -158,7 +158,7 @@ def test_through_the_whole_program_on_one_output_under_a_blackout_and_off(tmp_pa
                     eng.submit(at)
             window.poll = poll
             return pipe
-    code = app.run(app.parse_args(["--library", str(tmp_path / "library"), "--state", str(state), "--hidden", "--frames", "155", "--no-audio",
+    code = app.run(app.parse_args(["--library", str(tmp_path / "library"), "--state", str(state), "--hidden", "--lean", "off", "--frames", "155", "--no-audio",
                                    "--no-browser", "--port", "0", "--no-midi"]), Script())
     if code != 0 and not can_open_hidden_window():
         pytest.skip("no OpenGL window can be opened here")
