@@ -9,6 +9,7 @@ const IMAGES = ['.png', '.webp', '.jpg', '.jpeg', '.tif', '.tiff', '.bmp', '.gif
 const ALLOWED = [...VIDEOS, ...IMAGES];
 const SUGGEST = ['veo', 'engine', 'phone'];
 const LENGTHS = [4, 8, 16];
+const NEON = [['', 'As it is'], ['still', 'As neon'], ['run', 'As neon, light runs along the tubes']];
 const CLOSURES = [['auto', 'Auto'], ['crossfade', 'Crossfade'], ['pingpong', 'Bounce (ping-pong)'], ['exact', 'None']];
 const MAX_TAGS = 8;
 // Where the file is from (loopkit.sidecar.ORIGINS): written into the clip so public starter packs only take what may be shared.
@@ -90,7 +91,7 @@ function say(text) { statusEl.textContent = text; statusEl.hidden = !text; }
 function openSheet(files) {
   closeImportSheet();
   say('');
-  const items = files.map((f) => ({ file: f, still: isStill(f), name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: null, closure: 'auto', origin: lastOrigin(), credit: '', vision: visionPicker() }));
+  const items = files.map((f) => ({ file: f, still: isStill(f), name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: null, closure: 'auto', origin: lastOrigin(), credit: '', neon: '', vision: visionPicker() }));
   const rows = h('div', { class: 'imp-items' }, items.map(itemRow));
   const err = h('p', { class: 'imp-err', role: 'alert', hidden: true });
   const start = () => {
@@ -112,7 +113,10 @@ function openSheet(files) {
         if (it.vision.keepBpm()) q.set('keep_bpm', '1');                  // default: the key points set the tempo (restorable)
       }
       if (it.credit.trim()) q.set('credit', it.credit.trim().slice(0, MAX_CREDIT));
-      if (it.still) q.set('beats', String(LENGTHS[0]));     // the server makes one clip of the first length
+      if (it.still) {
+        q.set('beats', String(it.neon === 'run' ? 8 : LENGTHS[0]));     // the server makes one clip of the first length
+        if (it.neon) q.set('neon', it.neon);
+      }
       else {
         q.set('beats', [...it.lengths].sort((a, b) => a - b).join(','));
         if (it.bpm !== null) q.set('bpm', String(it.bpm));   // left empty: the server reads the tempo from the picture's motion
@@ -179,7 +183,11 @@ function itemRow(it) {
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Where is this from?' }), origin),
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Credit / source' }), credit))];
   if (it.still) {
+    const neon = h('select', { class: 'sel', 'aria-label': 'How to show it' }, NEON.map(([v, l]) => h('option', { value: v, text: l })));
+    neon.addEventListener('change', () => { it.neon = neon.value; });
     return h('div', { class: 'imp-item' }, ...head,
+      h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'How to show it' }), neon),
+      h('p', { class: 'dim', text: 'Neon: black lines become glass tubes in the colours beside them, large black areas become outlines. Best with drawings; a photo gives its edges.' }),
       h('p', { class: 'dim', text: 'A still image becomes one clip that holds its picture. Transparency is kept. An animated GIF becomes a moving loop.' }));
   }
   return h('div', { class: 'imp-item' }, ...head,

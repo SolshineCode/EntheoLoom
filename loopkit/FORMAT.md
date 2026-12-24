@@ -143,6 +143,14 @@ derived from them (a 1-frame clip of 4 beats at 0.5 fps is 120 BPM and lasts 2 s
   applied. An animated WebP is not an image and goes down the video path; a file that cannot be read is a
   ValueError and leaves the library as it was.
 
+### Neon
+
+`--neon` draws a still image as neon tubes on black before the encode above (`loopkit/neon.py`): one frame, tag `neon`, and
+`closure_detail` says so. The tubes are drawn from curves, so a small picture is drawn with a longer side of 1440 px (or `--max-side`,
+when that is less). Alpha is the brightness of the light: over black the clip is exactly that light, over a picture it lies on it.
+`--neon=run` writes a loop of the first `--beats` length at 60 frames a second, in which light runs along the tubes; its first frame
+follows its last without a seam, so `loop_closure` is `exact`.
+
 ### Cut-outs
 
 `python -m loopkit.ingest picture.jpg --library library --name buddha --cutout` removes the background with a
