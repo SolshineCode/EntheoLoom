@@ -226,7 +226,7 @@ def test_on_small_screens_what_was_opened_comes_into_sight(open_tab, size, slow)
     page.context.new_cdp_session(page).send("Emulation.setCPUThrottlingRate", dict(rate=slow))      # a tablet, or a computer that is busy
     page.locator(".roompic").scroll_into_view_if_needed()
     tap(page, "Leaf 2")
-    see = "(s) => { const b = document.querySelector(s).getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + Math.min(20, b.height / 2)); return !!e && !!e.closest(s); }"
+    see = "(s) => { const q = document.querySelector(s); if (!q) return false; const b = q.getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + Math.min(20, b.height / 2)); return !!e && !!e.closest(s); }"
 
 
     def in_sight(what, words):
@@ -236,7 +236,8 @@ def test_on_small_screens_what_was_opened_comes_into_sight(open_tab, size, slow)
                 break
             page.wait_for_timeout(100)
         page.wait_for_timeout(500)
-        assert page.evaluate(see, what), words
+        assert page.evaluate(see, what), (words, page.evaluate("""(s) => { const q = document.querySelector(s), b = q && q.getBoundingClientRect(), e = b && document.elementFromPoint(b.left + b.width / 2, b.top + Math.min(20, b.height / 2));
+            return { there: !!q, box: b && [b.left, b.top, b.width, b.height].map(Math.round), over: e && e.outerHTML.slice(0, 120), pane: document.querySelector('.actmenu').hidden, rules: [...document.querySelectorAll('.rule')].map((r) => r.dataset.rule + ' ' + r.className) }; }""", what))
     in_sight(".actb", "the first thing it can do")
     page.click(".actb[data-act=peek]")
     page.wait_for_selector(".actmenu .when")
