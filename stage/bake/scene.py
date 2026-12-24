@@ -22,7 +22,7 @@ TURNED = dict(dharmachakra=(0.40, -0.58))      # the whole gesture leant and tur
 ASIDE = dict(abhaya=0.07, varada=0.095, dharmachakra=0.05)      # to the right, in widths of the picture: the single hands stand in the middle of the arch, and no finger covers a column
 FROM_ABOVE = ("gyan", "chin", "varada")      # their arms come from the top of the picture, so that is where they come from and go to
 RISES, RISE_BY = 6.0, 0.16      # seconds a gesture takes to come up out of the dark, and to go again; how far it rises, in heights of the picture
-AIM = 0.0
+AIM = math.radians(-14.0)       # so far a head in the corner is turned to look at the viewer (stills at 0 and -27 looked past them to either side)
 TURN = math.radians(27.0)      # the corner's back wall against the picture
 
 
