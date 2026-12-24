@@ -82,7 +82,7 @@ class Source:
     def __init__(self, threaded=True):
         self.threaded, self.lock = threaded, threading.Lock()
         self.key, self.place, self._next, self._busy, self.error = None, None, None, False, ""
-        self._closed = False
+        self._closed, self._path, self._look, self._stamp = False, None, 0.0, None
 
     def close(self):
         """No more work: what runs is ended."""
@@ -90,10 +90,14 @@ class Source:
             self._closed, self._next = True, None
 
     def get(self, path, sset):
-        try:
-            stamp = path.stat().st_mtime_ns if path is not None else None
-        except OSError:
-            stamp = None
+        now = time.monotonic()
+        if path is not self._path or now >= self._look:                             # a virus scanner can make this question last longer than a frame
+            self._path, self._look = path, now + 1.0
+            try:
+                self._stamp = path.stat().st_mtime_ns if path is not None else None
+            except OSError:
+                self._stamp = None
+        stamp = self._stamp
         if stamp is None:
             self.key, self.place, self.error = None, None, "no room was measured for it: entheoloom rig space, with --use"
             return None
