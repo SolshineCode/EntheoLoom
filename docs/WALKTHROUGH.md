@@ -957,6 +957,19 @@ mapped, the better it looks: it draws what is really there.
 - **A 3D shape and hands**: switching the hands on switches a 3D shape off, because it would hide them. If you want both, switch the shape on afterwards; it is then kept small and between the hands.
 - They can hold **mudras**, one or several in turn, and poses of your own: [what they are, where they come from and how to use them](MUDRAS.md).
 
+### Fairies behind real things
+
+![Small glowing fairies fly over a mapped corner of a room: one comes out from behind a real leaf, others hover before a drawn mandala on a cloth](img/fairies/on_a_real_wall.webp)
+
+*Filmed with a phone: one projector, a real corner, real plants and a cloth. The neon lines and the fairies are Stage, live.*
+
+Fairies live behind the mapped things. They peek out, fly across to another plant, wave and hide again. Because Stage knows the outline of each thing, they vanish at the edge of the real leaf.
+
+1. Map the room first, so that the plants and other things are surfaces of their own. In **MAPPING**, switch on **Fairies**.
+2. **How many**, **Size** and **How shy** set how much happens. Start with three or four.
+3. Over neon lines they are easily lost: turn the neon down, or make them larger. In the dark they are seen best.
+4. If light falls on the rim of a leaf, raise **Dark edge**.
+
 ### Send the picture to another program (Spout)
 
 Other programs on the same Windows PC, such as OBS, Resolume, MadMapper or TouchDesigner, can take Stage's picture live.
