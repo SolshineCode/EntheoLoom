@@ -31,6 +31,17 @@ class SimClock:
         self.t += max(0.0, float(s))
 
 
+@functools.lru_cache(maxsize=1)
+def _speckle():
+    """Marks of all sizes, the same in every room: 4 m of wall over 1024 places, 0..1."""
+    rng, a = np.random.default_rng(12), np.zeros((1024, 1024), np.float32)
+    import cv2
+    for n, much in ((32, 1.0), (64, 1.0), (128, 0.9), (256, 0.7)):
+        a += much * cv2.resize(rng.random((n, n), np.float32), (1024, 1024), interpolation=cv2.INTER_CUBIC)
+    a = (a - a.min()) / (a.max() - a.min())
+    return np.clip((a - 0.5) * 2.2 + 0.5, 0, 1)
+
+
 def rot(yaw, pitch):
     """Right-handed, x right, y down, z forward: turn right by yaw, then up by pitch (radians)."""
     cy, sy, cp, sp = np.cos(yaw), np.sin(yaw), np.cos(pitch), np.sin(pitch)
@@ -53,7 +64,7 @@ class Room:
     def __init__(self, scene="uneven", projector=(1280, 800), camera=(1280, 720), distance=2.0, camera_at=(0.65, -0.35, -0.25),
                  look=(0.0, -0.68, 2.0), k1=-0.06, blur=0.7, noise=2.0, ambient=0.03, light=0.75, gamma=2.2, camera_gamma=2.2, fps=30.0,
                  delay=0.09, seed=1, events=(), window_fps=60.0, native=None, wheel=0.0,
-                 texture=0.0, bounce=0.0, creep=(0.0, 0.0), checks=None, k2=0.0, lens_off=(0.0, 0.0), shove=(0.004, -0.003, 0.002)):
+                 texture=0.0, bounce=0.0, creep=(0.0, 0.0), checks=None, marks=0.0, k2=0.0, lens_off=(0.0, 0.0), shove=(0.004, -0.003, 0.002)):
         self.scene, self.psize, self.csize, self.wall = SCENES[scene], projector, camera, distance
         self.pf, self.pc = 0.9 * projector[0], np.array([projector[0] / 2, projector[1] * 1.05])     # throw 0.9, lens at the lower edge
         self.cf = 0.72 * camera[0]
@@ -67,6 +78,7 @@ class Room:
         self.rng = np.random.default_rng(seed)
         self.gain = 1.0
         self.texture = texture                                     # how much the wall's own pattern (stains, posters) varies
+        self.marks = marks                                         # how strong the wall's own small marks are (plaster, wood, cloth): what a place can be known again by
         self.bounce = bounce                                       # light the wall throws on to the rest of the room
         self.creep = creep                                         # photo px a second the camera's picture wanders: a webcam that warms up
         self.checks = checks                                       # (thing, reflectance of its dark checks, their size in metres)
@@ -183,7 +195,7 @@ class Room:
 
     def _map(self, knocked, shoved=False):
         """(projector place, light 0..1) behind every camera pixel; light 0 where the projector does not reach."""
-        key = (id(self.scene), self.psize, self.csize, self.wall, tuple(self.cam_at), tuple(self.cam_R.ravel()), self.k1, self.k2, tuple(self.lens_off), self.texture, self.checks, knocked,
+        key = (id(self.scene), self.psize, self.csize, self.wall, tuple(self.cam_at), tuple(self.cam_R.ravel()), self.k1, self.k2, tuple(self.lens_off), self.texture, self.marks, self.checks, knocked,
                self.shove if shoved else None)
         at_ = (knocked, shoved)
         if at_ not in self._maps and key in GEOMETRY:
@@ -215,6 +227,10 @@ class Room:
             if self.texture:                                     # fixed to the wall, so it moves with the camera only
                 x, y = p[..., 0], p[..., 1]
                 paint = 1 - self.texture * (0.5 + 0.5 * np.sin(9 * x + 2 * np.sin(5 * y)) * np.sin(11 * y + 2 * np.sin(4 * x)))
+            if self.marks:
+                import cv2
+                at = [((p[..., k] + 2.0 + o) * 256.0 % 1023).astype(np.float32) for k, o in ((0, 0.0), (1, 1.0))]
+                paint = paint * (1 - self.marks * cv2.remap(_speckle(), *at, cv2.INTER_LINEAR))
             if self.checks:
                 which, dark, m = self.checks
                 x, y = p[..., 0], p[..., 1]

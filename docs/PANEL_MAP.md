@@ -12,6 +12,9 @@ was before the tabs is gone: `tests/stage/panel_controls_before_tabs.json` lists
 | Top right | **who plays** (you, the AI, a playlist) with **TAKE OVER** / **HAND BACK**, tempo and **TAP**, pause the beat, **master**, **FREEZE**, **BLACKOUT**. Always at the same place |
 | Bottom | the hint line, the **MIDI** lamp, **Undo** / **Redo**, the show's name with **Save**, **Load**, **New**, **?** (quick start and keys), **REC VIDEO** and its settings (record) |
 
+**BLACKOUT, FREEZE and who plays can always be pressed**, also while a sheet, a question, the quick start or a menu is open, and on the phone page however far
+it is scrolled. **Shift+B** works then too, except while you type.
+
 **Space** (GO), **Shift+B** (BLACKOUT), **T**, **R**, **N**, **X**, **V** and **Esc** work on every tab (Esc on AI, Sound & MIDI and Setup first goes back to the tab you came from). Keys that change cells or columns (Delete, Ctrl+C / X / V, 1 to 9, Tab)
 do nothing on AI, Sound & MIDI and Setup, where the grid is out of sight.
 
@@ -65,4 +68,4 @@ From left to right: the three modes; **AI NOW**, what it is doing; **NEXT**, wha
 
 - **Tall windows:** monitors at the bottom left. **Under 860 px high** (most laptops): monitors beside the grid, so that both stay usable.
 - **Up to 1100 px wide:** one column that scrolls; the top bar stays in sight.
-- **Phones** still get their own page.
+- **Phones** get their own page, with BLACKOUT, FREEZE, who plays and TAKE OVER held at its top.
