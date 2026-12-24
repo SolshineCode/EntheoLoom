@@ -229,6 +229,8 @@ class Things:
 
     def named(self, what):
         if isinstance(what, (int, float)) and not isinstance(what, bool):
+            if not math.isfinite(what):
+                return None
             return next((t for t in self.all if t.id == int(what)), None)
         words = [w for w in "".join(c if c.isalnum() else " " for c in str(what).lower()).split() if w not in _SKIP]
         if not words:

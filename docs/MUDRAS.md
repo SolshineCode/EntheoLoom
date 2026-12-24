@@ -6,8 +6,27 @@ Please show them the way they are meant: whole, calmly, and long enough to be re
 Each gesture here is described in the same way by at least two written sources. What the sources disagree on, or do not say, is noted. We are programmers, not teachers of these traditions:
 if something is wrong, please open an issue and we will correct it or take it out.
 
-How to use them: pick one in the panel, or send `{"cmd": "mudra", "names": ["abhaya"]}`. Several names are held in turn: `"every": 4` changes every 4 bars. `"names": []` gives the hands
-back their free movement. In between, the hands only breathe: the whole gesture rises and sinks a little, and no finger moves by itself.
+![All eleven: Gyan, Chin, Prana, Apana, Surya, Karana, Abhaya, Varada, Dhyana, Anjali, Dharmachakra](img/mudras/all.jpg)
+
+*Drawn by Stage itself, on an **invented** set: this is what it sends to the projector. These gestures have not been shown on a real wall yet.*
+
+## How to use them
+
+**Choose one.** MAPPING, the **Room look** card, **Neon**, then **HANDS**: tap a picture. If the hands are off, they come out of the wall. While a gesture is held the hands get an outline and
+a colour of their own, so that it can be read from afar; they breathe a little as a whole, and no finger moves by itself. **Free movement** lets go.
+
+**Several in turn.** Press **Several**, tap the gestures in the order you want, and choose under **Next after** how many bars each is held: 1, 2, 4, 8 or 16, or **stay**. The hands go over from one to the
+next in about a second and a half. 8 bars or more leave time to recognise a gesture. The choice is saved with the mapping.
+
+**A pose of your own.** Under **A POSE OF YOUR OWN**, nine sliders close each finger, set the thumb against the fingers, spread them and bend the wrist; the hands on the wall follow at once. Give it a name and press
+**Save**: it then stands beside the others, and **×** forgets it. Up to 24 are kept with the mapping. Your own poses are always shown with both hands, palms towards you.
+
+**With words.** The [Assistant](WALKTHROUGH.md) knows the gestures by name: "hold Abhaya", "Gyan, then Anjali, eight bars each", "let the hands move freely again". It is told to show them calmly and whole.
+
+**For programs and agents.** `{"cmd": "mudra", "names": ["gyan", "anjali"], "every": 8}`; `"names": []` gives the hands back their free movement. `{"cmd": "mudra", "save": "wave", "pose": [19 numbers]}` and
+`{"cmd": "mudra", "forget": "wave"}` keep and drop a pose; the assistant cannot do these two.
+
+## What each one is
 
 "Right hand" always means the right hand of the one who makes the gesture. That one faces you, so you see it at the left.
 
@@ -24,6 +43,74 @@ back their free movement. In between, the hands only breathe: the whole gesture 
 | `dhyana` Dhyana, meditation | fingers long, the tips of the thumbs touch lightly | both palms up in the lap, the right hand on the left | Buddhist and Hindu images | [7] [9] [10] |
 | `anjali` Anjali, greeting, veneration | palms and fingers together, pointing up | both hands before the heart | Buddhist and Hindu images, everyday greeting | [7] [9] [10] |
 | `dharmachakra` Dharmachakra, turning the wheel of the teaching | thumb and index finger of each hand form a ring, and the two rings touch | before the chest; the right palm forward, the left palm inward | Buddhist images | [7] [9] [11] |
+
+## Each one, larger
+
+### Gyan (Jnana)
+
+![Gyan (Jnana): index fingertip and thumb touch, the others straight, palms down](img/mudras/gyan.jpg)
+
+Index fingertip and thumb touch, the others straight, palms down. Both hands. *Yoga (hasta mudra).*
+
+### Chin
+
+![Chin: index fingertip and thumb touch, the others straight, palms up](img/mudras/chin.jpg)
+
+Index fingertip and thumb touch, the others straight, palms up. Both hands. *Yoga (hasta mudra).*
+
+### Prana
+
+![Prana: ring and little fingertips touch the thumb, index and middle finger straight](img/mudras/prana.jpg)
+
+Ring and little fingertips touch the thumb, index and middle finger straight. Both hands. *Yoga (hasta mudra).*
+
+### Apana
+
+![Apana: middle and ring fingertips touch the thumb, index and little finger straight](img/mudras/apana.jpg)
+
+Middle and ring fingertips touch the thumb, index and little finger straight. Both hands. *Yoga (hasta mudra).*
+
+### Surya
+
+![Surya: the ring finger lies at the ball of the thumb, the thumb on it, the others straight](img/mudras/surya.jpg)
+
+The ring finger lies at the ball of the thumb, the thumb on it, the others straight. Both hands. *Yoga (hasta mudra).*
+
+### Karana
+
+![Karana: index and little finger up, the thumb holds the folded middle two, palm forward](img/mudras/karana.jpg)
+
+Index and little finger up, the thumb holds the folded middle two, palm forward. Shown with the right hand alone. *Buddhist images.*
+
+### Abhaya
+
+![Abhaya: the open right hand raised at the shoulder, palm forward: fear not](img/mudras/abhaya.jpg)
+
+The open right hand raised at the shoulder, palm forward: fear not. Shown with the right hand alone. *Buddhist and Hindu images.*
+
+### Varada
+
+![Varada: the open right hand held down, palm forward: giving](img/mudras/varada.jpg)
+
+The open right hand held down, palm forward: giving. Shown with the right hand alone. *Buddhist and Hindu images.*
+
+### Dhyana
+
+![Dhyana: the right hand on the left, palms up, the tips of the thumbs touch](img/mudras/dhyana.jpg)
+
+The right hand on the left, palms up, the tips of the thumbs touch. Both hands. *Buddhist and Hindu images.*
+
+### Anjali
+
+![Anjali: palm to palm before the heart, fingers up](img/mudras/anjali.jpg)
+
+Palm to palm before the heart, fingers up. Both hands. *Buddhist and Hindu images.*
+
+### Dharmachakra
+
+![Dharmachakra: two rings of thumb and index finger touch before the chest, right palm forward, left palm inward](img/mudras/dharmachakra.jpg)
+
+Two rings of thumb and index finger touch before the chest, right palm forward, left palm inward. Both hands. *Buddhist and Hindu images.*
 
 ## Where the sources differ
 

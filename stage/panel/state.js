@@ -86,6 +86,7 @@ const FALLBACK_PARAMS = {
     ['room_hand_y', -1, 1, 0],
     ['room_hand_turn', 0, 1, 0],
     ['room_hand_life', 0, 1, 0.6],
+    ['room_hand_skin', 0, 2, 0],
     ['room_play', 0, 1, 0],
     ['room_play_life', 0, 1, 0.5],
     ['room_play_knock', 0, 1, 1],

@@ -413,7 +413,7 @@ class OutputView:
             return None
         tex, f = self._near_tex
         kinds = dict(f.kinds)
-        if self.store.room.play.on:
+        if self.store.room.play.on and self.owner is self:                 # one Finder for the main projector: what is touched is given in its pixels
             self.store.room.things.want(sset)
         looks = {s["id"]: _room.shown(s, kinds.get(s["id"], "wall"), v["room_kind"], v["room_things"]) for s in sset.enabled()}
         if self._ways_tex is None:                         # not ready, no things, or no OpenCV: they keep the film
@@ -442,7 +442,7 @@ class OutputView:
         if r.play.much > 0 and wall is not None and not over and self.owner is self:      # the hands that play with the blocks, before the wall and before the things they touch
             hands = self._neon_picture(sset, size, alone=True)
             if hands is not None:
-                wallover, over = hands, {s["id"]: 2.0 for s in sset.enabled() if s["content"] == "main"}
+                wallover, over = hands, {s["id"]: 2.0 + r.play.much for s in sset.enabled() if s["content"] == "main"}
         neon = self._neon_picture(sset, size) if _room._neon.LOOK in looks.values() else None
         if neon is None:                                   # Lean Mode: plain lines; else its shapes are not ready yet
             looks = {k: int(bool(self.store.room.lean)) if x == _room._neon.LOOK else x for k, x in looks.items()}
@@ -483,8 +483,9 @@ class OutputView:
             self._blocks = self._new_blocks()
         g = r.geometry(tuple(self.output().size))
         s = B.settings(r.values, g, r.t, r.dt, r.beat, calm=bool(getattr(self.store, "limited", False)), model=r.model, rays=self.block_rays, rise=r.rise)
-        if r.touches.count:
-            s["touches"] = r.touches.solid(g)
+        arms = r.sweeps.hands.openings if r.play.much > 0 else ()
+        if r.touches.count or arms:
+            s["touches"] = r.touches.solid(g, arms)
         tex = self._blocks.draw(g, size, s, self.program_tex)
         return tex
 
@@ -528,10 +529,11 @@ class OutputView:
         if self._neon is None:
             self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))
         s = N.settings(r.values, r.sweeps, r.t, r.space(tuple(sset.output)), r.watch, r.model, r.sweeps.hands)
-        if r.touches.count or r.touches.ball or r.play.much > 0:          # a hand, or something else, is at the real things
-            s.update(touches=r.touches.uniforms(tuple(sset.output)), veils=r.play.veils(len(s["bodies"])))
+        if self.owner is self and (r.touches.count or r.touches.ball or r.play.much > 0):          # a hand, or something else, is at the real things
+            s.update(touches=r.touches.uniforms(tuple(sset.output), s["line"][0]))
+            r.play.dress(s)
         if alone:
-            s.update(alone=True, model="")
+            s.update(alone=True, model="", holes=())          # there the blocks part round the arms
         return self._neon.draw(sset, size, s, self._neon.measured_form(r.room_file, sset))
 
     def _on_the_form(self, sset, size, wanted):

@@ -112,7 +112,7 @@ COMMANDS = {
     "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
     "text_hide": _e("transport", "take the text off", "", "unit"),
     "mudra": _e("transport", "the neon hands hold these gestures in turn, each `every` bars (0 1 2 4 8 16); [] lets go: gyan chin prana apana surya karana abhaya varada dhyana anjali dharmachakra. "
-                "Religious and cultural gestures: show them calmly and whole, never as flashing decoration", "names", "every", allow=False, why="the mudras are not finished"),
+                "Religious and cultural gestures: show them calmly and whole, never as flashing decoration", "names", "every"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
@@ -140,7 +140,7 @@ COMMANDS = {
     "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
     "room_go": _e("transport", "another room look, {room_kind: 1}, behind the wall", "look", "unit transition"),
-    "fairy": _e("transport", "act " + "|".join(_fairies.WISHES) + "; at, to: mapped things (big leaf); when now|beat|bar|phrase", "act", "at to when"),
+    "fairy": _e("transport", "act " + "|".join(_fairies.WISHES) + " at a mapped thing; comp/fairy_on 1 keeps them", "act", "at to when"),
     "hands_play": _e("transport", "drawn hands touch the real room on the beat. on; things: their names, [] all; do one: knock stroke drum press pinch draw hold throw, at a thing, when now|beat|bar|phrase", "", "on things do at when hand"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
     "cancel": _e("transport", "drop the cue and anything waiting to launch"),
@@ -1218,8 +1218,7 @@ def build_manual():
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
     ranges.pop("0..1", None)
     add("Room look (light on the real room): comp/room_on, room_kind 0 lines 1 eyes 2 blocks (walls) 3 lamp 4 waves 5 crystals (trees) 6 neon, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
-        + ". Faces and hands look at the audience (room_seen: the viewer's place). Unless asked, leave room_across and room_hand_turn at 0, room_turn under 0.5.")
-    add("Fairies behind mapped things: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour")
+        + ". Faces and hands look at the audience (room_seen: the viewer's place). Unless asked, leave room_across and room_hand_turn at 0, room_turn under 0.5. room_hands turns room_shape off; no 3D shape with hands unless asked, then after them.")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")

@@ -90,11 +90,14 @@ def test_hands_stay_whole_in_the_picture_while_they_play(big):
 
     def look():
         hands, space = s.r.sweeps.hands, s.r.space((W, Hh))
-        for b, m in s.bodies:
-            gone, _ = hands._outside(space, b, m)
-            out.append(float(np.abs(gone).max()))
+        for o, (b, m) in zip(hands.each, s.bodies):
+            if o.x[18] < 0.95:                                          # still coming out of the wall: not hand play's
+                continue
+            lo, hi, _ = hands._extent(space, hands._keys(b[None], m[None]), [float(np.linalg.norm(m[:3, 1]))])
+            out.append(float(np.maximum(-lo, hi - 1.0).max()))            # what the picture's edge cuts off, in shares of it
     run(s, 25, look)
-    assert np.percentile(out, 99) < 0.03 and max(out) < 0.10, (np.percentile(out, 99), max(out))
+    most = 0.0 if big < 0.6 else 0.012                                   # a very large hand may lose a sliver on its way
+    assert max(out) <= most, (np.percentile(out, 99), max(out))
 
 
 def test_nothing_jumps():
@@ -181,6 +184,35 @@ def test_every_drumming_finger_falls_on_the_table():
     assert len(on) > 50 and np.mean(on) > 0.95
 
 
+def test_the_ball_goes_to_and_fro_and_is_in_the_hand_that_catches_it():
+    s, near = Stand(**only("throw"), room_play_life=0.0), []
+    run(s, 3)
+    s.r.play.ask("throw", "pot", "beat")
+
+    def look():
+        b = s.r.play._ball
+        for beat, who, x, y in (b["flights"] if b else ()):
+            if who >= 0 and 0 <= s.beat - beat < 0.067:
+                got = s.r.touches.ball
+                palms = [(f @ (bo[0] @ P.PALM))[:3] for bo, f in s.bodies]
+                px = P.pixels(s.r.space((W, Hh)), np.array(palms))
+                near.append((math.hypot(got[0] * W - x, got[1] * Hh - y), float(np.hypot(px[:, 0] - got[0], (px[:, 1] - got[1]) * Hh / W).min())))
+    run(s, 9, look)
+    assert len(near) >= 4 and max(a for a, _ in near) < 8 and max(b for _, b in near) < 0.03
+
+
+def test_the_resting_hand_is_lower_and_darker_than_the_one_that_plays():
+    s = Stand(**only("knock"), room_play_life=0.0)
+    run(s, 3)
+    y = np.mean([f[1] for f in s.r.sweeps.hands.fingertips() if f[5] == 0])
+    s.r.play.ask("knock", "back wall", "now", "right")
+    while not s.r.play.log:
+        s.step()
+    rest, act_ = s.r.play.bright(2)
+    assert rest < 0.75 and act_ > 1.4
+    assert np.mean([f[1] for f in s.r.sweeps.hands.fingertips() if f[5] == 0]) > y
+
+
 def test_acts_are_functions_of_progress():
     t = P.Target(None, 100.0, 60.0, path=((100.0, 60.0), (140.0, 60.0)))
     for do in P.ACTIONS:
@@ -223,6 +255,74 @@ def test_off_it_is_not_there_and_freeze_and_lean_mode_stop_it():
     assert not s.r.play.on
 
 
+def test_a_mudra_that_is_wished_for_comes_even_in_lively_play():
+    s = Stand(room_play_life=1.0)
+    run(s, 8)
+    s.r.mudras.play(["gyan"], 0)
+    run(s, 9)
+    assert any(o.told is not None and o.told[2] > 0.9 or s.r.mudras.tell(o.n) is None or s.r.mudras.tell(o.n).hold > 0.9 for o in s.r.sweeps.hands.each)
+    assert not s.r.play.plans
+
+
+def test_when_the_look_goes_off_or_the_things_are_lost_nothing_stays():
+    s = Stand(**only("hold"), room_play_life=1.0)
+    while not any(a.held for a in s.r.touches.each.values()):
+        s.step()
+    s.v["room_on"] = 0.0
+    for _ in range(300):
+        s.r.frame(s.v, 1 / 30, sig=dict(beat=s.beat, bpm=120.0))
+    assert not s.r.play.plans and s.r.touches.count == 0 and s.r.play.much == 0 and s.r.sweeps.hands.play is None
+    s = Stand(**only("throw"), room_play_life=1.0)
+    while s.r.touches.ball is None:
+        s.step()
+    s.r.things.now = None
+    run(s, 0.2)
+    assert s.r.touches.ball is None and not s.r.play.plans
+
+
+def test_the_second_hand_comes_out_of_the_wall_and_goes_back_into_it():
+    s = Stand(room_play=0.0, room_hands=1.0)
+    run(s, 4)
+    assert len(s.bodies) == 1
+    s.v["room_play"] = 1.0
+    s.step()
+    left = s.r.sweeps.hands.each[0]
+    assert left.x[18] < 0.2, "not there at once"
+    run(s, 5)
+    assert left.x[18] > 0.9 and len(s.bodies) == 2
+    s.v["room_play"] = 0.0
+    s.step()
+    assert len(s.bodies) == 2
+    run(s, 6)
+    assert len(s.bodies) == 1
+
+
+def test_with_the_flash_limiter_on_the_light_answers_twice_a_second_at_most():
+    s, seen = Stand(**only("drum"), room_play_life=1.0, bpm=170.0), []
+    beats = lambda: [b for b, *_ in s.r.play.log]
+    for _ in range(30 * 14):
+        s.step(limiter=True)
+        seen += [b for b in beats() if b not in seen]
+    gaps = np.diff(sorted(seen)) * s.r.play.spb
+    assert len(seen) > 6 and gaps.min() > 0.45
+    u = s.r.touches
+    u.touched(A.Touch(1, 0.5, 0.5))
+    assert u.uniforms((1920, 1080), 5.0)["tC"][:, 0].max() / (5.6 * 5.0) <= R.CALM_HZ
+
+
+def test_a_wish_is_not_forgotten_when_the_clock_jumps_back():
+    s = Stand(room_play_life=0.0)
+    run(s, 40)
+    s.r.play.ask("knock", "back wall", "beat")
+    run(s, 3)
+    n = len(s.r.play.log)
+    s.beat -= 60
+    run(s, 1)
+    s.r.play.ask("knock", "back wall", "beat")
+    run(s, 5)
+    assert len(s.r.play.log) > n
+
+
 # ------------------------------------------------------------------ answers do not care who touched
 
 def test_answers_live_and_die_and_there_are_never_too_many():
@@ -232,7 +332,7 @@ def test_answers_live_and_die_and_there_are_never_too_many():
     assert a.count == A.MOST and len(set(keys)) == 12
     u = a.uniforms((W, Hh))
     assert u["touches"] == A.MOST and u["tA"].dtype == np.float32
-    for _ in range(300):
+    for _ in range(420):
         a.frame(1 / 60)
     assert a.count == 0
     assert a.touched(A.Touch(4, 0.5, 0.5, "land")) and a.each[max(a.each)].code == "tremble", "a leaf trembles whoever lands on it"
@@ -243,7 +343,7 @@ def test_answers_live_and_die_and_there_are_never_too_many():
         a.frame(1 / 60)
     assert k in a.each and len(a.each[k].trail) <= A.TRAIL
     a.release(k)
-    for _ in range(300):
+    for _ in range(420):
         a.frame(1 / 60)
     assert a.count == 0
     with pytest.raises(ValueError):
@@ -336,5 +436,10 @@ def test_blocks_sink_in_where_they_are_knocked_and_hands_stand_before_them(ctx):
         pic = show.frame(values=v, dt=1 / 60, settle=False)
         time.sleep(0.002)
     assert show.out.gate.error == "" and st.room.sweeps.hands.on
-    f = [q for q in st.room.sweeps.hands.fingertips()]
-    assert len(f) == 10 and pic.max() > 100
+    assert len(st.room.sweeps.hands.fingertips()) == 10 and pic.max() > 100
+    light = []
+    for on in (1.0, 0.5, 0.02):
+        for _ in range(3):
+            pic = show.frame(values=dict(v, room_on=on), dt=0.0, settle=False)
+        light.append(float(np.abs(pic - 100).mean()))                     # the show behind it is a plain grey of 100
+    assert light[0] > light[1] > light[2] and light[2] < 0.1 * light[0], "the look's fader holds for the hands too"
