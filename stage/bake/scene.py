@@ -201,7 +201,7 @@ void main(){
     vec4 s = vec4(0.0);
     for (int y = 0; y < k; y++) for (int x = 0; x < k; x++) if (in_) s += texelFetch(big, at + ivec2(x, y), 0);
     s *= seen / float(k * k);
-    float cover = s.a * smoothstep(0.0, 0.05, gl_FragCoord.y * float(k) / float(textureSize(big, 0).y));
+    float cover = s.a * smoothstep(0.0, 0.012, gl_FragCoord.y * float(k) / float(textureSize(big, 0).y));
     if (soft > 0) { vec2 at_ = gl_FragCoord.xy / vec2(textureSize(big, 0) / k); s *= (soft == 3 ? smoothstep(0.23, 0.45, 1.0 - at_.y) : soft == 2 ? smoothstep(0.0, 0.26, 1.0 - at_.y) : smoothstep(0.0, 0.17, at_.y)) * smoothstep(0.0, 0.07, min(at_.x, 1.0 - at_.x)); }
     if (soft == 4) s.a = max(s.a, cover);                                // only its light fades: what is behind the arm stays hidden
     if (far > 0.0) { vec2 z = vec2(textureSize(big, 0)) / float(textureSize(big, 0).y), p = vec2(gl_FragCoord.x * float(k) - float(aside), gl_FragCoord.y * float(k) + float(low)) / float(textureSize(big, 0).y);
