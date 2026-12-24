@@ -442,8 +442,70 @@ def test_a_lens_from_nearly_flat_points_is_marked_unsure():
         assert out["lens_sure"] is False and any("flat" in w for w in out["warnings"]), off
     pts = near_flat(0.35)                            # deep enough by its spread, but one point carries all the depth
     out = P.solve(rows(pts, project(p, pts)), SIZE, mode="lens")
+    assert out["lens_sure"] is False and any("do not fix the lens" in w for w in out["warnings"])
+    far, _, _ = projector(dist=4.0 * DIST)           # from further away perspective says less: the estimate alone tells
+    pts = seen_corners()
+    out = P.solve(rows(pts, project(far, pts)), SIZE, mode="lens")
     assert out["lens_sure"] is False and out["lens_sigma"] > P.LENS_SIGMA
     assert any("do not fix the lens" in w for w in out["warnings"])
+
+
+def nudged(pts, xy, seeds=20, by=1.0e-10):
+    """The same crosshairs moved by less than any screen shows: what another numpy, or another processor, does to a sum."""
+    for s in range(seeds):
+        yield rows(pts, xy + np.random.default_rng(s).normal(0, by, xy.shape))
+
+
+def test_the_lens_fit_does_not_hang_on_rounding():
+    """Six points on a face and one off it leave the free fit two ways open, so its answer, a start of the lens fit, is a
+    matter of rounding. The lens fit has to find the one true lens all the same."""
+    p, _, _ = projector()
+    for off in (0.25, 0.35):
+        pts = near_flat(off)
+        for q in nudged(pts, project(p, pts), seeds=10):
+            out = P.solve(q, SIZE, mode="lens")
+            assert out["rms"] < 1.0e-3 and abs(out["lens"]["f"] - F) < 1.0, (off, out["rms"], out["lens"])
+            assert 0.0 < out["lens_sigma"] < 1.0
+
+
+def test_a_free_fit_the_points_leave_open_is_refused():
+    """It would fit the points exactly and be wrong everywhere else."""
+    p, _, _ = projector()
+    pts = near_flat(0.35)
+    for noise in (0.0, 1.0, 4.0):
+        px = project(p, pts) + np.random.default_rng(15).normal(0, noise, (7, 2))
+        with pytest.raises(P.PoseError, match="other faces"):
+            P.solve(rows(pts, px), SIZE, mode="free")
+
+
+@pytest.mark.parametrize("size", [(1.0, 0.7, 0.1), (0.06, 1.0, 0.06)], ids=["slab", "pole"])
+def test_a_thin_box_still_has_a_free_fit_with_a_leave_one_out_error(size):
+    """Few points off each face, but more than one: what tells a keystone needs that number."""
+    p, _, _ = projector()
+    c = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]) * np.array(size) / np.linalg.norm(size)
+    c = c[np.argsort(c @ np.array([0.62, 0.48, 0.66]))[1:]]                 # the seven that show
+    out = P.solve(rows(c, project(p, c)), SIZE, mode="free")
+    assert out["rms"] < 1.0e-6 and out["loo"]["median"] is not None and out["loo"]["median"] < 1.0e-3
+
+
+def test_a_lens_fit_never_ends_behind_the_projector_or_in_an_overflow():
+    p, _, _ = projector()
+    rng = np.random.default_rng(14)
+    for _ in range(12):
+        pts = seen_corners()
+        keep = np.arange(7) != rng.integers(7)                    # six points: what leave-one-out fits
+        xy = project(p, pts) + rng.normal(0, 2.0, (7, 2))
+        for q in nudged(pts[keep], xy[keep], seeds=3):
+            a = np.array(q)
+            try:
+                got = P.fit_lens(a[:, :3], a[:, 3:], SIZE)
+            except P.PoseError:
+                continue                                          # said, not a crash
+            assert np.isfinite(got["p"]).all() and P.depths(got["p"], a[:, :3]).min() > 0
+    x = np.array([800.0, 640.0, 400.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0])   # a trial step's log of a focal length
+    with np.errstate(all="ignore"):
+        assert not np.isfinite(P._lens_p(x, np.eye(3))).all()
+        assert not np.isfinite(P._exp(np.full(3, 1.0e200))).all()
 
 
 def test_a_lens_from_a_box_is_sure():
