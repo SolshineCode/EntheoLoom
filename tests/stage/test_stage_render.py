@@ -1272,6 +1272,7 @@ def test_a_tall_narrow_target_never_raises_and_the_monitor_stays_small(env, ctx)
 
 
 # ---------------------------------------------------------------- M2: readback never waits on the GPU
+@pytest.mark.real_card("software OpenGL has finished before poll() is asked, so nothing is ever busy")
 def test_readback_poll_never_waits_for_a_busy_gpu(ctx):
     from stage.render.readback import Readback
     from collections import Counter
@@ -2086,6 +2087,7 @@ def measure_motion_cost(ctx, kind="approach", frames=120):
         comp.release()
 
 
+@pytest.mark.real_card("a limit of milliseconds a frame")
 def test_32_instances_at_720p_are_cheap(ctx):
     r = measure_motion_cost(ctx)
     mean_on, worst_on = r["on"]
