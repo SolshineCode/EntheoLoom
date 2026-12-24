@@ -493,6 +493,7 @@ def test_blocks_sink_in_where_they_are_knocked_and_hands_stand_before_them(ctx):
         show.frame(values=v, dt=1 / 60, settle=False)
     assert (heights() - a).max() > 0.1, "then a wave runs out"
     v["room_play"] = 1.0
+    st.room.play.threaded = False                                        # on a slow computer it would still be thinking when we look
     st.room.touches.each.clear()
     for _ in range(90):
         pic = show.frame(values=v, dt=1 / 60, settle=False)

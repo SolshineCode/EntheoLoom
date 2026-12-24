@@ -322,6 +322,18 @@ class Story:
         self.level = (1.0 - _smooth((self.start - end) / 6.0)) * fade
         return light._replace(level=self.level, hush=1.0 if light.back >= 1.0 else self.level if self.over else 1.0, size=self.size)
 
+    def lamp(self):
+        """(one end px, the other px, how bright): what shines on the hand now. It wakes with the touch, and grows dim as its light runs off."""
+        if self.start is None:
+            return (0.0, 0.0), (0.0, 0.0), 0.0
+        s = self.start
+        if self.name == "leaf":
+            off = self.TOUCH["leaf"] - 0.7
+            return self.leaf.base, self.leaf.tip, _smooth((s + 0.05) / 1.1) * (1.0 - 0.9 * _smooth((s - off) / 2.6)) * self.level
+        x0, y0, x1, y1 = self.pot.box
+        full = _smooth((s - 0.3) / 5.0)
+        return (0.5 * (x0 + x1), y1 - full * (y1 - y0)), (0.5 * (x0 + x1), float(y1)), (0.25 * _smooth(s / 0.8) + 0.75 * full) * (1.0 - 0.8 * _smooth((s - 6.0) / 3.0)) * self.level
+
     @property
     def done(self):
         return (self.over is not None and (self.hush == 0.0 or self.since > 1.2)) or (self.start is not None and self.level <= 0.0)
@@ -374,7 +386,7 @@ vec3 story_(vec2 px, int id, float d, float S){                        // a stor
     if (plant) o += vec3(1.6, 0.0, 0.9) * on * run_[r].z * exp(-best / (1.6 * S));      // the stem itself is lit from within
     o.y += run_[r].z * (on * 0.55 * exp(-sq_(best / (0.20 * S))) + drop * (0.9 * exp(-sq_(best / (0.38 * S))) + 0.14 * exp(-best / (1.4 * S)))) * (plant ? 1.0 : 0.6);
   }
-  if (plant) for (int r = 0; r < %(M)d; r++) if (bloom[r].w > 0.003) o += vec3(0.8, 0.0, (0.42 + 0.35 * exp(-d / (1.2 * S))) * soft_) * bloom[r].w * exp(-sq_(length(px - bloom[r].xy) / bloom[r].z));
+  if (plant) for (int r = 0; r < %(M)d; r++) if (bloom[r].w > 0.003) o += vec3(0.8 * (1.0 - smoothstep(2.6, 4.2, d)), 0.0, (0.42 + 0.35 * exp(-d / (1.2 * S))) * soft_) * bloom[r].w * exp(-sq_(length(px - bloom[r].xy) / bloom[r].z));
   if (plant) for (int r = 0; r < %(M)d; r++) if (vein[2 * r + 1].y > 0.003) {      // a midrib, and veins that leave it to both sides, open from the stem to the tip
     vec2 v = vein[2 * r].zw - vein[2 * r].xy; float l = length(v), u = dot(px - vein[2 * r].xy, v) / (l * l), y = abs(dot(px - vein[2 * r].xy, vec2(-v.y, v.x)) / l), h = vein[2 * r + 1].x, open_ = 1.25 * vein[2 * r + 1].y;
     if (u < -0.08 || u > 1.08 || y > 1.6 * h) continue;
@@ -384,6 +396,7 @@ vec3 story_(vec2 px, int id, float d, float S){                        // a stor
     float x = (px.y - fill_.x) / S + 0.45 * sin(1.6 * told.y) * clamp((px.x - fill_.w) / (4.0 * S), -1.0, 1.0) + 0.20 * sin(px.x / (2.1 * S) + 1.3 * told.y) + 0.08 * sin(px.x / (0.9 * S) - 1.9 * told.y), in_ = smoothstep(-0.25, 0.25, x);
     o += fill_.y * (vec3(0.9, 0.0, 0.16 + 0.34 * exp(-max(x, 0.0) / 2.5)) * in_ + vec3(0.0, 0.30, 0.25) * exp(-sq_(x / 0.32)));
   }
+  if (plant || pot) o.yz *= soft_;
   o *= told.x; o.x -= fill_.z * smoothstep(0.0, 1.0, (length(px - home.xy) - home.z) / home.w) * (plant ? mix(0.55, 0.97, smoothstep(2.6, 4.2, d)) : pot ? 0.80 : 0.97);         // the rest of the room is quiet meanwhile
   return o; }
 """ % dict(M=MANY, K=STEPS, N=MANY * STEPS)
