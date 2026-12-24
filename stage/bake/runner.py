@@ -182,6 +182,15 @@ def _drawn_by():
     return h.hexdigest()[:8]
 
 
+def _without_alpha(f):
+    """The picture's three colours, whole in memory: numpy hands on a view with gaps, and whoever measures, keeps or packs it pays for them each time (0.03 s a picture of 1920 x 1080)."""
+    try:
+        import cv2
+        return cv2.cvtColor(np.ascontiguousarray(f), cv2.COLOR_RGBA2RGB)
+    except ImportError:
+        return np.ascontiguousarray(f[..., :3])
+
+
 def render_scene(library_root, models_dir=None, keep=None, seconds=None):
     """The renderer for recipes of kind "scene": the live looks themselves, full screen, without any mapping (stage.bake.scene).
     keep: a folder for the finished pictures, so that a long scene can be drawn in pieces of `seconds`; it is emptied when the clip is done."""
@@ -196,7 +205,7 @@ def render_scene(library_root, models_dir=None, keep=None, seconds=None):
         end = time.monotonic() + (1e9 if seconds is None else seconds)
         if have < frames:
             for i, f in enumerate(draw(rec, size, fps, frames, have), have):
-                np.save(at / "part.npy", f if f.shape[2] == 4 and rec.alpha else np.ascontiguousarray(f[..., :3]))      # in one go: a view would be written bit by bit
+                np.save(at / "part.npy", f if f.shape[2] == 4 and rec.alpha else np.ascontiguousarray(f[..., :3]))      # (in one go: a view would be written bit by bit)
                 (at / "part.npy").replace(path(i))
                 if time.monotonic() > end and i + 1 < frames:
                     raise Unfinished(f"{i + 1} of {frames} pictures")
@@ -211,7 +220,7 @@ def render_scene(library_root, models_dir=None, keep=None, seconds=None):
         if s.count(fps) != frames:
             raise ValueError("the recipe and the scene count different frames")
         for f in s.frames(size, fps, models_dir or Path(library_root) / "models", start=start):
-            yield f if rec.alpha else f[..., :3]
+            yield f if rec.alpha else _without_alpha(f)
     return run
 
 
