@@ -36,6 +36,7 @@ function build() {
   v.power = btn('Switch the camera on', () => (packet() && packet().on ? hands({ on: false }) : startCamera()), 'primary hands-power',
     { 'aria-pressed': 'false', 'data-ui': 'hands.on', title: 'The camera is on only while this is on, and off after every start of Stage. Its picture stays on this computer and is never kept.' });
   v.status = h('p', { class: 'hands-status', role: 'status', 'data-ui': 'hands.status' });
+  v.engine = h('p', { class: 'dim', 'data-ui': 'hands.engine' });
   v.cam = makeSelect([['', 'Camera']], '', (x) => { camera = Number(x); if (packet() && packet().on) hands({ camera }); });
   v.cam.el.setAttribute('aria-label', 'Camera for the hands');
   v.cam.el.title = 'Which camera. A phone that Windows offers as a camera is in this list too.';
@@ -51,6 +52,8 @@ function build() {
   v.smooth = plainSlider({ label: 'Smoothing', lo: 0, hi: 1, step: 0.01, value: 0.35, format: pct, onInput: (x) => sender.sendCoalesced('hands:smoothing', { cmd: 'livehands', smoothing: x }) });
   v.reach = plainSlider({ label: 'How far they follow', lo: 0, hi: 1, step: 0.01, value: 0.8, format: pct, onInput: (x) => sender.sendCoalesced('hands:reach', { cmd: 'livehands', reach: x }) });
   v.push = btn('A push casts', () => hands({ push_casts: !(packet() || {}).push_casts }), 'toggle', { 'aria-pressed': 'true', title: 'A fast push of the open palm at the camera sends the light wave out of the drawn hands.' });
+  v.fore = btn('Forecast', () => hands({ forecast: !(packet() || {}).forecast }), 'toggle', { 'aria-pressed': 'true', 'data-ui': 'hands.forecast', title: 'Foretells a moving hand\'s place and turn for a tenth of a second. Not the fingers.' });
+  v.foreSays = h('p', { class: 'dim', 'data-ui': 'hands.forecast_says' });
   v.hidden = h('p', { class: 'osc-warn', hidden: true }, 'The drawn hands are not on the wall now. ',
     btn('Show them', () => { for (const [k, x] of [['room_on', 1], ['room_kind', 6], ['room_hands', 2]]) cmd({ cmd: 'set', path: 'comp/' + k, value: x }); }, '', { title: 'Switch on the neon look with a pair of hands (Mapping, Room look).' }));
   v.seen = ['left', 'right'].map((s) => h('p', { class: 'hands-seen', 'data-hand': s }));
@@ -79,12 +82,12 @@ function build() {
   v.stopCheck = btn('Stop', () => hands({ check: 'stop' }), '', { 'aria-label': 'Stop the check' });
   v.guide = h('div', { class: 'hands-guide', hidden: true, role: 'status', 'data-ui': 'hands.guide' }, v.guideN = h('span', {}), v.guideSay = h('strong', {}), v.guideNow = h('span', {}), v.stopCheck);
   v.main = h('div', { class: 'hands-grid' },
-    h('div', { class: 'hands-col' }, h('div', { class: 'setup-line' }, v.power, lab('Camera', v.cam.el), again), v.status, v.guide, v.canvas,
+    h('div', { class: 'hands-col' }, h('div', { class: 'setup-line' }, v.power, lab('Camera', v.cam.el), again), v.status, v.engine, v.guide, v.canvas,
       h('label', { class: 'hands-check' }, v.pic, h('span', { text: 'Show the camera picture behind the points (only in this browser, on this computer)' })), v.seen,
       h('h4', { text: 'How well does it read my hands?' }), h('div', { class: 'setup-line' }, v.check, v.short), v.sums, h('div', { class: 'setup-line' }, v.use, v.forget), v.refs),
     h('div', { class: 'hands-col' },
       h('div', { class: 'row-inline', role: 'group', 'aria-label': 'What the drawn hands do', 'data-ui': 'hands.mode' }, v.modes), v.hidden,
-      h('div', { class: 'setup-line' }, v.mirror, lab('Follow', v.follow.el), v.push), v.smooth.el, v.reach.el,
+      h('div', { class: 'setup-line' }, v.mirror, lab('Follow', v.follow.el), v.push, v.fore), v.foreSays, v.smooth.el, v.reach.el,
       h('h4', { text: 'When I show a gesture' }),
       h('div', { class: 'setup-line' }, v.ges.el, v.whose.el, v.do.el, v.colLab, v.lookLab, v.toLab, v.wayLab, add), v.list, v.recent,
       h('h4', { text: 'Movements' }), h('div', { class: 'setup-line' }, v.name, v.rec), v.moves));
@@ -188,8 +191,11 @@ function paint() {
   press(v.power, p.on);
   setText(v.power, p.on ? 'Switch the camera off' : 'Switch the camera on');
   setText(v.status, p.status + (p.on && p.readings_per_s ? ' ' + Math.round(p.readings_per_s) + ' readings a second' + (p.delay_ms !== null ? ', ' + p.delay_ms + ' ms behind the camera.' : '.') : '') + (p.shared ? ' The camera is shared with the clip that shows it.' : ''));
+  setText(v.engine, p.engine_says || '');
+  v.engine.hidden = !p.engine_says;
   v.modes.forEach((b) => press(b, b.dataset.mode === p.mode));
-  press(v.mirror, p.mirror); press(v.push, p.push_casts);
+  press(v.mirror, p.mirror); press(v.push, p.push_casts); press(v.fore, p.forecast !== false);
+  setText(v.foreSays, p.forecast !== false ? 'Forecast on: a hand that moves calmly trails less, but may go a little too far when it stops suddenly.' : 'Forecast off: the drawn hand trails more, but never goes past the place where yours stops.');
   v.follow.set(p.follow); v.smooth.set(p.smoothing); v.reach.set(p.reach);
   const c = p.check;
   v.guide.hidden = !c;

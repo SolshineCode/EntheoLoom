@@ -25,11 +25,11 @@ from typing import NamedTuple
 import numpy as np
 
 from ..drivers import HAND_SOURCES as SOURCES
-from . import camera as _camera, drive, gesture as G, model as _model, moves as _moves, retarget as R
+from . import apart as _apart, camera as _camera, drive, gesture as G, model as _model, moves as _moves, retarget as R, track as _track
 from .check import Check
 from .forms import form
 from .signs import Judge, References
-from .smooth import OneEuro, upright
+from .smooth import Course, OneEuro, turn_of, turned_by, upright
 
 SIDES = ("left", "right")
 MODES = ("free", "follow", "mudra")
@@ -38,16 +38,20 @@ DO = ("column", "next", "look", "cast", "none")
 TRANSITIONS = G.TRANSITIONS
 AI = ("agent", "assistant", "mcp")
 PERSON = ("panel", "keyboard")
-KEYS = ("on", "camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "mudra", "trigger", "record", "play", "delete", "ask", "check", "reference")
+KEYS = ("on", "camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "forecast", "mudra", "trigger", "record", "play", "delete", "ask", "check", "reference")
 AI_KEYS = ("on", "mode", "mudra", "trigger", "record", "play", "ask")
-KEPT = ("camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "triggers", "references")      # remembered in settings.json; that it was on never is
-DEFAULTS = dict(camera=None, mode="follow", mirror=True, follow="both", smoothing=0.35, reach=0.8, push_casts=True, triggers=[], references={})
+KEPT = ("camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "forecast", "triggers", "references")      # remembered in settings.json; that it was on never is
+DEFAULTS = dict(camera=None, mode="follow", mirror=True, follow="both", smoothing=0.35, reach=0.8, push_casts=True, forecast=True, triggers=[], references={})
 ZERO = dict.fromkeys(SOURCES, 0.0)
 LOST, LOST_MOST = 0.28, 0.9    # seconds without a reading that a hand rides out before it lets go: at least; and at most, where a slow computer gives few readings
 GONE = 1.0                     # seconds: after that it comes back as a new hand, and what it shows counts as shown anew
 TAKE, GIVE = 0.45, 1.1         # seconds: how long a hand takes to come under control, and to find back into its own movement
+AHEAD = 0.10                   # seconds: no further than that is a hand's way foretold
+READINGS = 0                   # the most readings a second; 0: as many as it can
 TRIGGERS_MAX, ASK_S, NO_S = 12, 60.0, 600.0      # a question stands for a minute; after a No an AI does not ask again for ten
 HOME = np.r_[np.repeat([.3, .16, .2, .27, .36], 3), 0.4, 0.2]
+ENGINES = dict(mediapipe="Google's MediaPipe reads your hands: the quicker of the two ways.",
+               opencv="OpenCV reads your hands: the slower of the two ways, so the drawn hands trail behind more. Google's MediaPipe is not installed here.")
 MEANT = {"cast": "casts", "none": "nothing"}
 
 
@@ -106,7 +110,7 @@ def clean(c):
             raise ValueError(f"livehands: unknown field {str(k)[:32]!r}")
     out = {}
     for k, v in c.items():
-        if k in ("on", "mirror", "push_casts", "ask"):
+        if k in ("on", "mirror", "push_casts", "forecast", "ask"):
             out[k] = _bool(k, v)
         elif k == "camera":
             if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < 64):
@@ -175,6 +179,7 @@ class Seen(NamedTuple):
     speed: float = 0.0         # pictures a second
     points: np.ndarray = None  # (21, 2) in the picture
     lost: float = LOST         # how long it may be away
+    goes: tuple = None         # (its place a second, its turn a second), as far as that can be foretold
 
 
 class _Person:
@@ -184,6 +189,7 @@ class _Person:
         self.side = side
         self.f = {k: OneEuro() for k in ("pose", "turn", "at", "size")}
         self.steady, self.push, self.judge = G.Steady(), G.Push(), Judge()
+        self.course = (Course(), Course())
         self.seen, self.home, self.last_pose, self.gap = Seen(), None, None, 0.0
 
     def tune(self, smoothing):
@@ -199,6 +205,7 @@ class _Person:
             for f in self.f.values():
                 f.reset()
             self.judge.reset()
+            self.course = (Course(), Course())
             self.last_pose, self.push, self.steady, self.gap, was = None, G.Push(), G.Steady(), 0.0, Seen(at=was.at)
         else:
             self.gap += (dt - self.gap) * (0.3 if self.gap else 1.0)
@@ -219,9 +226,12 @@ class _Person:
         name, sure = G.shape(closed, touch, thumb_up)                 # by itself: what the check counts
         held = self.steady(G.shape(closed, touch, thumb_up, self.steady.now)[0], t)
         at = (float(at[0]), float(at[1]))
-        self.seen = Seen(t, np.r_[pose, turn.reshape(-1), self.place(at, reach)], was.near + (min(max((size / self.home - 1.0) / 0.45, 0.0), 1.0) - was.near) * 0.5,
+        place, goes = self.place(at, reach), None
+        if was.row is not None and 0.005 < dt < 0.5:
+            goes = self.course[0](place - was.row[26:28], dt, 0.15), self.course[1](turned_by(was.row[17:26].reshape(3, 3), turn), dt, 0.5)
+        self.seen = Seen(t, np.r_[pose, turn.reshape(-1), place], was.near + (min(max((size / self.home - 1.0) / 0.45, 0.0), 1.0) - was.near) * 0.5,
                          held, name, sure, np.r_[fit.curl[0], closed], np.array(touch), fit.turn, at, was.speed + (speed - was.speed) * 0.4, hand.picture,
-                         min(max(LOST, 2.5 * self.gap), LOST_MOST))
+                         min(max(LOST, 2.5 * self.gap), LOST_MOST), goes)
         return self.push(hand.size, fit.turn, closed, t)
 
     def place(self, at, reach):
@@ -233,11 +243,29 @@ class _Person:
         return np.array([min(max(0.32 + (out - 0.35) * k, -0.10), 0.85), min(max(up * 0.5 * k, -0.48), 0.42)])
 
 
+def tune(people, smoothing, references):
+    """How calm the hands are, and by whose hands they are judged: by the person's own open hand, fist and touches where they have shown them. One hand stands in for the other."""
+    for s, p in people.items():
+        p.tune(smoothing)
+        p.judge.ref = References.read(references.get(s) or references.get(SIDES[1 - SIDES.index(s)]) or {})
+
+
+def look(tracker, people, reach, bgr, t):
+    """All the work on one picture: ({side: Seen}, [sides that pushed], {side: (signs, points, flat)} for the check, how bright it was, the side that only waited its turn). Done by
+    stage.livehands.apart in a process of its own; here only in tests."""
+    begin = time.perf_counter()
+    hands = tracker.see(bgr, t)
+    tracker.took = (time.perf_counter() - begin) * 1000
+    pushed = [h.side for h in hands if people[h.side].take(h, t, reach)]
+    return ({h.side: people[h.side].seen for h in hands}, pushed, {h.side: (people[h.side].judge.signs, h.points, h.flat) for h in hands}, getattr(tracker, "bright", 255.0),
+            getattr(tracker, "waiting", None))
+
+
 class _Drawn:
     """One of the two drawn hands: how much it is held, eased; and what it does."""
 
     def __init__(self):
-        self.hold, self.row, self.near = 0.0, None, 0.0
+        self.hold, self.row, self.near, self.lead = 0.0, None, 0.0, np.zeros(5)
 
     def ease(self, dt, goal, near=0.0):
         """goal: 28 numbers (stage.livehands.drive), or None when nobody holds it."""
@@ -271,7 +299,6 @@ class LiveHands:
         self.note = ("", -math.inf)                                    # what went wrong with a file, and when
         self.people = {s: _Person(s) for s in SIDES}
         self._tune()
-        self._refer()
         self.check, self.checked = None, None                          # the guided check that runs; what the last one found
         self.drawn, self._else = (_Drawn(), _Drawn()), [None, None]
         self.playing, self._move, self._play_t, self._play_hold = "", None, 0.0, 0.0
@@ -281,6 +308,7 @@ class LiveHands:
         self.recent, self.pushes = collections.deque(maxlen=6), collections.deque(maxlen=32)
         self._showing, self._fired = {}, {}
         self._box, self._wake, self._thread, self._over = None, threading.Event(), None, False
+        self._tracker, self._died, self._due = None, -math.inf, -math.inf
         self.rate, self.readings, self._drawn_n, self._read_t, self.work_ms = 0.0, 0, 0, None, 0.0
         self._delays = collections.deque(maxlen=300)
         self.light, self._wanted, self._small = "", -math.inf, None
@@ -291,8 +319,8 @@ class LiveHands:
         path = _model.find(self.state_dir)
         if path is None:
             raise FileNotFoundError(_model.HINT)
-        from .track import Tracker
-        return Tracker(_model.read(path))
+        _model.read(path)                                             # that it is the right file is said here, in this process
+        return _apart.Apart(path)
 
     def _picture(self, bgr, t):
         self._box = (bgr, t)                                           # the newest one wins; an older one is never worked on
@@ -306,12 +334,12 @@ class LiveHands:
             box, self._box = self._box, None
             if not self.on:
                 self._small = None
-                if tracker is not None:
-                    tracker.forget()
+                if tracker is not None:                               # nothing of it stays while the camera is off
+                    self._tracker = tracker = _ended(tracker)
                 continue
             if tracker is None:
                 try:
-                    tracker = self._make()
+                    self._tracker = tracker = self._make()
                 except Exception as ex:   # noqa: BLE001
                     self.error = "Live hands needs the package opencv-python" if isinstance(ex, ImportError) else str(ex)[:300] or type(ex).__name__
                     self.on = False
@@ -320,27 +348,39 @@ class LiveHands:
                 box = None                                             # that took a while: the next picture is fresher
             if box is None:
                 continue
+            early = self._due - time.monotonic()
+            if early > 0:                                              # not more readings than wanted; then the newest picture
+                time.sleep(min(early, 0.2))
+                box, self._box = self._box or box, None
+            self._due = time.monotonic() + (1.0 / READINGS if READINGS else 0.0)
             try:
                 self.read(tracker, *box)
+            except (EOFError, OSError):   # its process has gone: a new one, unless that happens again at once
+                self._tracker = tracker = _ended(tracker)
+                if not self.on:                                       # switched off: it was meant to go
+                    continue
+                if time.monotonic() - self._died < 10:
+                    self.error, self.on = "The hands' recognition stopped twice in a row. Switch the camera on again to try once more", False
+                    self.camera.stop()
+                self._died = time.monotonic()
             except Exception as ex:       # noqa: BLE001  one bad picture
                 self.log(f"live hands: {type(ex).__name__}: {ex}")
+        _ended(tracker)
 
     def read(self, tracker, bgr, t):
         """One picture to one reading. (The hands' thread; tests call it themselves.)"""
         begin = time.perf_counter()
-        hands = tracker.see(bgr, t)
+        seen, pushed, raw, bright, waiting = tracker.look(bgr, t, self.c) if hasattr(tracker, "look") else look(tracker, self.people, self.c["reach"], bgr, t)
         if not self.on:
             return
-        from .track import DARK, DIM
-        bright = getattr(tracker, "bright", 255.0)
-        self.light = "too dark" if bright < DARK else "dim" if bright < DIM else "good"
-        for h in hands:
-            if self.people[h.side].take(h, t, self.c["reach"]):
-                self.pushes.append(h.side)
+        self.light = "too dark" if bright < _track.DARK else "dim" if bright < _track.DIM else "good"
+        for side, one in seen.items():
+            self.people[side].seen = one
+        self.pushes.extend(pushed)
         check = self.check
         if check is not None:
-            check.add(t, {h.side: dict(name=p.seen.name, sure=round(p.seen.sure, 3), closed=p.seen.curl[1:], touch=p.seen.touch, signs=p.judge.signs, points=h.points, flat=h.flat, bright=bright)
-                          for h in hands for p in [self.people[h.side]]}, getattr(tracker, "waiting", None))
+            check.add(t, {side: dict(name=p.name, sure=round(p.sure, 3), closed=p.curl[1:], touch=p.touch, signs=raw[side][0], points=raw[side][1], flat=raw[side][2], bright=bright)
+                          for side, p in seen.items()}, waiting)
         if self._now() - self._wanted < 2.0:
             f = max(1, bgr.shape[1] // 320)
             self._small = np.ascontiguousarray(bgr[::f, ::f])
@@ -430,7 +470,7 @@ class LiveHands:
                 self.check.begin(self._now())
         if "reference" in v:
             self.c["references"] = taken
-            self._refer()
+            self._tune()
             self._keep({k: self.c[k] for k in KEPT})
 
     def _may(self, v):
@@ -453,14 +493,7 @@ class LiveHands:
         return [x for x in self.c["triggers"] if (x["gesture"], x["hand"]) != (t["gesture"], t["hand"])]
 
     def _tune(self):
-        for p in self.people.values():
-            p.tune(self.c["smoothing"])
-
-    def _refer(self):
-        """How each hand is judged: by the person's own open hand, fist and touches where they have shown them. One hand stands in for the other."""
-        r = self.c["references"]
-        for s, p in self.people.items():
-            p.judge.ref = References.read(r.get(s) or r.get(SIDES[1 - SIDES.index(s)]) or {})
+        tune(self.people, self.c["smoothing"], self.c["references"])
 
     def _learned(self):
         """The person's own references from the last check, for settings.json. ValueError when it did not see enough."""
@@ -503,6 +536,7 @@ class LiveHands:
                 self._record(False)
             self.on, self._box, self._small, self.light, self.rate, self.check = False, None, None, "", 0.0, None
             self.camera.stop()
+            _ended(self._tracker)                                     # at once, also if it hangs
             return
         self.error, self.on = "", True
         self._delays.clear()
@@ -568,6 +602,9 @@ class LiveHands:
             if self.check.over:
                 self._check_over()
             pushed, people = [], {side: p._replace(gesture="") for side, p in people.items()}
+        busy = getattr(self._tracker, "busy", None)
+        if busy is not None and time.monotonic() - busy > _apart.HANGS_S:     # it does not answer: ended; the hands' thread wakes up from that and starts a new one
+            _ended(self._tracker)
         begun = self._begun(people, seen, pushed, now)
         if frozen:
             return begun
@@ -586,10 +623,17 @@ class LiveHands:
             goal = None
             if self.c["mode"] != "free" and self.c["follow"] in ("both", s) and seen[s] and row is not None:
                 goal = row.copy()
+                goes, ahead = people[s].goes, min(max(now - people[s].t, 0.0), AHEAD)
+                lead = np.concatenate(goes) * ahead if goes is not None and self.c["forecast"] else np.zeros(5)
+                d.lead = d.lead + (lead - d.lead) * (1 - math.exp(-dt / 0.05))      # where it will be by now, not where it was in the picture; it sets in and lets go softly
+                goal[26:28] += d.lead[:2]
+                goal[17:26] = (turn_of(d.lead[2:]) @ goal[17:26].reshape(3, 3)).reshape(-1)
                 if self.c["mode"] == "mudra":                         # the clean form of the mudra that was shown last
                     if shown in G.MUDRAS:
                         self._mine[n] = form(shown)
                     goal[:17] = self._mine[n]
+            else:
+                d.lead = np.zeros(5)
             d.ease(dt, goal, near)
         self._others(move.at(self._play_t) if move is not None and self._play_hold > 0 else None, dt)
         return begun
@@ -716,11 +760,15 @@ class LiveHands:
             return "It is too dark for the camera: put a light on your hands." if self.light == "too dark" else "Show your hands to the camera."
         return ("One hand" if n == 1 else "Both hands") + " seen." + (" The light is poor: a lamp on your hands makes it steadier." if self.light != "good" else "")
 
+    def engine_says(self):
+        """Which of the two programs reads the hands just now, in one plain sentence; "" while none does."""
+        return ENGINES.get(getattr(self._tracker, "engine", ""), "") if self.on else ""
+
     def packet(self):
         now, cam, c, d = self._now(), self.camera, self.c, sorted(self._delays)
-        return dict(available=True, on=self.on, status=self.status(), camera=c["camera"], shared=bool(self.on and cam.shared), light=self.light,
+        return dict(available=True, on=self.on, status=self.status(), engine=getattr(self._tracker, "engine", "") if self.on else "", engine_says=self.engine_says(), camera=c["camera"], shared=bool(self.on and cam.shared), light=self.light,
                     readings_per_s=round(self.rate, 1) if self.on else 0.0, delay_ms=round(d[len(d) // 2]) if d and self.on else None,
-                    mode=c["mode"], mirror=c["mirror"], follow=c["follow"], smoothing=c["smoothing"], reach=c["reach"], push_casts=c["push_casts"],
+                    mode=c["mode"], mirror=c["mirror"], follow=c["follow"], smoothing=c["smoothing"], reach=c["reach"], push_casts=c["push_casts"], forecast=c["forecast"],
                     hands={s: self._words(s) for s in SIDES}, person_has_hands=self.held_by_person(), mudra=self.mudra or None, playing=self.playing or None, moves=list(self.names),
                     check=self.check.packet(now) if self.check is not None else None, checked=self.checked["result"]["sums"] if self.checked else None, reference={s: list(r["own"]) for s, r in c["references"].items()},
                     recording=dict(name=self.record_name, seconds=round(self.recorder.seconds, 1)) if self.recorder is not None else None,
@@ -749,6 +797,12 @@ class LiveHands:
         self._over, self.on, self._box, self._small = True, False, None, None
         self._wake.set()
         self.camera.close()
+        _ended(self._tracker)                                         # whoever waits for its answer goes on
+
+
+def _ended(tracker):
+    if tracker is not None and hasattr(tracker, "close"):
+        tracker.close()
 
 
 def without(reason):

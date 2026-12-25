@@ -3960,8 +3960,12 @@ thread takes it: `track.Tracker` finds up to two hands (21 points each, in space
 render thread. The render thread calls `LiveHands.frame(dt)` once a frame, which eases between readings, and `Hands.live` asks
 `LiveHands.live(n)`. `drive.py` is the only file that knows the 25 numbers, `arm` and `whole` of "THE ONE WAY IN" in `stage/mapping/hands.py`.
 
-**The networks.** `hand_landmarker.task` holds two TFLite networks. OpenCV's `dnn` runs both, so `mediapipe` is needed only for `tools/eval/livehands_compare.py`. The palm network
-runs while fewer than two hands are followed, at most every 0.35 s when one is; a followed hand's square comes from its points in the picture before. On a slow computer (two hands
+**A process of its own.** `apart.Apart` starts `python -m stage.livehands.apart` when the camera goes on and ends it when it goes off; it does all the work on a picture (`desk.look`) and sends
+back finished numbers. The picture lies in shared memory. Inside Stage the same work halved the frame rate (58 to 26). If the process dies it is started again, once; it ends with Stage.
+
+**The networks.** `hand_landmarker.task` holds two TFLite networks. Over there `track.Quick` runs them with the package `mediapipe` where it is installed (39 ms for two hands on one core), else
+`track.Tracker` with OpenCV's `dnn` (about 110 ms on two, both hands at once, one thread each). The setup file brings only OpenCV. With OpenCV the palm network runs while fewer than two hands are
+followed, at most every 0.35 s when one is; a followed hand's square comes from its points in the picture before. Where hands are not looked at in pairs (two
 over 40 ms) the hands are taken in turns, one a picture, so that every reading is fresh. The file is pinned by size and SHA-256 in `model.py` and `installer/windows/pins.json` (a test keeps them equal).
 
 **Retargeting.** Directions of bones, not places: Gauss-Newton over 17 numbers (15 joints, spread, opposition) with a warm start from the last picture; a touching pair of tips adds the
@@ -3971,7 +3975,7 @@ a forearm for which the wrist bends little.
 **Gestures.** `gesture.fits` gives each shape the value of its worst part; a shape needs 0.64 and 0.15 more than the next one, else it is `unsure`, which never starts anything.
 `check.Check` is the guided series; `signs.References.learn` takes a person's own open hand, fist and touches from it, and refuses what makes no sense.
 
-**The command** `livehands`: {on, camera, mode: free|follow|mudra, mirror, follow: both|left|right, smoothing, reach, push_casts, mudra, trigger: {gesture, hand, do:
+**The command** `livehands`: {on, camera, mode: free|follow|mudra, mirror, follow: both|left|right, smoothing, reach, push_casts, forecast, mudra, trigger: {gesture, hand, do:
 column|next|look|cast|none, column, transition, look, to}, record: name|false, play: name|"", delete, ask, check: start|short|stop, reference: use|forget}. Checked whole before anything changes.
 `on: true` and `camera` only from the panel or the keyboard. Anybody else (an agent, the Assistant, a script that does not say who it is) gets only on: false, mode, mudra, trigger, record, play and
 ask (`desk._may`): nothing that takes the hands away while a person's hands hold them, no camera off while a hand is in the picture, nothing a person has set, recorded or is recording. Settings keep everything but `on`. The live packet's `livehands` is words and numbers. A trigger's commands are submitted with

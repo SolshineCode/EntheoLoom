@@ -31,6 +31,7 @@ Hold your hands so that the camera sees them whole, half a metre to two metres a
   the wall beside the middle, keep to their own side, and never leave the picture.
 - When a hand leaves the camera's picture, the drawn one eases back into its own movement within about a second, and comes back
   just as softly. A few lost pictures are ridden out.
+- **Forecast** (on at first): on, a hand that moves calmly trails less, but may go a little too far when it stops suddenly; off, it trails more, but never goes past the place where yours stops.
 - **A push casts**: a fast push of the open palm at the camera sends the light wave out of the drawn hands.
 
 BLACKOUT stays black, FREEZE holds the drawn hands still (a gesture still launches, like a key would), and the flash limiter is not touched.
@@ -112,8 +113,22 @@ is given only to a browser on the computer that runs Stage, not to a phone and n
 - Both misread this sculpted hand often where fingers hide each other: a loose fist, a touch seen from the side. A tight fist seen from the front is read well.
   How that is with real hands is what *Check my hands* measures.
 
-The whole way through the real Stage is measured by `tools/eval/livehands_delay.py`: from a picture's arrival until the drawn fingers are half way. The aim is under 100 ms. **It has
-only been measured on a badly overloaded computer so far** (processor 85 % busy and slowed to a third of its clock, Stage at 18 pictures a second): 461 ms in the middle, 709 ms for the slowest
-twentieth, 6 readings a second. What two hands cost there swung between 50 and 230 ms a picture within two hours, and Google's own program was just as slow. On a slow computer the
-hands are looked at in turns. The view always says how many readings a second there are and how old a reading is when it is drawn; if the hands trail behind, close other programs first.
-A webcam's own delay comes on top.
+The recognition runs in a process of its own, so that the show does not wait for it. The whole way through the real Stage is measured by `tools/eval/livehands_delay.py`: from a picture's
+arrival until the drawn fingers are half way. The aim is 150 ms at most, and no more than 2 pictures a second lost by the show. **The hands are still later
+than wanted, and whether the show always keeps within its 2 pictures is not settled.** One run of 45 seconds or less for each line, with made-up pictures, on a quiet laptop (i9-10885H, 1920 x 1080):
+
+| | the drawn fingers are half way after, middle / slowest twentieth | pictures a second the show loses, of 58 to 59 |
+|---|---|---|
+| with Google's program (`pip install mediapipe`, a source checkout only), two hands, as it is set now | 195 / 233 ms | 0.8 |
+| the same, at most 15 readings a second (not used: no gain) | 187 / 288 ms | 3.1 |
+| the same, at normal instead of low priority (not used: no gain) | 219 / 248 ms | 2.8 |
+| the same as the first line, an earlier version | 203 / 313 ms | 4.8 |
+| the same, only one hand in the picture | 242 / 467 ms | 0.4 |
+| with OpenCV, as the Windows setup file brings it, two hands | 304 / 389 ms | 0.6 |
+
+One hand alone was slower than two, probably because the second one is looked for in every picture. Fingers cannot be foretold; for a hand's place and turn there is a small forecast, which is held back where the hand
+stops or turns round (a hand that stops suddenly is drawn about a tenth of its way too far for a moment): on a made-up clock a calmly waving hand is drawn 85 to 105 ms late instead of 170, a fast one hardly less late than before. The panel says in a sentence which of the two programs reads the hands.
+
+For the same two networks and two hands, Google's program by itself needs 39 ms on one processor core, OpenCV about 110 ms on two; beside a running show the first needs about 60 ms. Stage takes the quicker one that is there. On an overloaded computer
+both are far slower. The view always says how many readings a second there are and how old a reading is when it is drawn; if the hands trail behind, close other programs first. Not in these
+numbers: the webcam's own delay, and one or two frames until the hand is on the wall.

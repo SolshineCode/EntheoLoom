@@ -1361,7 +1361,8 @@ def build_manual():
                  "lfo": " shapes: " + ", ".join(_dr.LFO_SHAPES), "macro": f" (dials 0..{_dr.MACROS - 1})",
                  "transition": " source layer|comp (column launch); shape ramp|peak; 0 when idle",
                  "breath": " a weighted follower for slow music: sources as audio; never twitches; drift keeps it moving in silence"}.get(k, "")
-        add(f"- {k}: " + "; ".join(f"{f} {_DRIVER_DOC.get(f, '')}".strip() for f in own) + "." + extra)
+        same = [f for f in own if f in ("gain", "floor", "attack_ms", "release_ms")] if k in ("eq_band", "sidechain", "breath") else []      # said once, at audio
+        add(f"- {k}: " + "; ".join(f"{f} {_DRIVER_DOC.get(f, '')}".strip() for f in own if f not in same) + (f"; {', '.join(same)} as audio" if same else "") + "." + extra)
     add("example: {\"cmd\":\"driver_add\",\"path\":\"layer/1/fx/0/amount\",\"spec\":{\"kind\":\"trigger\",\"source\":\"kick\",\"mode\":\"add\",\"amount\":0.6,\"decay_beats\":0.5}}")
     add("")
     add("## THE PANEL (ids you can put in highlight, or any control path above)")

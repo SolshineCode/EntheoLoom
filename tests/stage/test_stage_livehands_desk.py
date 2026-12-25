@@ -399,3 +399,107 @@ def test_a_camera_that_does_not_open_is_said_and_tried_again():
         wait(lambda: c.state == "ready")
     finally:
         c.close()
+
+
+def test_the_readings_can_be_capped_and_the_newest_picture_is_taken(tmp_path, monkeypatch):
+    monkeypatch.setattr(D, "READINGS", 10.0)
+    seen, sent = [], []
+
+    class Tr:
+        bright = 200.0
+
+        def see(self, bgr, t):
+            seen.append((t, time.monotonic()))
+            return []
+
+        def forget(self):
+            pass
+    d = D.LiveHands(tmp_path, tracker=Tr, camera=NoCamera())
+    try:
+        d.command(dict(on=True), "panel")
+        end = time.monotonic() + 2.0
+        while time.monotonic() < end:
+            sent.append(time.monotonic())
+            d._picture(np.zeros((4, 4, 3), np.uint8), sent[-1])
+            time.sleep(0.01)
+    finally:
+        d.close()
+    assert 10 <= len(seen) <= 21 and np.median([at - t for t, at in seen]) < 0.05
+
+
+# ------------------------------------------------------------------ the small forecast
+
+def wave(tmp_path, where, seconds=4.0, late=0.09, every=5, fps=60, ahead=None):
+    """The drawn hand's way outwards while a hand's place follows `where(t)`. every: frames between two readings; late: seconds until a reading is there. -> (times, drawn, true)."""
+    rig = Rig(tmp_path)
+    rig.on()
+    queue, out = [], []
+    keep = D.AHEAD
+    D.AHEAD = keep if ahead is None else ahead
+    try:
+        for i in range(int(seconds * fps)):
+            rig.t += 1 / fps
+            if i % every == 0:
+                queue.append((rig.t, hand(P.POSES["open"], at=(0.3 - where(i / fps), 0.6))))
+            while queue and rig.t - queue[0][0] >= late:
+                t, h = queue.pop(0)
+                rig.tr.hands = [h]
+                rig.d.read(rig.tr, np.zeros((4, 4, 3), np.uint8), t)
+            rig.d.frame(1 / fps)
+            got = rig.d.live(1)
+            true = rig.d.people["right"].place((0.3 - where(i / fps), 0.6), rig.d.c["reach"])[0]
+            out.append((i / fps, got[3][3] if got else np.nan, true))
+    finally:
+        D.AHEAD = keep
+    return np.array(out).T
+
+
+def lag(t, drawn, true, after=1.5):
+    """Seconds by which the drawn way must be moved to fit the true one best."""
+    k = t > after
+    best = min(np.arange(0, 0.4, 0.005), key=lambda d: np.abs(np.interp(t[k] - d, t, true) - drawn[k]).mean())
+    return float(best)
+
+
+def test_a_moving_hand_is_drawn_less_late_with_the_forecast(tmp_path):
+    way = lambda t: 0.12 * math.sin(2 * math.pi * 0.7 * t)
+    without, with_ = (lag(*wave(tmp_path, way, ahead=a)) for a in (0.0, None))
+    assert without > 0.12 and with_ < without - 0.05, (without, with_)
+
+
+def test_a_hand_that_stops_or_turns_round_is_not_thrown_past_its_place(tmp_path):
+    stop = lambda t: 0.25 * min(max(t - 1.5, 0.0), 0.6) / 0.6
+    t, drawn, true = wave(tmp_path, stop)
+    t, plain, _ = wave(tmp_path, stop, ahead=0.0)
+    far = true[-1] - true[60]
+    assert np.nanmax(drawn[60:]) - true[-1] < 0.12 * far and abs(drawn[-1] - true[-1]) < 0.02
+    assert np.nanmax(np.abs(np.diff(drawn[60:]))) < 1.7 * np.nanmax(np.abs(np.diff(plain[60:])))      # and no jump
+
+
+def test_a_still_hand_stays_still_with_the_forecast(tmp_path):
+    rng = np.random.default_rng(1)
+    shake = {}
+    tremble = lambda t: shake.setdefault(round(t, 3), rng.normal(0, 0.002))
+    a = np.nanstd(wave(tmp_path, tremble)[1][90:])
+    b = np.nanstd(wave(tmp_path, tremble, ahead=0.0)[1][90:])
+    assert a < 1.1 * b + 1e-4
+
+
+def test_turns_as_an_axis_go_there_and_back():
+    from stage.livehands.smooth import turn_of, turned_by
+    rng = np.random.default_rng(0)
+    for _ in range(50):
+        v = rng.normal(size=3)
+        v *= rng.uniform(0, 3.0) / np.linalg.norm(v)
+        a = turn_of(rng.normal(size=3))
+        assert np.allclose(turned_by(a, turn_of(v) @ a), v, atol=1e-6)
+    assert np.allclose(turned_by(np.eye(3), np.eye(3)), 0)
+
+
+def test_the_forecast_can_be_switched_off_by_the_person_and_that_is_remembered(tmp_path, monkeypatch):
+    way = lambda t: 0.12 * math.sin(2 * math.pi * 0.7 * t)
+    assert D.DEFAULTS["forecast"] is True and D.clean_kept(dict(forecast="x"))["forecast"] is True and D.clean_kept(dict(forecast=False))["forecast"] is False
+    plain = wave(tmp_path, way, ahead=0.0)[1]
+    monkeypatch.setitem(D.DEFAULTS, "forecast", False)
+    assert np.allclose(wave(tmp_path, way)[1], plain, equal_nan=True)
+    assert Rig(tmp_path).d.packet()["forecast"] is False

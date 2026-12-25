@@ -2,6 +2,7 @@
 
     track      finds two hands in a picture: 21 points each, in space, left or right (OpenCV runs the two networks of MediaPipe's hand landmarker; no other package)
     model      the one model file: where it is, its checksum, the command that fetches it
+    apart      the tracker, the pose and the gestures in a process of their own, so that the show never waits for them
     retarget   from 21 points to the pose of the drawn hand: every finger bone, the thumb, fingertips that touch, and which way the palm looks
     smooth     smoothing without lag
     gesture    what a hand shows, in words: open, fist, point, pinch, and mudras; and a push of the palm
