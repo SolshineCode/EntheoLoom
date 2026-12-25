@@ -15,6 +15,8 @@ import math
 
 import numpy as np
 
+from .looptime import rate
+
 SWING = 25.0                   # degrees to either side in which a face stays a face
 POSES = ("viewer", "wall", "along")
 _NUMBER = itertools.count(1)
@@ -119,8 +121,8 @@ def own(rec):
 def swing(t, turn, limit=SWING):
     """How far it is turned now, in radians. turn: the control room_turn: up to half it swings to and fro and its face stays readable; beyond that somebody wants it to go round."""
     if abs(turn) > 0.5:
-        return t * turn
-    return math.radians(limit) * math.sin(t * turn * 0.9)
+        return t * rate(t, turn)
+    return math.radians(limit) * math.sin(t * rate(t, turn * 0.9))
 
 
 class Space:

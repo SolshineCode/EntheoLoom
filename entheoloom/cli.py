@@ -391,14 +391,25 @@ def cmd_starter(argv):
     except (OSError, ValueError) as ex:
         _say(f"Could not read the starter pack: {ex}")
         return 1
+    groups = [s for s in play_option(argv, "--group", "").split(",") if s]
+    base = "--group-only" not in argv
     if "--list" in argv:
         _say(f"{len(m['clips'])} clips, {_st.total_mb(m):.0f} MB. Licence: {m.get('licence') or 'see the release page'}")
         for c in m["clips"]:
             _say(f"  {c['slug']:<44} {c['bytes'] / 1024 ** 2:6.1f} MB  {', '.join(c.get('tags') or [])}")
+        for g in m.get("groups", []):
+            _say(f"\nExtra group {g['id']}: {g['title']}, {len(g['clips'])} clips, {sum(c['bytes'] for c in g['clips']) / 1024 ** 2:.0f} MB  (--group {g['id']})")
+            for c in g["clips"]:
+                _say(f"  {c['slug']:<44} {c['bytes'] / 1024 ** 2:6.1f} MB  {', '.join(c.get('tags') or [])}")
         return 0
-    _say(f"Downloading up to {len(m['clips'])} clips ({_st.total_mb(m):.0f} MB) into {lib / 'clips'} ...")
     try:
-        res = _st.install(url, lib, only=only, force="--force" in argv,
+        what = _st.chosen(m, groups, base)
+    except ValueError as ex:
+        _say(f"{ex}. --list names them.")
+        return 1
+    _say(f"Downloading up to {len(what)} clips ({sum(c['bytes'] for c in what) / 1024 ** 2:.0f} MB) into {lib / 'clips'} ...")
+    try:
+        res = _st.install(url, lib, only=only, force="--force" in argv, groups=groups, base=base,
                           progress=lambda slug, i, n: _say(f"  [{i}/{n}] {slug}"))
     except (OSError, ValueError) as ex:
         _say(f"Could not install the starter pack: {ex}")
@@ -919,7 +930,7 @@ COMMANDS = {
                      "  --check           say whether the model is here, download nothing\n"
                      "  --model NAME      another Ollama model (then start with: entheoloom --local-model NAME)\n"
                      "  --force           download even when disk or memory looks too small"),
-    "starter": Command("Make loops", "entheoloom starter [--list] [--only a,b] [--force]", "Download the free starter loops into the library.",
+    "starter": Command("Make loops", "entheoloom starter [--list] [--only a,b] [--group NAME [--group-only]] [--force]", "Download the free starter loops into the library.",
                        cmd_starter,
                        "About 1 GB of ready-made loops (Loop Studio looks, show recordings and video loops), CC BY-SA 4.0.\n"
                        "Clips already in the library are skipped, so running it again only fetches what is missing.\n"

@@ -1464,6 +1464,12 @@ def run(args, backend):
         server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported,
                               assistant=assistant, pairing=pairing_state, on_token_rotated=on_rotated)
         stack.append(("server", server.stop, True))
+        if hasattr(engine, "bake_command"):                        # scenes as loops, drawn beside the show (stage.bake.job)
+            from .bake.job import HarvestJob
+            harvest = HarvestJob(library_root, busy=getattr(engine, "_performing", lambda: ""), lean=lambda: bool(getattr(engine, "lean_active", False)), after=getattr(server, "start_rescan", lambda: None),
+                                 look=getattr(engine, "room_look_now", dict))
+            engine.bake_command, engine.bake_state = harvest.command, harvest.state
+            stack.append(("harvest", harvest.close, True))
         server.welcome = welcome_mod.Welcome(new)
         for line in format_pairing_banner(server, show_qr=show_qr):
             _say(line)

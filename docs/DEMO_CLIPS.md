@@ -5,6 +5,8 @@ of the picture. The music is an original 128 BPM track made for the recording, a
 script talking to Stage. By hand it is the steps below, with any track you like. Clip 4 is different: it uses a
 Nine Inch Nails track, and its camera moves are automation lanes. The one exception is the fourth clip's closing credit card, which was added afterwards.
 
+Stage can also draw its heavy scenes beforehand as loops, for small computers and flat screens: [captured scenes](CAPTURED_SCENES.md).
+
 ## Where the 3D models came from
 
 | Model | Clip | What it is and its history | Source | Licence |

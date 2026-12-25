@@ -49,6 +49,7 @@ import { initPictureLight } from './picture_check.js';
 import { initPhone } from './phone.js';
 import { initHands } from './hands_view.js';
 import { initWelcome, welcomeOpen, closeWelcome } from './welcome.js';
+import './setup_loops.js';                   // the Setup sheet's card for sets of loops and harvesting
 import './setup_log.js';                     // the Setup sheet's Session log card
 
 const $ = (id) => document.getElementById(id);

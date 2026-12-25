@@ -812,7 +812,15 @@ class StageServer:
 
     def r_starter_start(self, h, q, body):
         try:
-            self._starter_job().start()
+            c = json.loads(body.decode("utf-8")) if body else {}
+        except (UnicodeDecodeError, ValueError):
+            raise _Reply(400, "not JSON") from None
+        c = c if isinstance(c, dict) else {}
+        groups, base = c.get("groups", []), c.get("base", True)
+        if not isinstance(groups, list) or len(groups) > 16 or not all(isinstance(g, str) and len(g) <= 96 for g in groups) or not isinstance(base, bool):
+            raise _Reply(400, "groups must be a list of names, base true or false")
+        try:
+            self._starter_job().start(groups, base)
         except _sj.Busy as ex:
             raise _Reply(409, str(ex)) from None
         return self._json(dict(ok=True))
@@ -1261,6 +1269,12 @@ class StageServer:
             raise _Reply(404, "live sources are not available")
         return self._json(dict(sources=fn(cameras=q.get("cameras", [""])[0] == "1")))
 
+    def r_loopsets(self, h, q, body):
+        """Sets of loops that belong together (stage.loopsets), and the scenes that can be harvested into them (stage.bake.harvest)."""
+        fn = getattr(self.engine, "list_loopsets", None)
+        from .bake.harvest import SCENES
+        return self._json(dict(sets=fn() if callable(fn) else [], scenes=[dict(id=k, title=s["title"], beats=s["beats"], tags=list(s["tags"])) for k, s in SCENES.items()]))
+
     def r_models(self, h, q, body):
         """The 3D model clips in the library's models folder (`.glb` files), for the Sources tab."""
         fn = getattr(self.engine, "list_models", None)
@@ -1403,7 +1417,7 @@ class StageServer:
     def _source_routes(self):
         return {"/api/anchors": ("GET", self.r_anchors), "/api/anchor_view": ("GET", self.r_anchor_view),
                 "/api/anchor_pick": ("GET", self.r_anchor_pick),
-                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models), "/api/fonts": ("GET", self.r_fonts), "/api/isf": ("GET", self.r_isf),
+                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models), "/api/loopsets": ("GET", self.r_loopsets), "/api/fonts": ("GET", self.r_fonts), "/api/isf": ("GET", self.r_isf),
                 "/api/model_points": ("GET", self.r_model_points), "/api/objscan": ("GET", self.r_objscan),
                 "/api/objscan/photo.jpg": ("GET", self.r_objscan_photo), "/api/objscan/lookup": ("GET", self.r_objscan_lookup)}
 
