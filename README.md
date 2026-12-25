@@ -391,6 +391,10 @@ Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, 
 
 # optional: a small AI model on this computer for the co-pilot (about 1.3 GB, needs Ollama: https://ollama.com/download)
 .\entheoloom model
+# ...or see the measured models, and take a small one for a weak machine (0.47 GB)
+.\entheoloom model --list
+.\entheoloom model --pick LFM2-700M
+.\entheoloom model --use LFM2-700M     # it is asked from the next start (--use default goes back)
 
 # 1. render a few seamless loops into the library
 .\entheoloom make metatron --palettes gold,ultraviolet
@@ -433,22 +437,27 @@ run takes about 20 minutes):
 | `entheoloom status` | Say whether the live program is running. |
 | `entheoloom stop` | Close the running program cleanly. It writes the automatic backup; press Save first to keep the show under its name. `--force` ends it at once. |
 | `entheoloom mcp` | Let AI agents see and play Stage over MCP. See [docs/AGENTS.md](docs/AGENTS.md). |
+| `entheoloom ctl ACTION` | Control the running show from a terminal on the same computer, also over SSH: every MCP tool as a command (`ctl list`, `ctl help cue`, `ctl state`, `ctl watch`, `ctl cue --column 2`). PREVIEW and NEXT only, unless you add `--allow-live`, `--allow-safety`, `--allow-camera` or `--allow-mapping`. See [docs/AGENTS.md](docs/AGENTS.md#control-stage-from-a-terminal-or-over-ssh). |
+| `entheoloom recordings` | List the recordings, newest first, with size and length (`--last N`). |
 | `entheoloom looks` | List the Loop Studio looks and colour palettes. `--long` describes each look. |
 | `entheoloom make LOOK` | Render seamless loops of a look: `--beats`, `--bpm`, `--seeds 1,2,3`, `--palettes a,b`, `--size`, `--alpha`. |
 | `entheoloom starter` | Download the free starter loops into the library (`--list` to see them first, `--only a,b`, `--group depth` for an extra group, `--force`). Clips you already have are skipped. |
-| `entheoloom model` | Optional. Fetch the co-pilot's local model (LFM3-VL 2B, about 1.3 GB, from Hugging Face) through Ollama. It checks Ollama, disk and memory first and says the licence. `--check` downloads nothing, `--model NAME` picks another. Run again, it fetches nothing. |
-| `entheoloom import FILE` | Turn a video or image into loops: `--bpm` (left out, the tempo is read from the picture's own motion), `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. |
+| `entheoloom model` | Optional. Fetch the co-pilot's local model (LFM3-VL 2B, about 1.3 GB, from Hugging Face) through Ollama. It checks Ollama, disk and memory first and says the licence. `--check` downloads nothing, `--model NAME` picks another. Run again, it fetches nothing. `--list` shows the measured models with size, licence and result, `--pick NAME` fetches one of them, `--use NAME` makes it the one that is asked. |
+| `entheoloom import FILE` | Turn a video or image into loops: `--bpm` (left out, the tempo is read from the picture's own motion), `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. `--full` keeps a whole video as one long clip (`--max-seconds`, `--then hold\|next`, `--seam auto\|none`); `--whole auto` keeps a source whose ends already meet as one loop. |
 | `entheoloom from-recording FILE` | Cut loops from a recording made by the loop recorder. |
 | `entheoloom bake ...` | Bake 3D models, fly worlds, morphs or show chapters into Lean looping clips (`model`, `fly`, `morph`, `chapter`, `decimate`, `status`, `verify-pack`). |
-| `entheoloom lean-pack` / `entheoloom pack` | Bundle baked clips, decimated models, credits and shows into a verified Lean Pack folder. |
+| `entheoloom lean-pack` / `entheoloom pack` | Bundle baked clips, decimated models, credits and shows into a verified Lean Pack folder. `lean-pack verify DIR` checks a pack's files against its list. |
+| `entheoloom lean status` / `lean check` | What Lean Mode allows, without starting it: its limits, which features are on, reduced or off, and which clips and 3D models play live or need baking first, for the library or a pack (`--pack DIR`). `check` exits 1 when something does not fit. |
 | `entheoloom cutout CLIP` | Cut the subject out of a clip (needs torch and a GPU). |
 | `entheoloom depth CLIP` or `--all` | Write depth maps for clips (needs torch and a GPU). |
 | `entheoloom library` | List the loops in the library, with size, codec, tags and whether each has alpha or depth. `--check` lists problems. |
 | `entheoloom preview looks` / `effects` | Render contact sheets of looks, or of every effect on your own clips. |
 | `entheoloom demo-pilot` | Record an unattended, silent demo that the local model drives: `--clips a,b,c --seconds 120 --out demo.mp4`. See below. |
-| `entheoloom model-bench` | Compare local models as the pilot's clip picker on this machine (valid answers, first-option bias, required-clip picks, latency, memory): `--models a,b --scenes 40 --constrained both`. See `docs/research/model_bench/`. |
+| `entheoloom report-card FILE` | Check a recording: repeated and black frames, and with a pick log the required clips and how visible each was. |
+| `entheoloom model-bench` | Compare local models as the pilot's clip picker on this machine (valid answers, first-option bias, required-clip picks, latency, memory): `--models a,b --scenes 40 --constrained both`, or one model with `--model NAME`. See `docs/research/model_bench/`. |
 | `entheoloom rig` | Measure a wall or a whole room with a webcam and try mappings on it: `merge`, `room`, `check`, `run --until 06:30`, `status`, `review`. See [docs/RIG.md](docs/RIG.md). |
 | `entheoloom isf` | ISF shaders: `list` what is in the library's `isf` folder and why a file cannot be used, `check [FILE ...]` to compile, draw and time each one, `starter` to add the free set (`--list`, `--only a,b`, `--force`). |
+| `entheoloom check` | The checks before a show: `picture`, `flicker FILE`, `speed`, `sound FILE`, `all`. |
 | `entheoloom doctor` | Check Python, packages, ffmpeg with Hap, OpenGL, the library, the drum weights and sound capture. |
 | `entheoloom devices` | List displays (for `--monitor`), sound devices and MIDI ports. |
 | `entheoloom test` | Run the tests; pytest options pass through, for example `entheoloom test -k soup`. |
@@ -456,10 +465,27 @@ run takes about 20 minutes):
 | `entheoloom drums`, `entheoloom soundcheck` | Train and score the drum detector; measure what the sound analysis hears. |
 | `entheoloom version` | Print the version and where it is installed. |
 
-`doctor`, `devices`, `library`, `looks` and `status` take `--json` for scripts. Loop commands use the `library`
+`doctor`, `devices`, `library`, `looks`, `status`, `recordings`, `lean`, `ctl` and `model --list` take `--json` for scripts.
+`entheoloom help COMMAND` ends with every option of the command, read from the program itself. Loop commands use the `library`
 folder next to the program unless you pass `--library FOLDER`, so they work from any folder. Only one live program
 runs per state folder: a second `entheoloom` says so and stops. When something does not work,
 [Troubleshooting](docs/TROUBLESHOOTING.md) starts from `doctor` and `devices`.
+
+### Where to find it: terminal or panel
+
+The live show is played from the panel. Checks and preparation have commands, and `entheoloom ctl` reaches the live controls
+from a terminal, with the same limits as an AI agent.
+
+| What | Terminal | Panel |
+|---|---|---|
+| Start, stop, is it running | `entheoloom`, `stop`, `status` | - |
+| Cue, GO, controls, effects, clips into cells | `ctl cue`, `go`, `set`, `command` (GO and live edits need `--allow-live`) | yes |
+| BLACKOUT and FREEZE | `ctl safety` (needs `--allow-safety`), or the keys B and F in the output window | yes |
+| Full show, themed show, flying by hand, anchors, figures, hands | `ctl showpilot`, `theme`, `fly`, `anchors`, `figures`, `hands`, `hands-play` | yes |
+| What is playing | `ctl state`, `ctl watch` | yes |
+| Recordings | `recordings`, `report-card FILE` | REC and its list |
+| Lean Mode | `--lean`, `lean status`, `lean check`, `bake`, `lean-pack` | the capability list on the phone page |
+| The local model | `model --list`, `--pick`, `--use` | CO-PILOT, From: Local model |
 
 ### Unattended demo pilot
 

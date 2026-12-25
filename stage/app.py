@@ -154,7 +154,8 @@ def parse_args(argv=None):
     ap.add_argument("--allow-audio-input", action="store_true",
                     help="opt-in to allow microphone / USB mixer line-in audio inputs in Lean Mode (default: off)")
     ap.add_argument("--local-model", default=None, metavar="NAME",
-                    help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model` fetches)")
+                    help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model --use NAME` "
+                         "chose, else the one `entheoloom model` fetches)")
     ap.add_argument("--anchor-agent", choices=("on", "off"), default="off",
                     help="off (default): nobody places a 3D model's morph anchors unasked; a model without any morphs "
                          "in its own pose, and only the panel's Place anchors with an agent button uses the vision "
@@ -1198,6 +1199,7 @@ def run(args, backend):
     try:
         new = welcome_mod.is_new(library_root, args.state)              # asked before anything here writes a file
         early = Settings(Path(args.state) / "settings.json", log=lambda m: None)    # read once: the window and the sound input
+        apply_local_model_setting(args, early)
         try:
             backend.settings = early
         except AttributeError:
@@ -1877,6 +1879,15 @@ def _attach_anchor_agent(engine, args, warn):
             warn("anchor agent", "the claude command line was not found: no anchors are placed unasked")
     except Exception as ex:
         warn("anchor agent", ex)
+
+
+def apply_local_model_setting(args, settings):
+    """No --local-model given: the `local_model` setting (`entheoloom model --use NAME`) names the local model."""
+    if getattr(args, "local_model", None) is None:
+        try:
+            args.local_model = settings.get("local_model")
+        except Exception:                                  # the default model then
+            pass
 
 
 def _attach_local_model(engine, args, warn):

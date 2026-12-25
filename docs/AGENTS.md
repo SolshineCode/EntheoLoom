@@ -14,7 +14,8 @@ inside the MCP server. They bind the tools that go through the MCP server, and n
 
 The MCP server holds the panel token. Stage itself cannot tell an agent from you: whoever has that token has the
 whole panel. So an agent that can also run shell commands or read files on the same computer could find the token
-(in its MCP settings, in the process list) and reach the panel directly, past every limit here. Claude Code, Hermes
+(in its MCP settings, in the process list, in the note `entheoloom play` keeps for
+`entheoloom ctl`) and reach the panel directly, past every limit here. Claude Code, Hermes
 and agy all have shell and file tools unless you switch them off.
 
 If you want the limits to hold against a confused or misled agent:
@@ -64,6 +65,43 @@ A config file:
   "fleets": {"side screens": ["left", "right"], "everything": ["main", "left", "right"]}
 }
 ```
+
+## Control Stage from a terminal or over SSH
+
+`entheoloom ctl` gives a person, a script or a coding agent every MCP tool as a terminal command, on the computer Stage runs
+on. It runs the MCP server's own tools, so the arguments, the checks and the refusals are the ones on this page, and the session
+log records it as an agent called "entheoloom ctl". It needs neither the MCP SDK nor an MCP client.
+
+```
+entheoloom ctl list                                   # every action, one line each
+entheoloom ctl help cue                               # its arguments
+entheoloom ctl state                                  # the scene as JSON
+entheoloom ctl watch --every 2                        # one line every 2 seconds, until Ctrl+C
+entheoloom ctl library-search --text tunnel --limit 5
+entheoloom ctl cue --column 2                         # into the PREVIEW
+entheoloom ctl set --path layer/0/opacity --value 0.5 # into NEXT; --target live needs --allow-live
+entheoloom ctl command --commands '[{"cmd": "fx_add", "target": "layer/0", "type": "kaleidoscope"}]'
+entheoloom ctl go --unit bar --allow-live
+entheoloom ctl safety --action blackout_on --allow-safety
+```
+
+- **What it may do.** PREVIEW and NEXT only. `--allow-live` adds GO and live edits, `--allow-safety` blackout and freeze,
+  `--allow-camera` camera sources, `--allow-mapping` object calibration. Each flag opens only its own part, and only for the
+  command it stands in. Whoever types the command chooses the flags: if you let an agent use ctl, say which ones it may use.
+- **Where it reaches.** Only the Stage on this computer (`127.0.0.1`). It opens no port. From another computer use SSH:
+  `ssh stage-pc entheoloom ctl state`.
+- **The key.** While a show runs, `entheoloom play` keeps the panel's address with its key in `entheoloom.run.json` in the state
+  folder. Only your own account and the system can open that file. It is written again when you renew the key (Rotate token) and
+  deleted when the show ends; if Stage was cut off, the next `entheoloom` command that looks deletes it, and its key opens
+  nothing any more, because every start makes a new one. On a drive that keeps no file rights (a FAT memory stick) the key is
+  left out, and ctl asks for it; only the installed program keeps it there all the same, because a second start needs it.
+  `ENTHEOLOOM_TOKEN` or `--token` give ctl a key by hand; prefer the first, other programs can see a command line.
+- **What this does not stop.** Every program you run under your own account can read that file, an agent with a shell included
+  ([see above](#what-the-limits-cover-and-what-they-do-not)).
+- **The rate limit** (120 commands a minute) counts within one ctl command, not over several.
+- **For scripts.** `--json` gives one JSON object per command: `{"ok": true, "action": ..., "result": ...}`, or `"ok": false` with
+  `exit` and `error`. Exit codes: 0 done, 1 failed, 2 refused, 3 Stage not running or not reachable, 4 wrong arguments (checked
+  before anything is sent). `ctl look` prints the colours; the pictures themselves need an MCP client.
 
 ## Connect your agent
 

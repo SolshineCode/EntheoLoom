@@ -59,7 +59,7 @@ When bound to a LAN address (`--host 0.0.0.0` or `--headless`), Stage:
 
 - **Query token stripped immediately:** Opening `/?phone=1&k=<token>` sets an `HttpOnly; SameSite=Strict` cookie (`stage_token`, holding a separate secret that cannot open `/api/*`) and responds `302 Location: /?phone=1`, removing `k` from the browser address bar while preserving `?phone=1`.
 - **Host & Origin checks:** DNS rebinding and cross-site requests are refused (`403`). When bound to `0.0.0.0`, the server refreshes its allowed local LAN addresses on a host miss (rate-limited to once every 10 s), so switching networks works without restarting.
-- **Token never logged:** Tokens are not written to Python `logging`, `settings.json`, `entheoloom.run.json`, or frame logs.
+- **Token never logged:** Tokens are not written to Python `logging`, `settings.json`, the session log, or frame logs. While a show runs, `entheoloom.run.json` in the state folder holds the panel's address with its key, for `entheoloom ctl` and for a second start of the installed program. Only your own account and the system can open it, and it is deleted when the show ends. The panel's address is also printed where Stage was started; the installed program keeps that text in its own `logs` folder.
 - **Rotate token anytime:** Tap **Rotate token** in the phone panel (or Desktop **Setup -> Phone & Pairing**, or `POST /api/pairing/rotate`). Both the API token and cookie secret are immediately replaced:
   - The authenticated phone that requested rotation receives the new token and cookie seamlessly so it stays connected.
   - Every other device holding the old link or cookie immediately receives `403`.

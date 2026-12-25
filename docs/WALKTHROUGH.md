@@ -95,6 +95,10 @@ US dollars or more, in which case commercial use is not licensed. That is a summ
 command again and it downloads nothing. `--check` only says whether the model is there, `--model NAME` fetches another
 Ollama model (then start with `.\entheoloom --local-model NAME`). The EntheoLoom repository holds no model files.
 
+For a weak machine there are smaller ones: `.\entheoloom model --list` shows the measured models with size, licence and result,
+`.\entheoloom model --pick LFM2-700M` fetches the small one (0.47 GB), and `.\entheoloom model --use LFM2-700M` makes it the one
+that is asked from the next start (`--use default` goes back).
+
 ## 2. Get some loops
 
 Stage plays loops from the `library` folder (the first steps can fill it for you). Pick any of these:
@@ -1074,7 +1078,8 @@ named here.
 
 Press **REC VIDEO** at the bottom right, or Ctrl+R in the output window. Stage records the output with the sound it
 reacted to. The arrow next to it has the video settings, the list of recordings and **Open folder**. Recordings go to
-`stage_state/recordings/`.
+`stage_state/recordings/`. In a terminal, `.\entheoloom recordings` lists them and `.\entheoloom report-card FILE` checks one for
+repeated and black frames.
 
 When you stop, Stage joins the picture and the sound into one file. For a long recording this takes a while (about
 half a minute for 20 minutes of video on the test laptop). You can close Stage meanwhile: the file is finished in
@@ -1682,3 +1687,10 @@ is on, its universe, and what each channel moves: the master, a layer's fader, a
 does nothing until it moves, so connecting a desk with its faders down does not darken the show.
 
 The patch is saved with this computer's settings, not with a show: it belongs to the room.
+
+## 30. From a terminal
+
+A terminal on the same computer can play the show too, also over SSH: `.\entheoloom ctl list` shows the actions,
+`.\entheoloom ctl state` what is playing, and `.\entheoloom ctl cue --column 2` cues a column. It prepares PREVIEW and NEXT. GO and
+live edits need `--allow-live`, blackout and freeze need `--allow-safety`. See
+[Control Stage from a terminal or over SSH](AGENTS.md#control-stage-from-a-terminal-or-over-ssh).

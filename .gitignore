@@ -11,6 +11,8 @@ library/models/
 library/isf/
 /datasets/
 stage_state/
+# the note of a running show holds the panel's key
+entheoloom.run.json*
 library/clips/*/
 !library/README.md
 .locks/

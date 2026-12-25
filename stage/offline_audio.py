@@ -435,7 +435,8 @@ class MusicVideo:
             self._beat_time.at = None
 
     def run(self, renderer, sink, ask, hero, clips, extras, seconds, cut_bars=4, hero_every=None, preset="mv",
-            log=print, rng=None, force_after=dp.FORCE_AFTER, constrained=True, hero_continue=False):
+            log=print, rng=None, force_after=dp.FORCE_AFTER, constrained=True, hero_continue=False,
+            descriptions=None):
         import random
         clock, grid, eng = self.clock, self.grid, self.engine
         fps, bpb = clock.fps, grid.beats_per_bar
@@ -465,7 +466,7 @@ class MusicVideo:
             return self._post(out)
         pilot = dp.Pilot(clips, extras, ask, post, live=None, layers=1, rng=rng, log=log, sleep=lambda s: None,
                          settle=0.0, focus_opacity=1.0, force_after=force_after, clock=clock, ids=ids,
-                         constrained=constrained, prefer=(lambda cs: prefer(cs)) if self.sync is not None or self.mapped is not None else None)
+                         constrained=constrained, descriptions=dict(descriptions or {}), prefer=(lambda cs: prefer(cs)) if self.sync is not None or self.mapped is not None else None)
         hero_col = len(pilot.library)
         slots = schedule(seconds, grid, cut_bars, hero_every if hero else None)
         end_beat = grid.beat_at(seconds)
@@ -711,8 +712,7 @@ def main(o, deps):
         return 2
     asker = deps.get("asker")
     if asker is None:
-        from . import localmodel as lm
-        asker, why = off._check_model(o.model or lm.DEFAULT_MODEL)
+        asker, why = off._check_model(dp.pilot_model(o))
         if asker is None:
             _err(why)
             return 2
@@ -759,9 +759,16 @@ def main(o, deps):
         renderer = (deps.get("renderer") or off.GLRenderer)(library_root, size, clock,
                                                             flash_limit=mv.engine.flash_limit_in_force)
         sink = (deps.get("sink") or off.FfmpegSink)(ffmpeg, video, size, clock.fps)
+        descs = {}
+        if getattr(o, "vision", False):              # as in the real-time path: described once, from the thumbnails
+            from . import localmodel as lm
+            describe = deps.get("descriptions") or (lambda: dp.clip_descriptions(
+                library_root, names, o.vision_model or lm.DEFAULT_MODEL, getattr(asker, "plan", None)))
+            descs = describe()
+            print(f"Clip descriptions: {len(descs)} of {len(names)}")
         rep = mv.run(renderer, sink, asker, hero, o.clips, o.extra_clips, seconds, cut_bars, hero_every, preset, log,
                      rng=random.Random(seed), force_after=o.force_after, constrained=getattr(o, "constrained", True),
-                     hero_continue=bool(getattr(o, "hero_continue", False)))
+                     hero_continue=bool(getattr(o, "hero_continue", False)), descriptions=descs)
         lines.close()
         sink.close()
         sink = None
