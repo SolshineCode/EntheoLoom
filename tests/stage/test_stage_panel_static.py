@@ -1231,6 +1231,11 @@ def test_browser_add_video_cancel_during_upload_and_while_running(browser, fresh
     choose(page, video("slow.mp4", 6_000_000))
     start(page)
     page.wait_for_selector(".imp-bar")
+    page.evaluate("window.wasCancel = document.querySelector('.imp-row [data-act=cancel-up]')")
+    now = lambda: int(page.locator(".imp-bar").get_attribute("aria-valuenow"))      # noqa: E731
+    at = now()
+    assert wait_for(lambda: now() >= at + 3)                                         # it goes on, and the button is the one that was there
+    assert page.evaluate("window.wasCancel === document.querySelector('.imp-row [data-act=cancel-up]')") and "%" in page.locator('.imp-row .imp-state').first.inner_text()
     page.get_by_role("button", name="Cancel the upload of slow.mp4").click()
     page.wait_for_selector(".imp-bar", state="detached")
     assert wait_for(lambda: mock.imports and mock.imports[-1]["state"] == "cancelled", 5)
