@@ -1,6 +1,6 @@
 // Plain-words sentences for the commands the assistant proposes. Pure functions (no DOM), so they can be tested alone.
 // A command this table does not know is shown as compact JSON, so nothing is ever hidden from the person.
-import { roomLabel } from './room_words.js';
+import { roomLabel, wallLookName } from './room_words.js';
 
 const n1 = (v) => (Number.isInteger(v) ? v + 1 : '?');
 const has = (c, k) => c[k] !== undefined && c[k] !== null;
@@ -135,6 +135,8 @@ const TABLE = {
   column_set: (c) => 'Make column ' + n1(c.column) + ' of deck ' + n1(c.deck) + (has(c, 'launch_unit') ? ' launch' + unitWords(c.launch_unit) : has(c, 'room') ? (c.room ? ' bring a Room look along' : ' leave the Room look as it is') : ' follow the launch unit of the whole show'),
   fairy: (c) => ({ peek: 'A fairy looks out', cross: 'A fairy flies across', wave: 'A fairy waves', land: 'A fairy sits down', sleep: 'A fairy falls asleep', caught: 'A fairy is caught peeking', chase: 'Two fairies chase each other', hands: 'Two fairies take hands', whisper: 'Two fairies whisper', whirl: 'The fairies whirl', hide: 'The fairies hide' }[c.act] || 'A fairy does something') + (c.at ? ' at ' + q(c.at) : '') + (c.to ? ', then ' + q(c.to) : ''),
   room_go: () => 'Change the Room look, through a transition',
+  wall_look: (c) => 'Wall look: ' + wallLookName(c.name),
+  cue_look: (c) => (c.name ? 'Cue the wall look ' + wallLookName(c.name) + ' for the next GO' : 'Take the wall look out of the cue'),
   hands_play: (c) => (c.do ? `Hands: ${c.do}${c.at ? ' on ' + c.at : ''}` : c.on === false ? 'Hands stop playing with the room' : 'Hands play with the room'),
   slot_from_generator: (c) => 'Put the generated picture ' + q(c.generator) + ' in ' + cellOf(c),
   slot_from_model: (c) => 'Put the 3D model ' + q(c.model) + ' in ' + cellOf(c),

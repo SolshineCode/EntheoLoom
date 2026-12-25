@@ -226,6 +226,16 @@ def test_comp_paths_and_go_need_live(mocks):
     assert not err(res) and "playing" in text_of(res)
 
 
+def test_an_agent_may_cue_a_wall_look_and_start_one_only_on_a_live_stage(mocks):
+    url, mock = mocks[0]
+    hub = make_hub(mocks)
+    assert err(call(hub, "stage_command", {"commands": [{"cmd": "wall_look", "name": "eye"}]})) and not cmds(mock, "wall_look")
+    assert not err(call(hub, "stage_command", {"commands": [{"cmd": "cue_look", "name": "eye"}]}))
+    assert wait_for(lambda: mock.transport.state()["cued_look"] == "eye") and mock.comp.bank.base("room_on") == 0
+    assert not err(call(make_hub(mocks, live=("main",)), "stage_command", {"commands": [{"cmd": "wall_look", "name": "eye"}]}))
+    assert wait_for(lambda: mock.comp.bank.base("room_on") == 1)
+
+
 def test_invalid_paths_master_and_forbidden_commands_refused(mocks):
     url, mock = mocks[0]
     hub = make_hub(mocks, live=("main",))

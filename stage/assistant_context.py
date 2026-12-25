@@ -15,6 +15,8 @@ goes through `parse_answer` and the same screening as any other back end's; this
 The Assistant builds it aimed at NEXT for a local model whatever the request was aimed at (Assistant._new_entry)."""
 import json
 
+from .mapping import wall_looks as _looks
+
 MAX_LAYERS = 6                # layers written out (playing ones first)
 MAX_READY = 4                 # clips that could be started, written out
 MAX_FX = 4                    # effects already there, written out
@@ -122,6 +124,9 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
     facing = (live.get("mapping") or {}).get("facing") if isinstance(live, dict) and isinstance(live.get("mapping"), dict) else None
     if isinstance(facing, str) and facing:
         out.append(f"- in the room: {facing[:300]}. Faces and hands stay towards the audience")
+    look = (live.get("mapping") or {}).get("wall_look") if isinstance(live, dict) and isinstance(live.get("mapping"), dict) else None
+    if look in _looks.LOOKS and look != "off":
+        out.append(f"- on the wall: the look {_looks.LOOKS[look].label}")
     if isinstance(bpm, (int, float)) and not isinstance(bpm, bool):
         out.append(f"- tempo {round(float(bpm)):d}")
     if mode == "coach":
@@ -163,6 +168,12 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
     if not nxt:
         for i in on[:3]:
             offer(f"stop {names[i]}", dict(cmd="stop_layer", layer=i))
+    mapped = live.get("mapping") if isinstance(live.get("mapping"), dict) else {}
+    if any(isinstance(o, dict) and o.get("surfaces") for o in mapped.get("outputs") or []):      # a mapped room: the ready-made looks (stage.mapping.wall_looks)
+        for name, look in _looks.LOOKS.items():
+            words = look.says.split(". ")[0].rstrip(".")
+            label = f"wall look {look.label}"
+            offer(label, dict(cmd="cue_look" if nxt else "wall_look", name=name), words + ("; the operator presses GO" if nxt else ""))
     for n, i in enumerate(on[:3]):
         offer(f"add an effect to {names[i]}", dict(cmd="fx_add", target=f"layer/{i}", type="kaleidoscope"),
               ", ".join(FX_TYPES) if n == 0 else "the same list")

@@ -4,6 +4,7 @@
 import { h, btn, makeSelect, popover, closePopover, isDirty } from './ui.js';
 import { cmd, getJson } from './api.js';
 import { S, on, pushNotice } from './state.js';
+import { WALL_LOOKS } from './room_words.js';
 import { confirmDialog } from './dialog.js';
 import { onSoundSheet } from './sheet_hooks.js';
 import { setTab, backTab, onTab } from './tabs.js';
@@ -393,6 +394,8 @@ function renderActions() {
     h('div', { class: 'midi-act-grid' }, ACTION_LIST.map((t) => learnRow(t))),
     h('div', { class: 'sub', text: 'COLUMN CUES' }),
     h('div', { class: 'midi-act-grid' }, Array.from({ length: cols }, (_, i) => learnRow('cue_column:' + i))),
+    h('div', { class: 'sub', text: 'WALL LOOKS' }),
+    h('div', { class: 'midi-act-grid' }, WALL_LOOKS.map(([name]) => learnRow('wall_look:' + name))),
     h('div', { class: 'sub', text: 'FADERS AND DIALS' }),
     h('div', { class: 'midi-act-grid' }, ['comp/master', 'comp/crossfade', ...Array.from({ length: 8 }, (_, i) => 'macro:' + i)].map((t) => learnRow(t))));
 }

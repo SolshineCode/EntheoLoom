@@ -86,6 +86,40 @@ def test_browser_the_panel_says_that_the_room_is_being_worked_out(browser, fresh
     assert not bad, bad
 
 
+def test_browser_ready_looks_are_one_press_and_say_which_is_on_and_which_is_cued(browser, fresh):  # noqa: F811
+    from stage.mapping import wall_looks as W
+    mock, page, bad = page_of(browser, fresh)
+    row = page.locator('[data-ui="mapping.wall_looks"]')
+    assert [b.inner_text() for b in row.locator("button").all()] == [W.LOOKS[n].label for n in W.NAMES]
+    base = lambda: {k: mock.comp.bank.base(k) for k in R.NAMES}
+    for n in ("mandala_hands", "eye"):
+        row.get_by_role("button", name="Wall look " + W.LOOKS[n].label.lower(), exact=True).click()
+        assert tw(lambda: W.which(base()) == n), n
+        assert mock.log[-1] == dict(cmd="wall_look", name=n)
+        mock.mapping.room.ready = n
+        assert tw(lambda: row.locator("button.on").all_inner_texts() == [W.LOOKS[n].label])
+        assert row.locator("button.on").get_attribute("data-midi") == "wall_look:" + n
+    mock.transport.cue_look("sanctuary")
+    assert tw(lambda: "Cued: Sanctuary" in row.inner_text())
+    assert not bad, bad
+
+
+def test_browser_neon_in_depth_says_which_controls_do_nothing_there(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    notes = page.locator('[data-ui="mapping.room_only_neon"]')
+    hidden = lambda: [n.get_attribute("hidden") is not None for n in notes.all()]
+    assert notes.count() == 2 and hidden() == [True, True]
+    for kind, want in ((7, [False, False]), (6, [True, True])):
+        mock.submit(dict(cmd="set", path="comp/room_on", value=1))
+        mock.submit(dict(cmd="set", path="comp/room_kind", value=kind))
+        assert tw(lambda: hidden() == want), kind
+    assert "Pattern" in notes.nth(0).text_content() and "hands" in notes.nth(1).text_content()
+    page.get_by_role("button", name="Room shows neon in depth").click()
+    slider = page.get_by_label("Room look: pattern", exact=True)
+    assert slider.is_enabled(), "nothing is taken away"
+    assert not bad, bad
+
+
 def slide(page, label, value):
     page.get_by_label(label, exact=True).evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }", str(value))
 

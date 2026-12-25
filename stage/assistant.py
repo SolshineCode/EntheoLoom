@@ -33,6 +33,7 @@ from . import looks as _lk
 from . import model as _md
 from . import params as _pm
 from . import assistant_backends as _be
+from .mapping import wall_looks as _wall_looks
 from . import assistant_context as _ctx
 from . import showpilot as _sp
 from . import themedesk as _td
@@ -57,7 +58,7 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
-_ROOM_PANEL = frozenset(("room_sway", "room_plants", "room_across", "room_act", "room_big", "room_blink", "room_block", "room_colours", "room_count", "room_dash", "room_depth", "room_edge", "room_fine", "room_from",
+_ROOM_PANEL = frozenset(("room_cloth_light", "room_rest_light", "room_sway", "room_plants", "room_across", "room_act", "room_big", "room_blink", "room_block", "room_colours", "room_count", "room_dash", "room_depth", "room_edge", "room_fine", "room_from",
                          "room_front", "room_gap", "room_hand_apart", "room_hand_big", "room_hand_life", "room_hand_reach", "room_hand_skin", "room_hand_turn", "room_hand_y", "room_kind",
                          "room_far", "room_lift", "room_near", "room_pass", "room_pass_bars", "room_light2", "room_light_x", "room_light_y", "room_metal", "room_mix", "room_pattern", "room_px", "room_py", "room_ripple", "room_rise_again",
                          "room_rise_hold", "room_rise_s", "room_size", "room_stand", "room_sweep_at", "room_tint", "room_true", "room_turn", "room_vx", "room_vy", "room_vz", "room_walls",
@@ -102,7 +103,7 @@ _NEVER_SHOW = "show files are never allowed for the assistant"
 COMMANDS = {
     # edits of the composition
     "set": _e("edit", "set a control's base value (a number, or true/false for switches)", "path value"),
-    "driver_add": _e("edit", "attach a driver so sound or the beat moves the control", "path spec"),
+    "driver_add": _e("edit", "attach a driver: sound or the beat moves it", "path spec"),
     "driver_update": _e("edit", "replace driver `index` of a control", "path index spec"),
     "driver_remove": _e("edit", "remove driver `index` of a control", "path index"),
     "slot_from_library": _e("edit", "put a library clip into a grid cell (clip_id from the LIBRARY list)", "deck layer column clip_id"),
@@ -135,7 +136,7 @@ COMMANDS = {
     "deck_add": _e("edit", "add a deck (a page of the grid)", "", "name"),
     "deck_select": _e("edit", "show another deck", "deck"),
     "deck_rename": _e("edit", "rename a deck", "deck name"),
-    "fx_add": _e("edit", "add an effect to a layer, a clip or the whole output (target is layer/<i>, clip/<deck>/<layer>/<column> or comp)", "target type"),
+    "fx_add": _e("edit", "add an effect (target: layer/<i>, clip/<deck>/<layer>/<column> or comp)", "target type"),
     "fx_remove": _e("edit", "remove effect `index`", "target index"),
     "fx_move": _e("edit", "move effect `index` to position `to`", "target index to"),
     "fx_set": _e("edit", "switch effect `index` on or off", "target index", "enabled"),
@@ -146,6 +147,8 @@ COMMANDS = {
     "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
     "room_go": _e("transport", "new room look, {room_kind: 1}", "look", "unit transition"),
+    "wall_look": _e("transport", "ready wall: " + "|".join(_wall_looks.NAMES), "name", "unit transition"),
+    "cue_look": _e("transport", "the same with the next go", "name"),
     "drop": _e("transport", "dark, then open; if asked", "", "unit", adjust=False),
     "fairy": _e("transport", "act " + "|".join(_fairies.WISHES) + "; at, to: things (big leaf); when now|beat|bar|phrase", "act", "at to when"),
     "hands_play": _e("transport", "TRIAL, if asked: touch things: knock stroke drum press pinch draw hold throw", "", "on things do at when hand"),
@@ -246,7 +249,7 @@ _SKIP_KEYS = ("g", "adjust")                       # gesture ids and client time
 _SKIP_PER_CMD = {"tap": ("t",)}
 
 # The LIVE / NEXT rule, shared by Do mode aimed at NEXT (below) and the MCP hub (stage.mcp_server.Hub.prepare).
-CUE_CMDS = frozenset({"cue_cell", "cue_column", "cue_only", "uncue", "select"})   # only the PREVIEW's cue, or what the panel shows
+CUE_CMDS = frozenset({"cue_cell", "cue_column", "cue_only", "uncue", "cue_look", "select"})   # only the PREVIEW's cue, or what the panel shows
 _LIVE_EDITS = frozenset({"deck_select", "deck_rename"})                          # edits the engine applies at once even when aimed at NEXT
 
 
@@ -470,10 +473,10 @@ _GEN_WHAT = {
     "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
     "starfield": "stars flying past", "spectrum": "the sound's bands as bars or a line",
     "text": "words (slot_text); align 0 left 1 centre 2 right; anim 0 none 1 ticker 2 scroll 3 typewriter 4 words on beat 5 one word 6 fade",
-    "ascend_portal": "crystalline fractal portal tunnel", "glass_torus": "3D iridescent glass sphere torus",
-    "hilbert_torus": "recursive Hilbert ribbon torus", "twirl_tunnel": "spiraling neon filament vortex tunnel",
-    "sacred_lotus": "blooming sacred-geometry lotus mandala", "hyper_cube": "3D nested glowing tesseract lattice",
-    "plasma_nebula": "domain-warped cosmic plasma nebula", "fractal_temple": "3D raymarched sacred fractal cathedral",
+    "ascend_portal": "crystal portal tunnel", "glass_torus": "iridescent glass torus",
+    "hilbert_torus": "Hilbert ribbon torus", "twirl_tunnel": "neon vortex tunnel",
+    "sacred_lotus": "blooming sacred-geometry lotus mandala", "hyper_cube": "glowing tesseract lattice",
+    "plasma_nebula": "cosmic plasma nebula", "fractal_temple": "sacred fractal cathedral",
 }
 _SEL_WHAT = {"all": "the whole picture (default)", "luma": "a brightness band", "hue": "a colour band", "radial": "a ring or disc",
              "band": "a stripe", "matte": "the brightness of another layer", "depth": "a slice of the clip's depth map (clips that have one)"}

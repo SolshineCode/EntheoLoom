@@ -123,6 +123,7 @@ def contract_commands():
              "isf_rescan",                        # "ISF shaders"
              "fairy",                             # "Fairies"
              "room_go",                           # "The living wall"
+             "wall_look", "cue_look",             # "The living wall": ready-made wall looks
              "checks",                            # "Checks before a show"
              "check_picture",                     # "Picture check"
              "focus_chart",                       # "The focus chart"

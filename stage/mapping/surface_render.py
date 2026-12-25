@@ -515,12 +515,18 @@ class SurfaceRenderer:
             have = self._labels[it["id"]] = (key, tex, img.size)
         return have
 
+    def light_of(self, it):
+        """The extra light of a surface: its own, and while the room look is seen on it what that brings along (stage.mapping.wall_looks). It comes and goes with the look, so nothing jumps."""
+        r = self.room
+        x = r["extra"].get(it["id"]) if r else None
+        return it["boost"] if x is None else it["boost"] + (x - it["boost"]) * min(max(r["ra"][0], 0.0), 1.0)
+
     def _common(self, it, plain=False):
         """Set what every mode needs; returns the program and vertex array this surface is drawn with."""
         geo = it["geo"]
         prog, vao = self._program(it, plain)
         prog["inset"].value = 0.0 if plain else it["inset"]
-        prog["boost"].value = 1.0 if plain or self.steady else it["boost"]
+        prog["boost"].value = 1.0 if plain or self.steady else self.light_of(it)
         if it["hole"]:
             it["hole"][0].use(CUT_UNIT)
             prog["cutm"].value, prog["cutO"].value, prog["cutS"].value = CUT_UNIT, it["hole"][1], it["hole"][0].size

@@ -11,6 +11,7 @@ first. So nothing on the wall ever jumps."""
 
 SWEEP, BREAK = 0.30, 0.50
 SWAP = (0.38, 0.48)
+LOOK = dict(kind="fade", beats=4)      # how a ready-made wall look comes when nothing else is said: the old one dims, the new one rises
 EPS = 1e-6
 
 

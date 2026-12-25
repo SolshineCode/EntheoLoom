@@ -5,13 +5,13 @@ import { cmd, sender, newGesture, getJson } from './api.js';
 import { M } from './mapping_state.js';
 import { seenPhoto } from './seen_photo.js';
 import { baseOf, paramInfo } from './state.js';
-import { ROOM, roomLabel } from './room_words.js';
+import { ROOM, roomLabel, WALL_LOOKS, wallLookName } from './room_words.js';
 import { makeControl } from './control.js';
 import { nfold } from './clip_opts.js';
 import { mudraPicker, paintMudras } from './mudras.js';
 
 const FIRST = ['room_strength', 'room_speed', 'room_size', 'room_music'];
-const REST = ['room_width', 'room_fine', 'room_wave', 'room_hue', 'room_range', 'room_tint', 'room_walls', 'room_film', 'room_edge', 'room_from', 'room_mix'];
+const REST = ['room_width', 'room_fine', 'room_wave', 'room_hue', 'room_range', 'room_tint', 'room_walls', 'room_film', 'room_edge', 'room_from', 'room_cloth_light', 'room_rest_light', 'room_mix'];
 const BLOCKS = ['room_depth', 'room_block', 'room_shape', 'room_big', 'room_front', 'room_across', 'room_stand', 'room_colours', 'room_px', 'room_py', 'room_turn', 'room_ripple', 'room_gap', 'room_metal', 'room_light_x', 'room_light_y', 'room_light2'];
 const RISE = ['room_rise_s', 'room_rise_hold', 'room_rise_again'];
 // Looks that worked on a real wall. They set everything but the model, the place where people sit and the switch.
@@ -77,6 +77,28 @@ export function dressNote(list, on) {
 // Neon in depth: its lines are worked out beside the show; meanwhile, or when it cannot be, one sentence says so.
 let depthEl = null;
 export const depthWords = (says) => (!says ? '' : says === 'working' ? 'Neon in depth: its lines are being worked out, for a minute or two. Until then the show, or the lines from before, are seen.' : 'Neon in depth cannot be shown: ' + says + '.');
+// The ready-made wall looks (stage/mapping/wall_looks.py): one button sets everything; the live packet says which one is on, and which goes with the next GO.
+let wallBtns = [], wallSays = null;
+function wallRow() {
+  wallBtns = WALL_LOOKS.map(([name, text, says]) => btn(text, () => cmd({ cmd: 'wall_look', name }), 'toggle small',
+    { 'aria-label': 'Wall look ' + text.toLowerCase(), 'aria-pressed': 'false', 'data-midi': 'wall_look:' + name, title: says + ' It sets the whole Room look, on the beat chosen in Launch on.' }));
+  wallSays = h('span', { class: 'hint', role: 'status', hidden: true });
+  return h('div', { class: 'row-inline', 'data-ui': 'mapping.wall_looks' }, h('span', { class: 'clabel', text: 'Ready looks' }), wallBtns, wallSays);
+}
+function paintWall(live) {
+  if (!wallSays) return;
+  const now = live && live.mapping && live.mapping.wall_look, t = (live && live.transport) || {};
+  wallBtns.forEach((b, i) => { const on = WALL_LOOKS[i][0] === now; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  const text = t.look_waits ? wallLookName(t.look_waits) + ' comes on the next beat chosen in Launch on.' : t.cued_look ? 'Cued: ' + wallLookName(t.cued_look) + '. It comes with GO.' : '';
+  if (wallSays.textContent !== text) { wallSays.textContent = text; wallSays.hidden = !text; }
+}
+// "Neon in depth" draws its own lines: these controls belong to Neon and do nothing there. Said where they are; they stay as they are for when Neon is chosen again.
+const notHere = [];
+function onlyNeon(what) {
+  const el = h('p', { class: 'hint', role: 'status', 'data-ui': 'mapping.room_only_neon', hidden: true, text: what });
+  notHere.push(el);
+  return el;
+}
 let spaceEl = null;
 export const spaceWords = (says) => (!says ? '' : says === 'working' ? 'This look: your room is being worked out for it, for a few seconds up to half a minute. Until then the film is seen, or the wall stays dark.' : 'This look cannot be shown: ' + says + '.');
 function paintSpace(live) {
@@ -86,6 +108,7 @@ function paintSpace(live) {
 }
 export function paintDepth(live) {
   paintSpace(live);
+  paintWall(live);
   if (!depthEl) return;
   const text = depthWords(live && live.mapping && live.mapping.depth_look);
   if (depthEl.textContent !== text) { depthEl.textContent = text; depthEl.hidden = !text; }
@@ -110,6 +133,7 @@ export function paintRoom() {
   if (playBtn) { playBtn.classList.toggle('on', playOn()); playBtn.setAttribute('aria-pressed', String(playOn())); paintPlay(); }
   const kind = Math.round(baseOf('comp/room_kind') || 0);
   const things = (baseOf('comp/room_things') || 0) > 0.5;
+  for (const el of notHere) el.hidden = !(on && kind === 7);
   thingsBtn.classList.toggle('on', things);
   thingsBtn.setAttribute('aria-pressed', String(things));
   kindBtns.forEach((b, i) => { const on_ = kind === KINDS[i][1]; b.classList.toggle('on', on_); b.setAttribute('aria-pressed', String(on_)); });
@@ -182,14 +206,15 @@ export function roomCard() {
   spaceEl = h('p', { class: 'hint', role: 'status', 'data-ui': 'mapping.room_space_says', hidden: true });
   depthEl = h('p', { class: 'hint', role: 'status', 'data-ui': 'mapping.room_depth_says', hidden: true });
   dressKey = '';
+  notHere.length = 0;
   const card = h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
-    dressEl, depthEl, spaceEl, dropRow(), changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
+    wallRow(), dressEl, depthEl, spaceEl, dropRow(), changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
     nfold('roomhall', 'SHADOWS AND SANCTUARY', 'mapping.room_hall', () => '', [...HALL.map(control), h('p', { class: 'dim hint', text: 'Brightness, speed and music are the ones above, Second lamp is under BLOCKS. Where you watch from: SEEN FROM; at 0 it is the place the room was scanned from. All three are also sources for a layer of the grid.' })]),
-    nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
+    nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [onlyNeon('Neon in depth is on: it draws lines of its own, and Pattern, Dashes and the other controls here change nothing. They work with Neon.'), ...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
     nfold('roomdepth', 'NEON IN DEPTH', 'mapping.room_depth_neon', () => '', [...DEPTH.map(control), h('p', { class: 'dim hint', text: 'Brightness, colour, speed and music are the ones above. After a new scan or a change of the mapping the lines are worked out again, beside the show.' })]),
-    nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), ...mudraPicker(), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),
+    nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [onlyNeon('Neon in depth is on: it has no hands. Choose Neon, or the ready look Mandala with hands.'), ...HANDS.map(control), ...mudraPicker(), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),
     nfold('roomplay', 'HANDS PLAY (TRIAL)', 'mapping.room_play', () => '', playPart()),
     nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [seenPhoto(), ...SEEN.map(control),
       h('p', { class: 'dim hint', text: 'Set the place where people sit. Relief near the wall holds from everywhere. What is drawn deep behind the wall is right from this one place only.' })]),
