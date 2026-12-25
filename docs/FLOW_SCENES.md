@@ -94,8 +94,8 @@ and thickness at 1:
 | Smoke | 0 / 0 | 0 / 0 (a mandala of 8: 1 / 1) |
 | Ripples over a flower, a nebula, a liquid mandala | 0 / 0 | 0 / 0 |
 | Apart, pieces, over the same | 0 / 0 (strength 1: 0 / 3) | 0 / 1 |
-| Apart, melting, over the same | | 3 / 3 |
-| **Over hard white and black stripes** | Ripples 0 / 0, Apart 0 / 2, **strength 1: 1 / 5** | **Ripples 0 / 5**, Apart 2 / 1, **melting 6 / 8** |
+| Apart, melting, over the same | | 0 / 0 |
+| **Over hard white and black stripes** | Ripples 0 / 0, Apart 0 / 2, **strength 1: 1 / 5** | **Ripples 0 / 5**, Apart 2 / 1, **melting 0 / 5** |
 
 So with hard white and black stripes underneath, the strongest settings go over the aim: turn `strength` down there. The 18 second demonstration film has 2. This
 measures, it does not protect: people, screens and rooms differ. A picture *under* Ripples or Apart that flashes by itself still does.

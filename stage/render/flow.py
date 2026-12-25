@@ -407,8 +407,8 @@ class Flow:
         b = inst.buf
         n, step = _fl.steps(dt)
         ang = math.atan2(-pos[1], -pos[0]) + 0.6 if math.hypot(*pos) > 0.12 else math.pi / 2
-        jet = 10.0 * vals["stream"]
         melt = 1.0 if cells is None else 0.0
+        jet = 10.0 * vals["stream"] * (1.0 - 0.45 * melt)
         pull = _fl.apart_pull(vals["settle"]) * (1.0 - 0.45 * melt) * (0.3 + 0.7 * min(inst.rest / 0.6, 1.0))     # hits keep it apart
         for _ in range(n):
             inst.time += step
@@ -417,7 +417,7 @@ class Flow:
                 ev["ev"] = [(x, y, 0.25 * z + 0.75 * p[3], w) for (x, y, z, w), p in zip(ev["ev"], ev["evp"])]
             ev["evp"] = [(a, p, h, 0.35 * s) for a, p, h, s in ev["evp"]]
             ev.update(jet=(pos[0], pos[1], jet * math.cos(ang), jet * math.sin(ang)))
-            self._solve(inst, asp, 0.0, step, ev, drag=_fl.apart_drag(vals["settle"]), confine=2.0, stir=1.6 * vals["stir"], buoy=0.0)
+            self._solve(inst, asp, 0.0, step, ev, drag=_fl.apart_drag(vals["settle"]), confine=2.0, stir=(1.6 - 0.8 * melt) * vals["stir"], buoy=0.0)
             if inst.cells is None:
                 self.run("carried", b.fbo["C1"], (b.tex["C0"], b.tex["V0"]), asp=asp, dt=step, home=pull)
             else:

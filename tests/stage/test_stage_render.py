@@ -458,7 +458,7 @@ NEUTRAL.update(camera=dict(), blur=dict(radius=0.0), blur_dir=dict(amount=0.0), 
                tile=dict(count_x=1, count_y=1), infinite_zoom=dict(amount=0.0), kaleido_polar=dict(mix=0.0),
                vignette=dict(amount=0.0), duotone=dict(mix=0.0), chroma_key=dict(mix=0.0), palette=dict(mix=0.0))
 NEUTRAL.update(ripples=dict(), apart=dict())                         # at rest until something hits them (test_stage_flow_gl.py)
-STRONG.update(ripples=dict(hit=1.0, strength=1.0, stream=1.0, stir=1.0, thickness=1.0), apart=dict(hit=1.0, strength=1.0, stir=1.0))
+STRONG.update(ripples=dict(hit=1.0, strength=1.0, thickness=1.0), apart=dict(hit=1.0, strength=1.0, stir=1.0))
 STRONG.update(camera=dict(amount=0.5, rotate=0.05, x=0.1), blur=dict(radius=0.8), blur_dir=dict(amount=1.0, angle=0.1), blur_radial=dict(amount=1.0, x=0.2),
               posterize=dict(levels=2), threshold=dict(level=0.4), solarize=dict(level=0.3),
               color=dict(hue=0.3, saturation=1.8, brightness=0.2, contrast=1.6), wave=dict(amp_x=1.0, amp_y=1.0, phase=0.3),
