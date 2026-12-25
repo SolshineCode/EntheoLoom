@@ -1877,10 +1877,8 @@ def test_blackout_toggle_follows_the_panels_rule_through_the_engine(env):
     send(env, dict(cmd="blackout", op="toggle"))
     assert master(env) == pytest.approx(0.7) and env.live()["safety"]["blackout"] is False
     send(env, dict(cmd="blackout", op="toggle"))
-    send(env, dict(cmd="set", path="comp/master", value=0.4))             # raised by other means in between
-    assert env.live()["safety"]["blackout"] is False
-    send(env, dict(cmd="blackout", op="toggle"))
-    assert master(env) == 0.0                                              # blacks out again, never restores the old 0.7
+    send(env, dict(cmd="set", path="comp/master", value=0.4))             # raised by other means in between: it stays dark
+    assert master(env) == 0.0 and env.live()["safety"] == dict(blackout=True, blackout_restore=0.4, frozen=False)
     send(env, dict(cmd="blackout", op="toggle"))
     assert master(env) == pytest.approx(0.4)
     send(env, dict(cmd="set", path="comp/master", value=0.0))              # dark by the fader: that alone is no blackout
@@ -1897,9 +1895,8 @@ def test_blackout_on_off_and_a_stale_store_cannot_restore_later(env):
     send(env, dict(cmd="blackout", op="off"))
     assert master(env) == 1.0 and env.live()["safety"]["blackout"] is False
     send(env, dict(cmd="blackout", op="on"))
-    send(env, dict(cmd="set", path="comp/master", value=0.5))              # lit by other means
-    send(env, dict(cmd="set", path="comp/master", value=0.0))              # ... and dark again by a fader
-    send(env, dict(cmd="blackout", op="toggle"))
+    send(env, dict(cmd="set", path="comp/master", value=0.5))              # moved meanwhile
+    send(env, dict(cmd="set", path="comp/master", value=0.0))              # ... and pulled down by a fader
     assert master(env) == 0.0                                              # the stale 1.0 is gone: nothing is raised
     assert env.live()["safety"] == dict(blackout=True, blackout_restore=0.0, frozen=False)
     send(env, dict(cmd="blackout", op="toggle"))
@@ -2435,9 +2432,7 @@ def test_a_show_saved_dark_by_an_older_version_loads_with_a_master_the_panel_can
     send(env, dict(cmd="show_new"))
     load(env, "old-dark")
     assert master(env) == 0.0 and env.live()["safety"] == dict(blackout=False, blackout_restore=None, frozen=False)
-    send(env, dict(cmd="blackout", op="toggle"))                     # nothing stored: a press does nothing ...
-    assert master(env) == 0.0
-    send(env, dict(cmd="set", path="comp/master", value=1), frames=2)   # ... and the panel's Raise master works
+    send(env, dict(cmd="set", path="comp/master", value=1), frames=2)   # the panel's Raise master works
     assert env._plan["master"] == 1.0
     send(env, dict(cmd="blackout", op="on"))                         # the same file loaded while blacked out
     load(env, "old-dark")

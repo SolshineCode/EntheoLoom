@@ -653,7 +653,8 @@ whole figure with a small face against a large head only half lines up: the face
 
 - **BLACKOUT** (Shift+B in the panel, B in the output window) takes the picture dark at once. It turns into
   **RESTORE**: press it again to bring the picture back to the level it had. Nothing at all is lit meanwhile, not even the test
-  grid, the key list (**H**) or the pairing QR code. They appear again when it ends.
+  grid, the key list (**H**) or the pairing QR code. They appear again when it ends. Only RESTORE ends a blackout: a Master
+  fader moved meanwhile, on screen or on a controller, sets the level that comes back.
 - **FREEZE** (F in the output window) holds the output picture still while everything else keeps running. Press it
   again to let go. A blackout also lets go of a freeze.
 - **Master** is the brightness of the whole output, mapped surfaces with a plain colour or an edge glow included. Test pictures and other
