@@ -8,6 +8,8 @@ Dell Venue 11 Pro 7130 with a projector on its Mini-HDMI port.
 > tablet's screen sizes, and with a software renderer on a build machine that says nothing about speed. The speed test below
 > is there to find out.
 
+Getting it, testing it and improving it on the tablet: [LEAN_TABLET.md](LEAN_TABLET.md).
+
 ## Start
 
 - **The tablet zip** (`EntheoLoom-Tablet-*.zip`, made by the "Windows installer" workflow): unpack it and open `START HERE.html`.

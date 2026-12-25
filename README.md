@@ -349,6 +349,10 @@ Your loops, shows and settings are in `%LOCALAPPDATA%\EntheoLoom` (Start menu: *
 replaces the program and leaves them alone, and the uninstaller asks before it deletes them. Not in the setup file:
 the MCP server for AI agents, the voice sensor, cut-outs and depth maps, and the test suite. They need the source.
 
+### On a small tablet (Lean Mode)
+
+A tablet as small as a Dell Venue 11 Pro can map the wall and play by itself: [get it, test it, improve it](docs/LEAN_TABLET.md).
+
 ### From the source
 
 Tested on Windows 11 (NVIDIA GTX 1650 Ti) and on Windows 10 in Lean Mode (Dell Venue 11 Pro 7130, Intel HD 4200,

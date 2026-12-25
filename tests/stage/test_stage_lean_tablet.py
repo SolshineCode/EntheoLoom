@@ -41,3 +41,17 @@ def test_the_package_keeps_its_things_beside_itself(tmp_path, monkeypatch):
     assert paths.data() == tmp_path / "EntheoLoom-Tablet" / "my files" and paths.library().parent == paths.data()
     (root / "installed.json").write_text(json.dumps(dict(version="1")))
     assert paths.data() == tmp_path / "profile" / "EntheoLoom"
+
+
+def test_the_one_click_check_names_only_things_that_exist():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    text = (root / "lean_tablet_check.cmd").read_text("utf-8")
+    doc = (root / "docs" / "LEAN_TABLET.md").read_text("utf-8")
+    for part in ("requirements.txt", "tests/stage", "entheoloom.cmd"):
+        assert part in text and (root / part).exists()
+    for option in ("--update", "--no-tests", "--no-speed"):
+        assert option in text and option in doc
+    for f in ("stage/lean/budgets.py", "stage/lean/mapping_out.py", "stage/lean/gate.py", "stage/panel/touchmap.js"):
+        assert f in doc and (root / f).is_file()
+    assert not any(w in text for w in ("git reset", "git clean", "git checkout", "git stash"))      # an update never throws away somebody's work
