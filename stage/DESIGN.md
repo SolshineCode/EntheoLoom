@@ -832,8 +832,8 @@ Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source
   (`deck_select`, wrapping), `T` tap, `R` resync, `H` the key list (held, or toggled by a quick tap). `Ctrl+R` is still
   record. Only a plain press counts (no repeat, release, Ctrl, Alt or Super); `Esc` and everything else do nothing.
 - **Blackout** is one state in the engine: `{"cmd": "blackout", "op": "toggle" | "on" | "off"}`. A press on a lit master stores it and
-  sets master to 0; the next press restores the stored value; a master lit by other means forgets the stored value (so the
-  next press blacks out again); a press on a master that is at 0 already is a blackout as well
+  sets master to 0; the next press restores the stored value; a master moved by other means during a blackout (a fader,
+  MIDI, a script, an undo) becomes the stored value and the wall stays dark: only the blackout command ends a blackout; a press on a master that is at 0 already is a blackout as well
   (so that the calibration aids go dark too): the next press ends it and leaves the master at 0, so a
   press never raises a dark master that has nothing stored. A picture held by FREEZE is not shown in a blackout, nor is
   anything else: what is switched on for the operator comes back with the end of it. MIDI's blackout action, the keys

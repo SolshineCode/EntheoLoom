@@ -1053,6 +1053,7 @@ class Engine(TimelineMixin, LooksMixin):
                 failed = f"{type(ex).__name__}: {ex}" if not isinstance(ex, ValueError) else ex
                 self._err(cid, label if isinstance(label, str) else "?", failed, logged=True)
             self._cur_who = None
+            self._guard("blackout", self._settle_blackout, cmd if failed is None else None)      # before the picture is planned
             if name == "humanfly" and failed is None and _HF_KEYS_ONLY.issuperset(cmd):
                 pass                                     # held keys (many a second): `took` / `released` say it (stage.humanfly)
             elif ob is not None and not isinstance(cmd, _Loaded):   # the session log: what, who, and whether it was applied
@@ -2667,11 +2668,17 @@ class Engine(TimelineMixin, LooksMixin):
             d["params"]["master"]["base"] = st["blackout_restore"]
         return d
 
-    def _settle_blackout(self):
-        """A master lit by anything but the blackout's own restore forgets the stored level, so a later dark master (a
-        fader pulled down by hand) is never 'restored' to an old value."""
-        if self._black is not None and float(self.comp.bank.base("master")) > _sf.DARK:
-            self._black = None
+    def _settle_blackout(self, cmd=None):
+        """Only the blackout command ends a blackout. Whatever moves the master meanwhile (a fader, a MIDI knob, a script's fade, an undo)
+        sets the level that comes back afterwards, and the wall stays dark. Runs after every command and at the end of the frame."""
+        if self._black is None:
+            return
+        level = float(self.comp.bank.base("master"))
+        if level > _sf.DARK:
+            self._black = level
+            self.comp.apply(dict(cmd="set", path="comp/master", value=0.0, adjust="live"))
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "set" and cmd.get("path") == "comp/master":
+            self._black = 0.0                            # pulled down by hand: it comes back down
 
     def _rec_live(self):
         fn = self.recorder_state

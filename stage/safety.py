@@ -40,7 +40,8 @@ def blackout_step(stored, master, op, level=None):
 
     * a press on a lit master stores it and sets master to 0;
     * the next press, while master is still dark, restores the stored value;
-    * if master was raised by any other means in between, the next press blacks out again (and stores the new level);
+    * a master moved by any other means in between never lights the wall: the engine keeps it dark and stores the new level,
+      which the next press restores (engine._settle_blackout);
     * a press on a master that is dark already is a blackout too (what does not follow the master goes out: calibration aids, the
       pairing code). It stores 0.0, so the next press ends it and leaves the master at 0: a press never raises
       a dark master that has nothing stored, and never above the stored value.
