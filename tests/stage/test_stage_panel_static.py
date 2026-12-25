@@ -129,6 +129,7 @@ def contract_commands():
              "check_picture",                     # "Picture check"
              "focus_chart",                       # "The focus chart"
              "figures", "slot_figures",           # "Figures that play with the room"
+             "scene_pack",                        # "Room scenes"
              "hands_play",                        # "Hands that play with the room"
              "theme"}                             # "Theme show"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")

@@ -362,7 +362,7 @@ class Finder:
     def __init__(self, threaded=True):
         self.threaded, self.lock = threaded, threading.Lock()
         self.now, self.error = None, ""
-        self._asked, self._next, self._busy = None, None, False
+        self._asked, self._next, self._busy, self._done = None, None, False, None      # _done: the job that `now` came from
 
     def want(self, sset):
         rev = (id(sset), sset.rev, tuple(sset.output))
@@ -383,19 +383,23 @@ class Finder:
             self._work()
         return self.now
 
+    def ready(self, sset):
+        """Any thread: True when `now` belongs to this very mapping, as it is. The render thread has to have asked for it (want)."""
+        with self.lock:
+            return not self._busy and self._next is None and self._asked == (id(sset), sset.rev, tuple(sset.output))
+
     def _work(self):
         import pickle
         from .nearfield import from_key
-        last = None
         while True:
             with self.lock:
                 job, self._next = self._next, None
                 if job is None:
                     self._busy = False
                     return
-            if job == last:
+            if job == self._done and self.now is not None:             # only the pictures on the shapes changed, not the shapes
                 continue
-            last = job
+            self._done = job
             try:
                 sset = from_key(job[0])
                 names = pickle.loads(job[1])                            # our own bytes, made a moment ago in this process
