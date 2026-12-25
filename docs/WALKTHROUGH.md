@@ -1029,6 +1029,19 @@ Neon, the wall of blocks and the hands are also generators: **Room: neon lines**
 - They are drawn onto the real walls after the films. So a film in a layer **above** a look still lies below it on the wall. The cell then says **! under a look**, and the strip of its layer says which one.
 - They are on the main output only, not in the preview and not in recordings, and not in Lean Mode. At most 4 at once. The **Room look** card is separate: it lies underneath them.
 
+### Fairies behind real things
+
+![Small glowing fairies fly over a mapped corner of a room: one comes out from behind a real leaf, others hover before a drawn mandala on a cloth](img/fairies/on_a_real_wall.webp)
+
+*Filmed with a phone: one projector, a real corner, real plants and a cloth. The neon lines and the fairies are Stage, live.*
+
+Fairies live behind the mapped things. They peek out, fly across to another plant, wave and hide again. Because Stage knows the outline of each thing, they vanish at the edge of the real leaf.
+
+1. Map the room first, so that the plants and other things are surfaces of their own. In **MAPPING**, switch on **Fairies**.
+2. **How many**, **Size** and **How shy** set how much happens. Start with three or four.
+3. Over neon lines they are easily lost: turn the neon down, or make them larger. In the dark they are seen best.
+4. If light falls on the rim of a leaf, raise **Dark edge**.
+
 ### Send the picture to another program (Spout)
 
 Other programs on the same Windows PC, such as OBS, Resolume, MadMapper or TouchDesigner, can take Stage's picture live.
