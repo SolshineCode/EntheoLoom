@@ -3,7 +3,7 @@
 Stage's own way from end to end: the text of stage.assistant_context for a made-up show on a mapped wall, the real back end (Ollama, on the processor), and the answer read and held to NEXT as in the program. Every
 request is asked with the looks listed in three orders. Two sets: TUNE is what the words were worked on with; FINAL was written down before that and is for the number that is reported, once.
 
-    python tools/eval/lookbench.py tune|final [model]"""
+    python tools/eval/lookbench.py tune|final [model] [orders]"""
 import json
 import random
 import statistics
@@ -21,11 +21,11 @@ from stage.mapping import wall_looks as W  # noqa: E402
 LEAVE = "nothing"
 TUNE = (("Something is watching us, make it trippy", "eye"), ("Show the big eye", "eye"), ("Neon patterns please", "mandala"), ("Sacred geometry in neon, no hands", "mandala"),
         ("I want hands reaching out at people", "mandala_hands"), ("Neon with the hands coming out", "mandala_hands"), ("Quiet, like a temple", "sanctuary"), ("A deep corridor of arches", "sanctuary"),
-        ("Just soft coloured light and shadows", "two_lamps"), ("Two lights moving around", "two_lamps"), ("Switch the wall look off", "off"),
+        ("Switch the wall look off", "off"),
         ("This is perfect, leave it", LEAVE), ("Don't touch anything right now", LEAVE), ("Keep it as it is", LEAVE))
 FINAL = (("Let an eye stare at the crowd", "eye"), ("Can the wall look back at people?", "eye"), ("Ornaments and glowing lines please", "mandala"), ("Bright geometric patterns, nothing else", "mandala"),
          ("Let hands come out of the wall", "mandala_hands"), ("Patterns plus a pair of hands", "mandala_hands"), ("Open the cloth into a great hall", "sanctuary"), ("Something solemn, like a cathedral", "sanctuary"),
-         ("Let lamps wander past the plants", "two_lamps"), ("I want shadows sweeping over the wall", "two_lamps"), ("Take the wall look away, only the film", "off"), ("No more room look please", "off"),
+         ("Take the wall look away, only the film", "off"), ("No more room look please", "off"),
          ("Stay exactly like this", LEAVE), ("I love it, don't change a thing", LEAVE), ("Nothing to do right now", LEAVE), ("Dim the bottom layer", "layer 0"), ("Put a kaleidoscope on the bottom layer", "layer 0"))
 
 
@@ -38,7 +38,7 @@ def show():
     clip = lambda i: dict(id=i, name=i.replace("-", " "), beats=4, frames=48, fps=24)
     for c in (dict(cmd="slot_set", deck=0, layer=0, column=0, clip=clip("ocean-waves")), dict(cmd="slot_set", deck=0, layer=1, column=0, clip=clip("fern-spiral")),
               dict(cmd="slot_set", deck=0, layer=0, column=1, clip=clip("tide-pools")), *[dict(cmd="surf", op="add")] * 3, dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now"),
-              dict(cmd="launch_cell", deck=0, layer=1, column=0, unit="now"), dict(cmd="wall_look", name="two_lamps", unit="now", transition=dict(kind="cut", beats=0))):
+              dict(cmd="launch_cell", deck=0, layer=1, column=0, unit="now"), dict(cmd="wall_look", name="sanctuary", unit="now", transition=dict(kind="cut", beats=0))):
         e.submit(c)
     for _ in range(90):
         now[0] += 1 / 30
@@ -56,11 +56,11 @@ def verdict(answer, want):
     return did == ([] if want == LEAVE else [want]), "+".join(map(str, did)) or LEAVE
 
 
-def main(which="tune", model=None):
+def main(which="tune", model=None, orders=3):
     e = show()
     back, asked = B.OllamaBackend(model=model), dict(tune=TUNE, final=FINAL)[which]
     looks, right, groups, wrong, took = dict(W.LOOKS), 0, {}, [], []
-    for order in range(3):
+    for order in range(int(orders)):
         names = list(looks)
         random.Random(order).shuffle(names)
         C._looks.LOOKS = {n: looks[n] for n in names}
@@ -75,7 +75,7 @@ def main(which="tune", model=None):
             if not ok:
                 wrong.append((q, want, did))
     C._looks.LOOKS = looks
-    print(f"{which}, {back.model.split('/')[-1]}: right {right} of {3 * len(asked)}; text {len(text)} characters; median {statistics.median(took):.1f} s, slowest {max(took):.1f} s")
+    print(f"{which}, {back.model.split('/')[-1]}: right {right} of {int(orders) * len(asked)}; text {len(text)} characters; median {statistics.median(took):.1f} s, slowest {max(took):.1f} s")
     print("   " + ", ".join(f"{k} {a}/{b}" for k, (a, b) in groups.items()))
     for w in sorted(set(wrong)):
         print(f"   wrong x{wrong.count(w)}: {w[0]!r} wanted {w[1]}, did {w[2]}")
@@ -83,4 +83,4 @@ def main(which="tune", model=None):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])

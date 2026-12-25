@@ -1523,7 +1523,7 @@ def build_server(hub, name="entheoloom-stage"):
                   clip_id: Annotated[Optional[str], Field(description="First put this library clip (or a 3D model, model:<name>) into the cell (needs layer).")] = None, ctx: Ctx = None):
         """Cue a cell, a whole column, or only one cell into the PREVIEW. Never changes the output: the human (or
         stage_go on a live-allowed stage) launches it. The usual co-pilot move. A ready-made look for a mapped room:
-        stage_command cue_look, name eye, mandala, mandala_hands, sanctuary, two_lamps or off. clip_id changes the grid at once, so unless
+        stage_command cue_look, name eye, mandala, mandala_hands, sanctuary or off. clip_id changes the grid at once, so unless
         the cell is empty it needs a live-allowed stage."""
         return guard(hub.tool_cue, stage, column, layer, deck, only, clip_id, ctx=ctx)
 

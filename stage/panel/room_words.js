@@ -89,10 +89,9 @@ export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing
 // the ready-made wall looks (stage/mapping/wall_looks.py): name, words, what one sees
 export const WALL_LOOKS = [
   ['eye', 'Eye', 'One great eye on the cloth watches the room, with small ones on the walls and on every leaf.'],
-  ['mandala', 'Mandala', 'Broad lines of coloured light, one large ornament on every part of the room.'],
-  ['mandala_hands', 'Mandala with hands', 'The mandala, and two hands of light that come out of the wall.'],
+  ['mandala', 'Mandala', 'Neon patterns only, no hands: a large round ornament on the cloth and bright lines round everything.'],
+  ['mandala_hands', 'Mandala with hands', 'Two large hands reach out of the wall and move, with neon patterns behind them.'],
   ['sanctuary', 'Sanctuary', 'The cloth opens on a long hall of light. It needs a room measured with rig space.'],
-  ['two_lamps', 'Two lamps', 'A warm and a cool lamp are carried past the plants, and the shadows sweep. It needs a room measured with rig space.'],
   ['off', 'Off', 'The film alone: the look goes, and every surface has its own light again.']];
 export const wallLookName = (n) => (WALL_LOOKS.find((x) => x[0] === n) || [n, String(n)])[1];
 export const roomLabel = (name) => (name === 'room_on' ? 'Room look on / off' : ROOM[name] ? 'Room look: ' + ROOM[name][0].toLowerCase() : null);

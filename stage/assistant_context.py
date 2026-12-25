@@ -147,6 +147,11 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
         lines.append((label, c, hint))
         return c
 
+    mapped = live.get("mapping") if isinstance(live.get("mapping"), dict) else {}
+    looks = any(isinstance(o, dict) and o.get("surfaces") for o in mapped.get("outputs") or [])      # a mapped room: the ready-made looks (stage.mapping.wall_looks), first, or a small model does not find them
+    if looks:
+        for name, look in _looks.LOOKS.items():
+            offer(f"wall look {look.label}", dict(cmd="cue_look" if nxt else "wall_look", name=name), look.hint)
     on = [i for i in sorted(playing) if (i, playing[i]) in slots and i < len(layers)][:MAX_LAYERS]
     names = {i: f"layer {i} ({_what(slots[(i, playing[i])])})" for i in on}
     for i in on:
@@ -168,12 +173,6 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
     if not nxt:
         for i in on[:3]:
             offer(f"stop {names[i]}", dict(cmd="stop_layer", layer=i))
-    mapped = live.get("mapping") if isinstance(live.get("mapping"), dict) else {}
-    if any(isinstance(o, dict) and o.get("surfaces") for o in mapped.get("outputs") or []):      # a mapped room: the ready-made looks (stage.mapping.wall_looks)
-        for name, look in _looks.LOOKS.items():
-            words = look.says.split(". ")[0].rstrip(".")
-            label = f"wall look {look.label}"
-            offer(label, dict(cmd="cue_look" if nxt else "wall_look", name=name), words + ("; the operator presses GO" if nxt else ""))
     for n, i in enumerate(on[:3]):
         offer(f"add an effect to {names[i]}", dict(cmd="fx_add", target=f"layer/{i}", type="kaleidoscope"),
               ", ".join(FX_TYPES) if n == 0 else "the same list")
@@ -231,6 +230,8 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
         out.append("Your commands go to the PREVIEW. Nothing on the output changes until the operator presses GO: you cannot launch, stop or change the tempo here.")
     elif mode == "suggest":
         out.append("Nothing happens until the operator presses Apply.")
+    if looks:
+        out.append("What the whole wall shows, a mood, a picture, patterns, eyes, hands or a place: that is one wall look and nothing else. Loops and effects only when the request names them.")
     width = min(max((len(l) for l, _, _ in lines), default=0), 46)
     if lines_only:
         return "\n".join(f"{(label + ':').ljust(width + 1)} {_j(c)}" + (f"   ({hint})" if hint else "") for label, c, hint in lines) + "\n"
@@ -247,6 +248,9 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
     if op:
         ex.append((f"Make {op[0].split('of ', 1)[-1]} barely visible.", "Dimmed.", [dict(op[1], value=0.15)]))
     ex.append(("Lovely, leave it as it is.", "Holding.", []))
+    eye = find(lambda c: c.get("cmd") in ("cue_look", "wall_look") and c.get("name") == "eye")
+    if eye:
+        ex.append(("Let me see the eye.", "The eye is ready." if nxt else "Here is the eye.", [eye[1]]))
     fxl = find(lambda c: c.get("cmd") == "fx_add")
     if fxl:
         ex.append((f"Give {fxl[0].split('to ', 1)[-1]} a glow.", "Glow on.", [dict(fxl[1], type="glow")]))

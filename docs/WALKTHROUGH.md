@@ -914,7 +914,7 @@ border of the picture. Used on one real projector so far, for short tests.
 - **Spacing**, **Speed** (left of the middle the lines flow inwards) and **Follow the music** change it most. The rest is under **MORE**.
   Each slider has a **Sound** button, can be learned by a MIDI knob, and is saved with the show. Which surface shows what is saved with
   the mapping.
-- **Ready looks** are the quickest way: one press sets everything, whatever was there before. **Eye**, **Mandala**, **Mandala with hands**, **Sanctuary**, **Two lamps**, and **Off** for the film alone. They come on the beat chosen in **Launch on**, softly within four beats. Where people sit (**SEEN FROM**) is left alone;
+- **Ready looks** are the quickest way: one press sets everything, whatever was there before. **Eye**, **Mandala**, **Mandala with hands**, **Sanctuary**, and **Off** for the film alone. They come on the beat chosen in **Launch on**, softly within four beats. Where people sit (**SEEN FROM**) is left alone;
   everything else in this card is set anew, so note numbers you want to keep. A dark cloth gets more light with them: the surface whose **In the room** is **Cloth**, or, as long as you have not said what it is, one whose name has the word cloth, curtain, blanket, tapestry or sheet in it. What you set yourself under
   **Extra light** on a surface is not changed; it counts again with **Off**, and the sliders **Extra light on the cloth** and **Extra light elsewhere** (**MORE**) change it meanwhile. A pad or a key can hold a look: right-click the button, or MIDI, **WALL LOOKS**. The assistant and other agents can use them by name;
   the small local model can only cue one, and it comes when you press GO.

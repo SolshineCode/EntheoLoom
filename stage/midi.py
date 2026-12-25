@@ -28,7 +28,7 @@ Target names (the text a binding holds):
               and `macro:<0-7>` (the same as `comp/macro<n>`);
   actions:    go cancel drop tap resync nudge+ nudge- blackout undo redo rec adjust_toggle deck_next deck_prev copilot_skip copilot_next
               cue_column:<n> launch_cell:<layer>:<column> stop_layer:<n> select_layer:<n> deck:<n> grid_pad:<n>
-              wall_look:<name> (eye mandala mandala_hands sanctuary two_lamps off: stage.mapping.wall_looks)
+              wall_look:<name> (eye mandala mandala_hands sanctuary off: stage.mapping.wall_looks)
               (`grid_pad:<n>` is the n-th cell of the current deck, row by row; the generic default uses it).
 """
 import json

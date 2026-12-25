@@ -134,7 +134,7 @@ Layers, columns and decks count from 0 (the panel shows them from 1). Every resu
 | `stage_look` | OUTPUT and/or PREVIEW thumbnails as images | |
 | `stage_controls` | the control manual (paths, ranges, commands, effects), generated from the program | |
 | `stage_library_search` | loops by text and tags, then the 3D models on offer | |
-| `stage_cue` | cue a cell, a column, or only one cell into the PREVIEW; a `clip_id` of `model:NAME` fills the cell with that 3D model; a ready-made wall look is cued with `stage_command` `cue_look` (`name`: eye, mandala, mandala_hands, sanctuary, two_lamps, off) | `clip_id` (fill the cell from the library first) needs live unless the cell is empty; a cell that holds a camera needs camera |
+| `stage_cue` | cue a cell, a column, or only one cell into the PREVIEW; a `clip_id` of `model:NAME` fills the cell with that 3D model; a ready-made wall look is cued with `stage_command` `cue_look` (`name`: eye, mandala, mandala_hands, sanctuary, off) | `clip_id` (fill the cell from the library first) needs live unless the cell is empty; a cell that holds a camera needs camera |
 | `stage_set` | one control value; NEXT by default | `target: live` needs live |
 | `stage_command` | allowlisted commands (effects, drivers, clips, looks); NEXT by default | live for live-only commands and for clips that are not playing (filling an empty cell is allowed); camera for camera sources |
 | `stage_go` | GO on the next beat/bar/phrase | live |
