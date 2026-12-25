@@ -16,3 +16,4 @@ library/clips/*/
 .locks/
 *.partial
 dist/
+lean_results/

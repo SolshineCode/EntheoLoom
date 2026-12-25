@@ -13,6 +13,7 @@ and the camera was confirmed. The command is `automap`:
     preview on                           draw the chosen proposals on the wall, in their colours
     apply                                put the chosen ones into the mapping: one undo step
     discard                              forget the proposals
+    allow on, agree                      Lean Mode only: the camera may be used for mapping (stage.lean.cammap)
     put_back                             after a drift check: move every surface back onto the wall: one undo step
     still   on, kind? large|small        show the still marker pattern (stage.rig.markers) for a photo from another place, or take it down
     forget  i                            leave out photo i again (and what was found only in it)
@@ -38,7 +39,7 @@ from . import measured as MS
 from . import surfaces as S
 from . import warp as W
 
-OPS = ("cameras", "check", "scan", "drift", "cancel", "set", "preview", "apply", "discard", "put_back", "still", "forget", "room")
+OPS = ("cameras", "check", "scan", "drift", "cancel", "set", "preview", "apply", "discard", "put_back", "still", "forget", "room", "allow")
 MAX_PHOTOS, MAX_SCANS = 8, 6
 ROOM = -1                      # the view number of what `room` found: drawn on the projector's own picture
 STILLS = ("large", "small")
@@ -63,6 +64,10 @@ def validate_cmd(c):
             out["camera"] = c["camera"]
         if op == "scan" and "more" in c:
             out["more"] = S._flag(c["more"], "more")
+    elif op == "allow":
+        out["on"] = S._flag(c.get("on"), "on")
+        if out["on"] and c.get("agree") is not True:
+            raise ValueError("this lets Stage use the camera for mapping: it needs 'agree': true from the person in charge")
     elif op == "preview":
         out["on"] = S._flag(c.get("on"), "on")
     elif op == "still":
@@ -124,6 +129,7 @@ def _names():
 
 
 class AutoMap:
+    average = None                 # frames per photo; None: the shooter's own
     def __init__(self, store, folder, devices=real_devices, names=_names, busy=lambda: "", log=lambda m: None):
         self.store, self.folder = store, Path(folder)
         self.devices, self.names, self.busy, self.log = devices, names, busy, log
@@ -477,7 +483,7 @@ class AutoMap:
         """Open the devices, run `use(shooter)`, and give the wall back whatever happens."""
         from ..rig.capture import Shooter
         from ..rig.light import Light
-        display, cam, clock = self.devices(self.store.wall, size, self._stopped, camera)
+        display, cam, clock = self._devices(self.store.wall, size, self._stopped, camera)
         light = Light(display, clock)
         if self._light is not None and type(self._light.display) is type(display):
             light.last = self._light.last                       # the rule of two changes a second goes on across jobs
@@ -488,7 +494,7 @@ class AutoMap:
             with self.lock:
                 self.progress = min(0.97, light.changes / STEPS[what])
                 self._changed()
-        shooter = Shooter(light, cam, clock, guard=guard, log=self._say)
+        shooter = Shooter(light, cam, clock, guard=guard, log=self._say, **(dict(average=self.average) if self.average else {}))
         try:
             return use(shooter)
         finally:
@@ -496,6 +502,16 @@ class AutoMap:
                 display.close()
             finally:
                 cam.close()
+
+    def _devices(self, *a):
+        return self.devices(*a)
+
+    def _scan(self, cam):
+        from ..rig import scan as SC
+        return SC.scan(cam)
+
+    def _do_allow(self, v):
+        raise ValueError("this is only needed in Lean Mode")
 
     def _say(self, words):
         with self.lock:
@@ -532,7 +548,7 @@ class AutoMap:
             _, trouble = cam.expose()
             if trouble:
                 self._say(trouble)
-            return SC.scan(cam)
+            return self._scan(cam)
         with self.lock:
             self.said = []
         r = self._session(size, camera, "scan", use)

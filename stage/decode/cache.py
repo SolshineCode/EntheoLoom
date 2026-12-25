@@ -260,6 +260,12 @@ class ClipCache:
             self.loader.cancel(clip_id)
             self._room_freed()
 
+    def clear(self):
+        """Forget every clip and free its VRAM. What is wanted or pinned afterwards loads again."""
+        self.pin(())
+        for k in list(self._entries):
+            self.drop(k)
+
     def forget_failed(self):
         """Clear every failure (cooldown and backoff) so the next `want` of each failed clip retries at once.
         Call after a library rescan."""

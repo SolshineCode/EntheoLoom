@@ -51,27 +51,33 @@ def bits(n, cell):
 
 def gray_code(size, cell=COARSE, top=255):
     """[(axis, bit, picture, inverse)], coarsest first."""
-    out = []
+    return list(gray_each(size, cell, top))
+
+
+def gray_each(size, cell=COARSE, top=255):
+    """`gray_code`, one after the other: all of them together are 60 MB on a full HD projector."""
     for axis, n in (("x", size[0]), ("y", size[1])):
         k = np.arange(n) // cell
         g = k ^ (k >> 1)
         for b in range(bits(n, cell) - 1, -1, -1):
             on = (g >> b) & 1
-            out.append((axis, b, _across(size, axis, on * top), _across(size, axis, (1 - on) * top)))
-    return out
+            yield axis, b, _across(size, axis, on * top), _across(size, axis, (1 - on) * top)
 
 
 def waves(size, period=PERIOD, response=None, top=255):
     """[(axis, step 0..3, picture)]: a smooth wave in four quarter turns, so each has its inverse among them. `response`
     (levels, light) undoes the projector's and camera's own curve, so the camera sees a true wave."""
-    out = []
+    return list(waves_each(size, period, response, top))
+
+
+def waves_each(size, period=PERIOD, response=None, top=255, steps=range(4)):
+    """`waves`, one after the other; `steps` leaves some out."""
     for axis, n in (("x", size[0]), ("y", size[1])):
         x = np.arange(n) + 0.5
-        for k in range(4):
+        for k in steps:
             s = 0.5 + 0.5 * np.cos(2 * np.pi * x / period - k * np.pi / 2)
             v = np.interp(s, response[1], response[0]) if response is not None else s
-            out.append((axis, k, _across(size, axis, np.rint(v * top))))
-    return out
+            yield axis, k, _across(size, axis, np.rint(v * top))
 
 
 def stripes(size, width, top=255):

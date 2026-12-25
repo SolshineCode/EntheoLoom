@@ -1,0 +1,61 @@
+/* Mapping by touch (touchmap.js, touchscan.js): over the whole page, on a tablet or a phone. */
+body.tm-open { overflow: hidden; }
+.tm { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-size: 16px; touch-action: manipulation; }
+.tm [hidden] { display: none !important; }
+.tm-top { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.tm-words { flex: 1; min-width: 0; color: var(--dim); }
+.tm-btn { min-height: 48px; min-width: 48px; padding: 0 14px; font-size: 16px; border-radius: 8px; }
+.tm-btn.on { background: var(--blue-bg); border-color: var(--blue); color: var(--blue); }
+.tm-btn.dark.on { background: #000; border-color: var(--danger); color: var(--danger); }
+.tm-body { flex: 1; min-height: 0; display: flex; }
+.tm-stage { position: relative; flex: 1; min-width: 0; min-height: 0; background: #08090b; }
+.tm-svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
+.tm-frame { fill: #14161b; stroke: var(--line2); }
+.tm-surf { stroke-linejoin: round; }
+.tm-surf.black { stroke-dasharray: 12 10; }
+.tm-num { fill: #fff; text-anchor: middle; dominant-baseline: central; font-weight: 700; pointer-events: none; }
+.tm-new { fill: rgba(140, 196, 255, .2); stroke: var(--blue); }
+.tm-dot { fill: rgba(0, 0, 0, .35); stroke: #fff; }
+.tm-dot.on { stroke: var(--orange); }
+.tm-pin { fill: #fff; }
+.tm-lens { position: absolute; left: 12px; top: 12px; width: 168px; height: 168px; border-radius: 50%; border: 3px solid var(--orange); background: #08090b; pointer-events: none; }
+.tm-lens.right { left: auto; right: 12px; }
+.tm-lens.low { top: auto; bottom: 12px; }
+.tm-cross { stroke: var(--orange); fill: none; }
+.tm-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; pointer-events: none; color: var(--dim); font-size: 18px; }
+.tm-empty p { margin: 4px 0; max-width: 30em; }
+.tm-side { width: 372px; overflow-y: auto; overscroll-behavior: contain; padding: 8px; display: flex; flex-direction: column; gap: 8px; border-left: 1px solid var(--line); }
+.tm-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; flex-shrink: 0; }
+.tm-card h3 { margin: 0 0 8px; font-size: 15px; }
+.tm-card .tm-row + h3 { margin-top: 12px; }
+.tm-card p, .tm-card ol { margin: 0 0 8px; }
+.tm-screens, .tm-card.warn { border-color: var(--orange); }
+.tm-dim { color: var(--dim); }
+.tm-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.tm-row + .tm-row { margin-top: 8px; }
+.tm-row > .tm-btn { flex: 1 1 auto; }
+.tm-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.tm-chips:empty { display: none; }
+.tm-chip { border-width: 2px; }
+.tm-pad { display: grid; grid-template: ". up ." 60px "left . right" 60px ". down ." 60px / 1fr 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.tm-arrow { font-size: 22px; touch-action: none; }
+.tm-amount { display: block; margin: 10px 0; }
+.tm-amount span { display: block; color: var(--dim); margin-bottom: 4px; }
+.tm-amount input[type=range] { width: 100%; height: 48px; }
+.tm-select { width: 100%; min-height: 48px; font-size: 16px; }
+.tm-agree { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-bottom: 8px; }
+.tm-agree input { width: 28px; height: 28px; flex: none; }
+.tm-bar { height: 10px; border-radius: 5px; background: var(--raised); overflow: hidden; margin: 8px 0; }
+.tm-bar i { display: block; height: 100%; width: 0; background: var(--blue); }
+.tm-photo { display: block; width: 100%; border-radius: 6px; margin-bottom: 8px; }
+.tm-cam { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 80; background: #4d2914; border: 2px solid var(--orange); border-radius: 8px; padding: 10px 14px; font-weight: 700; display: flex; align-items: center; gap: 12px; }
+.phone-two { flex-wrap: nowrap; }
+.phone-map { flex: 1 1 0; min-height: 60px; font-size: 18px; font-weight: 700; }
+@media (max-width: 900px) and (orientation: portrait), (max-width: 760px) {
+  .tm-body { flex-direction: column; }
+  .tm-stage { flex: 0 0 44%; }
+  .tm-side { width: auto; flex: 1; min-height: 0; border-left: 0; border-top: 1px solid var(--line); }
+  .tm-top { flex-wrap: wrap; }
+  .tm-words { order: 9; flex-basis: 100%; }
+  .tm-words:empty { display: none; }
+}

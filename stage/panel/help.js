@@ -372,6 +372,7 @@ export function initHelp() {
   // the first time on this browser the quick start opens by itself, once there is something to look at
   let seen = false;
   try { seen = localStorage.getItem(SEEN) === '1'; } catch { seen = false; }
+  if (S.telemetry.phoneMode) seen = true;       // the cards are about the desktop panel, and would lie over the phone page
   if (!seen) {
     // The first run opens it by itself, but never over a person who has already started (a tap or a key since the page loaded
     // has chosen where they are going), and never when it was seen in the meantime (another tab, or closed a moment ago).

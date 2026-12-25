@@ -375,3 +375,11 @@ def test_compositor_degraded_transition_crossfades_and_bypasses_dive_zoom():
     c._degraded_transitions = {}
     zc, zf, bright = c._dive_transform({"kind": "dive_out", "progress": 0.5, "x": 0.2, "y": -0.3, "soft": 0.05, "fade": 1.0}, fs)
     assert zc == (0.2, -0.3) and zf > 1.0 and bright < 1.0
+
+
+def test_few_decoded_pictures_wait_in_memory_in_lean_mode_only():
+    from stage.lean.budgets import loader_limits
+    from stage.lean.profile import get_preset
+    assert loader_limits(None) == {} and loader_limits(get_preset("off")) == {}
+    got = loader_limits(get_preset("venue11"))
+    assert got["max_total_pending_bytes"] <= 32 * 2 ** 20 and got["max_pending_bytes"] >= 4 * 1280 * 720 // 2, "several pictures of a 720p loop"

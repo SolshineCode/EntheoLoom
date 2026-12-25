@@ -243,6 +243,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         # until a camera source is put in a cell (or a test sets mock.room_on); lyrics show two made-up lines when on
         self.senses = dict(_senses.DEFAULTS)
         self.room_on = False
+        self.lean = None
         # projection mapping: the engine's own store (stage.mapping.outputs), saved to a folder of its own
         self._map_dir = tempfile.TemporaryDirectory(prefix="stage-dev-mapping-")
         self.mapping = MappingStore(Path(self._map_dir.name) / "mapping.json", program_size=(1280, 720))
@@ -716,7 +717,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
             if not keys:
                 raise ValueError("settings: nothing to set")
-            bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses")]
+            bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses", "lean_map")]
             if bad:
                 raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
             if "senses" in c:
@@ -1048,6 +1049,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             audio=audio, transport=self.transport.state(), meters=self.meters(), values=values,
             adjust=dict(pending=self.comp.pending_count()), values_next=values_next,
             selected=dict(layer=self.sel_layer, cell=self.sel_cell), errors=errors, timeline=self._tl_live(),
+            **(dict(lean=self.lean) if self.lean else {}),          # a test may set it: the live packet's `lean`
             show=dict(name=self.show, dirty=self.rev != self.clean_rev or self.val_dirty), fps=round(self.fps, 1),
             rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit, flash_limit_auto=self.flash_limit_auto, senses=dict(sn)),
             flash_limit=self._flash_limit_state(),

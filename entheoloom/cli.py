@@ -292,6 +292,18 @@ def cmd_play(argv):
     return _play(argv)
 
 
+def cmd_tablet(argv):
+    from stage.lean import tablet
+    if "-h" in argv or "--help" in argv:
+        _say("entheoloom tablet [--phone] [PLAY OPTIONS]: Lean Mode, the picture on the projector, the touch page here.")
+        return 0
+    _run, live = _running(Path(play_option(argv, "--state", str(default_state()))))
+    if live:
+        _say("EntheoLoom is already running. Close its window first.")
+        return 1
+    return _play(tablet.options(list(argv), Path(play_option(argv, "--library", str(default_library()))), say=_say))
+
+
 def cmd_lean_pack(argv):
     argv = list(argv)
     if argv and argv[0] in ("-h", "--help"):
@@ -882,6 +894,18 @@ COMMANDS = {
                     "With no folder named it runs every suite. Examples:\n"
                     "  entheoloom test -k soup\n"
                     "  entheoloom test tests/studio"),
+    "tablet": Command("Play and control", "entheoloom tablet [--phone] [ENTHEOLOOM PLAY OPTIONS]", "Start in Lean Mode with the touch page here and the picture on the projector.",
+                      cmd_tablet,
+                      "For a small tablet with a projector as its second screen: Lean Mode (preset venue11), the picture full screen on the\n"
+                      "projector, and a page for one finger on the tablet. An empty library gets three test loops, so it works offline.\n"
+                      "  --phone    let a phone in the same network control it too (a code to scan is in the window)"),
+    "speed-test": Command("Set up and check", "entheoloom speed-test [--no-questions] [--out FILE]", "Can this small computer play a mapped show in Lean Mode? About ten minutes.",
+                          _wrap("stage.lean.speedtest"),
+                          "Plays patterns it makes itself with more and more projection mapping, times every picture, and writes one text\n"
+                          "file to send back. Asks at the start whether to test the camera too (no, unless you say yes). It keeps its own\n"
+                          "temporary library and settings and removes them. Esc or two quick taps on the picture end it.\n"
+                          "  --no-questions    part 1 only, nothing to answer\n"
+                          "  --quick           a minute, only to see that it runs"),
     "bench": Command("Set up and check", "entheoloom bench [...]", "Time how fast Loop Studio renders on this machine.", _wrap("studio.bench")),
     "drums": Command("Sound tools", "entheoloom drums ...", "Train and score the kick, snare and hat detector.", _wrap("stage.tools.drumeval")),
     "soundcheck": Command("Sound tools", "entheoloom soundcheck ...", "Measure what the sound analysis hears from the laptop's output.",

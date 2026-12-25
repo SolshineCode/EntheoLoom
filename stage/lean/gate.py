@@ -18,6 +18,8 @@ LIVE_OK = "live-ok"
 BAKED_ONLY = "baked-only"
 UNAVAILABLE = "unavailable"
 
+CAMERA_WORDS = "The camera is never opened in Lean Mode, unless you allow it for mapping (stage.lean.cammap)"
+
 # Feature / control states
 ON = "ON"
 DEGRADED = "DEGRADED"
@@ -273,7 +275,7 @@ class CapabilityGate:
             "" if pol["assistant"] else "Local LLM / assistant disabled by default in Lean Mode")
         put("senses", ON if pol["senses"] else OFF, LIVE_OK if pol["senses"] else UNAVAILABLE,
             "" if pol["senses"] else "Voice, lyrics, and room senses disabled in Lean Mode")
-        put("camera", OFF, UNAVAILABLE, "Webcams are never opened in Lean Mode")
+        put("camera", OFF, UNAVAILABLE, CAMERA_WORDS)
         if p.microphone_allowed:
             put("microphone", ON, LIVE_OK, "Audio input / line-in explicitly enabled via --allow-audio-input")
         else:
@@ -489,7 +491,7 @@ class CapabilityGate:
                 return CapabilityEntry(sid, "source", UNAVAILABLE, OFF, str(source_info.get("reason") or "Source unavailable"))
             return CapabilityEntry(sid, "source", LIVE_OK, ON)
         if kind == "camera" or sid.startswith("live:camera:"):
-            return CapabilityEntry(sid, "source", UNAVAILABLE, OFF, "Webcams are never opened in Lean Mode")
+            return CapabilityEntry(sid, "source", UNAVAILABLE, OFF, CAMERA_WORDS)
         if self.probe is not None and self.probe.software_gl:
             return CapabilityEntry(sid, "source", UNAVAILABLE, OFF, "Live GPU texture sharing unavailable on software OpenGL")
         if self.profile.name == "venue11" and (kind == "spout" or sid.startswith("live:spout:")):

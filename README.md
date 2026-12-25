@@ -349,6 +349,10 @@ Your loops, shows and settings are in `%LOCALAPPDATA%\EntheoLoom` (Start menu: *
 replaces the program and leaves them alone, and the uninstaller asks before it deletes them. Not in the setup file:
 the MCP server for AI agents, the voice sensor, cut-outs and depth maps, and the test suite. They need the source.
 
+### On a small tablet (Lean Mode)
+
+A tablet as small as a Dell Venue 11 Pro can map the wall and play by itself: [get it, test it, improve it](docs/LEAN_TABLET.md).
+
 ### From the source
 
 Tested on Windows 11 (NVIDIA GTX 1650 Ti) and on Windows 10 in Lean Mode (Dell Venue 11 Pro 7130, Intel HD 4200,
@@ -612,6 +616,10 @@ browser over Wi-Fi or a phone hotspot:
 - **Offline baking & Lean Pack (`entheoloom bake`, `entheoloom pack`):** bakes heavy 3D models, fly-through worlds,
   morphs, and show chapters into 480p Hap/H.264 loops and packages them with decimated models, credits sidecars, and
   SHA-256 checksums.
+
+A tablet can also **map the wall by itself**: `entheoloom tablet` puts the picture on the projector and a touch page on the tablet, and
+`entheoloom speed-test` finds out what it can play. The camera is never opened in Lean Mode, unless you allow it for mapping. See
+**[docs/LEAN_MAPPING.md](docs/LEAN_MAPPING.md)**. (Not run on the Venue 11 Pro yet.)
 
 See **[docs/LEAN_MODE.md](docs/LEAN_MODE.md)** for the complete setup guide, commands, verified Venue 11 Pro 7130
 benchmarks, and feature matrix.

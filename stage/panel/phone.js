@@ -12,6 +12,8 @@ import { addSetupCard, closeSetup } from './setup.js';
 import { darkNote, paintDark } from './dark_note.js';
 import { statusText as showpilotStatusText } from './showpilot.js';
 import { createFlyControl } from './fly.js';
+import { starterManifest, startStarter, sizeText } from './browser.js';
+import { openTouchMap, initTouchMap } from './touchmap.js';
 import { wallPhotoCard } from './mapping_photo.js';
 import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
@@ -66,6 +68,7 @@ export function initPhone(root) {
   rootEl = root;
   rateHz = parseTelemetryRate(window.location ? window.location.search : '', 4);
   const initial = detectInitialPhoneMode();
+  initTouchMap();
   setPhoneMode(initial, false);
 
   // Desktop Setup card: lets a desktop operator toggle the projector QR overlay, rotate the token, or switch to Phone view.
@@ -111,6 +114,7 @@ export function initPhone(root) {
           },
         });
       }, 'danger');
+      const mapBtn = btn('Map by touch', () => { closeSetup(); openTouchMap(); }, '', { title: 'The mapping page for a touch screen: one finger, large corners.' });
       const phoneBtn = btn('Open Phone view', () => { closeSetup(); setPhoneMode(true, true); }, '');
       fetchCard();
       return h('section', { class: 'setup-card', 'aria-label': 'Phone and pairing' },
@@ -118,7 +122,7 @@ export function initPhone(root) {
         h('div', { class: 'setup-line' }, cardQrBtn, h('span', { text: 'Show pairing QR code on projector output (Q key also toggles it)' })),
         darkNote(),
         cardInfo,
-        h('div', { class: 'setup-line' }, phoneBtn, rotBtn));
+        h('div', { class: 'setup-line' }, phoneBtn, mapBtn, rotBtn));
     },
     paint() {},
     closed() { cardInfo = null; cardQrBtn = null; },
@@ -533,7 +537,37 @@ function buildPhoneUi(root) {
     }
   });
 
-  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, wallPhoto.card, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
+  // Hardly any loops yet (a new tablet package holds three test loops): offer the free ones.
+  // Left on when a browser went away in the middle of mapping: one tap clears the wall.
+  const linesBtn = btn('Outlines are on the wall. Switch them off', () => cmd({ cmd: 'surf', op: 'outline', on: false }), 'phone-btn', { hidden: true, 'data-ui': 'phone.outline' });
+  on('live', (l) => { linesBtn.hidden = !(l && l.mapping && l.mapping.outline); });
+  const loopsWords = h('span', { class: 'dim', role: 'status', text: 'Only a few loops are here. The free starter loops need the internet once.' });
+  const loopsBtn = btn('Get the starter loops', async () => {
+    loopsBtn.disabled = true;
+    try {
+      const i = await starterManifest();
+      if (!i.missing) { loopsWords.textContent = 'You have the starter loops.'; return; }
+      if (i.free_mb !== null && i.free_mb < i.need_mb) { loopsWords.textContent = 'They need ' + sizeText(i.need_mb) + ' free, and ' + sizeText(i.free_mb) + ' is left.'; loopsBtn.disabled = false; return; }
+      await startStarter();
+    } catch { loopsWords.textContent = 'They could not be reached. Is there internet? Then try again.'; loopsBtn.disabled = false; }
+  }, 'phone-btn', { 'data-ui': 'phone.loops' });
+  const loopsCard = h('section', { class: 'phone-card', hidden: true, 'aria-label': 'Loops' }, h('div', { class: 'phone-row' }, loopsBtn), loopsWords);
+  getJson('/api/library?limit=1').then((r) => { loopsCard.hidden = (r.total || 0) > 3; }, () => {});
+  on('starter', (s) => {
+    if (!s || loopsCard.hidden) return;
+    if (s.state === 'running') loopsWords.textContent = 'Getting the loops: ' + sizeText(s.got_mb || 0) + (s.mb ? ' of ' + sizeText(s.mb) : '');
+    else if (s.state === 'done') loopsWords.textContent = 'The loops are here. Press PLAY A SHOW.';
+    else if (s.state === 'failed') { loopsWords.textContent = 'The download stopped. What has arrived is kept; try again.'; loopsBtn.disabled = false; }
+  });
+
+  const mapBtn = btn('MAP THE WALL', openTouchMap, 'phone-btn phone-map', { 'data-ui': 'phone.map', title: 'Fit the picture onto walls, doors and boxes by touch.' });
+  // The two things a new tablet is for, before the grid of clips (which starts empty).
+  const playBtn = btn('PLAY A SHOW', () => cmd({ cmd: 'showpilot', on: !(S.live && S.live.showpilot && S.live.showpilot.on) }), 'phone-btn phone-map', { 'data-ui': 'phone.play', 'aria-pressed': 'false', title: 'EntheoLoom chooses the loops and changes them with the music, until you stop it.' });
+  on('live', (l) => {
+    const playing = !!(l && l.showpilot && l.showpilot.on), t = playing ? 'STOP THE SHOW' : 'PLAY A SHOW';
+    if (playBtn.textContent !== t) { playBtn.textContent = t; playBtn.classList.toggle('on', playing); playBtn.setAttribute('aria-pressed', String(playing)); }
+  });
+  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, wallPhoto.card, h('div', { class: 'phone-row phone-two' }, playBtn, mapBtn), linesBtn, loopsCard, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
 
   // ---------------------------------------------------------------- structure & live painting
   let lastStructSig = '';

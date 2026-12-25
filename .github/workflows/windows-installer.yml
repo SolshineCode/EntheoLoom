@@ -57,6 +57,15 @@ jobs:
           retention-days: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
+          name: EntheoLoom-Tablet
+          path: |
+            dist/EntheoLoom-Tablet-*.zip
+            dist/EntheoLoom-Tablet-*.zip.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
           name: try-setup
           path: installer/windows/try_setup.py
           retention-days: 7
@@ -138,6 +147,46 @@ jobs:
         if: always()
         with:
           name: try-it-pictures
+          path: shots
+          retention-days: 30
+
+  # The zip for a small tablet, on a machine that has Python only for this script: unpack, start, map by touch, the speed test.
+  tablet:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: installer/windows/try_tablet.py
+          sparse-checkout-cone-mode: false
+          path: kit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: EntheoLoom-Tablet
+          path: zip
+      - name: Fetch what the test needs
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary :all: playwright==1.65.2
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z -OutFile mesa.7z
+          if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne 'C84F03AB5732298821E9D72C9D459F5301A1F1A98CE9A195F0E5FABFC8056D08') { throw 'mesa: wrong SHA-256' }
+          7z x mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll | Out-Null
+      - name: A screen as large as a projector's picture
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Continue
+          Get-DisplayResolution
+          exit 0
+      - name: Use it as a person would
+        shell: cmd
+        run: |
+          for %%f in (zip\EntheoLoom-Tablet-*.zip) do python kit\installer\windows\try_tablet.py "%%f" --shots shots --mesa mesa\x64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: tablet-pictures
           path: shots
           retention-days: 30
 
