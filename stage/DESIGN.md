@@ -1262,7 +1262,7 @@ column brings it along; the command `room_go` (`{look, unit?, transition?}`) lau
 the transition. `State.change` dims the old look, the engine sets the controls at the darkest moment (no undo step, like the launch) and the new one comes up. Meanwhile the wall keeps what the controls said when it began (`State.wall`); it has a drawer and a
 sampler of its own (`wallover`), so it lies over any look, and what it hides completely is not drawn.
 
-**Ready-made wall looks** (`stage/mapping/wall_looks.py`; no graphics). One word sets the whole Room look: `eye`, `mandala`, `mandala_hands`, `sanctuary`, `two_lamps`, `off`. Each names EVERY control of the Room look, those it does not care about with their default, and lets go of a gesture the hands held; so the
+**Ready-made wall looks** (`stage/mapping/wall_looks.py`; no graphics). One word sets the whole Room look: `eye`, `mandala`, `mandala_hands`, `sanctuary`, `off`. Each names EVERY control of the Room look, those it does not care about with their default, and lets go of a gesture the hands held; so the
 result never depends on what was there before (hands, shape, pattern, looks on things, hands that play). Only the place people sit at is left alone. `wall_look {name, unit?, transition?}` is `room_go` with the look `{ready: name}`: it waits for its beat, the old look dims, the controls are set at the darkest moment
 and the new one rises, over 4 beats (`walltrans.LOOK`). It dims, and does not come behind the wall of blocks like `room_go`, because that wall stops the picture for more than a second when it is first made; `transition` can still name it. Like every launch it is no undo step: a command of the model is one step for each
 control, so an undo would bring back one of sixty. `{ready: name, room_...: number}` is a Room look like any other, so a column can carry it (`column_set`, `room`). `packet()["wall_look"]` says which one is on, by the numbers: "" once a person has moved a slider.
@@ -1279,7 +1279,7 @@ Sanctuary opens in the same surface. (The great eye and the cloth's thicker neon
 pilots and agents may neither start nor cue a look, except `off`.
 
 *Their numbers.* Eye and Sanctuary are as they were found by eye on a real wall by day, a dark cloth with sun behind it. The mandala is not: there it was tried with strength 2, `room_lift` 1 and four times the light, and its lines were white. In drawings `room_lift` turned out to be what whitens; with 0, strength 1
-and 2.5 the lines keep their colour. Not yet judged on a wall, nor is Two lamps.
+and 2.5 the lines keep their colour. Not yet judged on a wall.
 
 *Flashing*, measured off screen on a mapped real room: 30 s at 60 pictures a second, 120 bpm with a kick on every beat, the flash limiter off. A swing is a quarter of the picture going up or down by a tenth of full light within 0.2 s; more than 6 in any second is too much. The second number takes the same rule to
 every window a third of the picture wide and high, where a single patch shows that the whole picture hides.
@@ -1290,7 +1290,6 @@ every window a third of the picture wide and high, where a single patch shows th
 | Mandala | 0 | 2 |
 | Mandala with hands | 4 | 6 |
 | Sanctuary | 0 | 0 |
-| Two lamps | 0 | 1 |
 | Mandala with hands, and the hands play (`room_play` 1): no ready look | 5 | 11 |
 | the same at strength 2, `room_lift` 1 and four times the light | **10** | **14** |
 

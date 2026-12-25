@@ -23,11 +23,11 @@ room_values = lambda e: {k: base(e, k) for k in R.NAMES if k not in R.PLACE}
 # ------------------------------------------------------------------ the looks themselves
 
 def test_every_look_has_words_and_names_every_control_so_that_nothing_is_left_from_before():
-    assert W.NAMES == ("eye", "mandala", "mandala_hands", "sanctuary", "two_lamps", "off")
+    assert W.NAMES == ("eye", "mandala", "mandala_hands", "sanctuary", "off")
     span = {c[0]: c[1:3] for c in R.CONTROLS}
     for n in W.NAMES:
         look = W.LOOKS[n]
-        assert look.label and look.says.endswith(".") and "\n" not in look.says
+        assert look.hint and look.label and look.says.endswith(".") and "\n" not in look.says
         v = W.values(n)
         assert set(v) == set(R.NAMES) - set(R.PLACE), "all of them, but not where people sit"
         assert all(span[k][0] <= x <= span[k][1] for k, x in v.items())
@@ -65,7 +65,7 @@ def test_a_room_look_may_be_a_ready_one_with_changes():
 
 def test_one_word_and_the_result_never_depends_on_what_was_there(env):  # noqa: F811
     after = {}
-    for order in (("eye", "mandala_hands", "sanctuary", "mandala", "two_lamps"), ("two_lamps", "mandala", "eye", "sanctuary", "mandala_hands")):
+    for order in (("eye", "mandala_hands", "sanctuary", "mandala"), ("mandala", "eye", "sanctuary", "mandala_hands")):
         send(env, *[dict(cmd="set", path="comp/" + k, value=v) for k, v in dict(room_shape=2, room_pattern=3, room_things=1, room_play=1, room_vx=0.4, room_seen=1).items()], frames=2)
         for n in order:
             send(env, dict(cmd="wall_look", name=n, unit="now", transition=CUT), frames=3)
@@ -214,7 +214,7 @@ def test_the_small_local_model_is_offered_each_look_as_a_whole_command_to_cue(en
     offered = [c for c in commands(text(target="next")) if c["cmd"] in ("wall_look", "cue_look")]
     assert offered == [dict(cmd="cue_look", name=n) for n in W.NAMES], "one line a look, only as a cue"
     assert all(A.next_refusal(A.check_command(c)) == "" for c in commands(text(target="next")))
-    assert "GO" in [l for l in text(target="next").splitlines() if '"cue_look"' in l][0]
+    assert "until the operator presses GO" in text(target="next") and '"commands":[{"cmd":"cue_look","name":"eye"}]' in text(target="next"), "and one is worked out as an example"
     live = [c for c in commands(text(target="live")) if c["cmd"] in ("wall_look", "cue_look")]
     assert live == [dict(cmd="wall_look", name=n) for n in W.NAMES]
 
