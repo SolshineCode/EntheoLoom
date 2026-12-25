@@ -374,6 +374,10 @@ _MEAN = {
     "mirror": "mirror alternate copies (0 or 1)", "rotate": "turn per frame", "rings": "rings outward", "parts": "mirrored slices round",
     "roundness": "1 circle, 0 frame-shaped", "spill": "greys what is left near the key colour", "shift": "cycles the colours round",
     "near": "nearest depth included (1 = nearest)", "far": "farthest depth included (0 = farthest)",
+    "hit": "a rise is a hit, as big as the rise (drive it with a drum or a note)", "strength": "how hard a hit pushes",
+    "where": "place of the hit: 0 low left, 0.5 middle, 1 high right (drive it with the pitch)", "stream": "steady flow from that place (a held note)",
+    "stir": "how much it is moved about (loudness)", "thickness": "how thick or deep it is", "settle": "how soon it comes to rest",
+    "symmetry": "1 free, 2..12 a mandala of so many slices", "shine": "gloss on the water", "pieces": "0 melts like ink, else rows of splinters",
     "infinite_zoom.amount": "how long the copies last", "infinite_zoom.zoom": "how fast copies shrink in (negative: grow)",
     "blur.radius": "blur size", "blur_radial.amount": "streak length toward the centre", "blur_dir.amount": "streak length",
 }
@@ -421,11 +425,13 @@ _EFFECT_WHAT = {
     "infinite_zoom": "copies of itself shrinking into the centre", "kaleido_polar": "the picture wrapped into rings and slices",
     "vignette": "darkens the edges", "duotone": "two colours from dark to light", "chroma_key": "makes one colour see-through",
     "palette": "brightness mapped to up to five colours",
+    "ripples": "water over the picture: hits make rings that bend it", "apart": "the picture flies apart on hits and gathers again exactly",
 }
 _GEN_WHAT = {
     "solid": "one colour", "gradient": "two-colour linear gradient", "radial": "two-colour radial gradient", "noise": "moving fractal noise",
     "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
     "starfield": "stars flying past", "spectrum": "the sound's bands as bars or a line",
+    "liquid": "glossy marbled ink, a live fluid: a rise of hit pushes it, stream feeds it", "smoke": "lit neon smoke, a live fluid, played like liquid",
     "text": "words (slot_text); align 0 left 1 centre 2 right; anim 0 none 1 ticker 2 scroll 3 typewriter 4 words on beat 5 one word 6 fade",
     "ascend_portal": "crystalline fractal portal tunnel", "glass_torus": "3D iridescent glass sphere torus",
     "hilbert_torus": "recursive Hilbert ribbon torus", "twirl_tunnel": "spiraling neon filament vortex tunnel",

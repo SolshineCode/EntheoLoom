@@ -206,3 +206,15 @@ def test_capability_gate_reflects_opt_in_audio_input_while_keeping_camera_blocke
     assert f_opt["microphone"]["state"] == lg.ON
     assert f_opt["microphone"]["cost"] == lg.LIVE_OK
     assert f_opt["camera"]["state"] == lg.OFF
+
+
+def test_live_fluids_run_in_lean_mode_with_a_budget_and_a_step_down_order():
+    for preset in ("venue11", "lean-generic"):
+        g = lg.CapabilityGate(lp.get_preset(preset))
+        for e in [g.classify_generator(n) for n in ("liquid", "smoke")] + [g.classify_effect(n) for n in ("ripples", "apart")]:
+            assert (e.cost, e.state, e.degraded_to) == (lg.LIVE_OK, lg.DEGRADED, "flow-lean") and "steps down" in e.reason
+    assert lg.LEAN_FLOW_ORDER == ("lean", "lean-light", "lean-least")
+    slow = lg.CapabilityGate(lp.get_preset("venue11"), measured_ms={"gen:liquid": 7.5, "gen:smoke": 9.0})
+    assert slow.classify_generator("liquid").cost == lg.LIVE_OK          # its budget is 8 ms, not a single pass's 5.5
+    assert slow.classify_generator("smoke").cost == lg.BAKED_ONLY
+    assert lg.CapabilityGate(lp.get_preset("off")).classify_generator("liquid").state == lg.ON

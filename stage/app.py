@@ -1033,6 +1033,7 @@ class GlfwBackend:
                                 ctx, lean=lean_gate)
             comp = Compositor(ctx, cache, size=window.size, resolve_path=resolve_path,
                               flash_limit=bool(getattr(args, "flash_limit_start", False)), lean=lean_gate)
+            comp.watch_speed(getattr(getattr(lean_gate, "profile", None), "active", False))
             if preview_on:
                 preview_tex = ctx.texture(PREVIEW_SIZE, 4)
                 preview_fbo = ctx.framebuffer([preview_tex])
