@@ -61,8 +61,15 @@ class Instance:
     def __init__(self, kind, tier):
         self.kind, self.tier, self.buf, self.key = kind, tier, None, None
         self.hits, self.time, self.gov, self.wall, self.seen = _fl.Hits(), 0.0, None, None, 0.0
+        self.finger = None
         self.rest, self.cells, self.clock = 0.0, None, None          # how long nothing has happened; the pieces; the water's steps
         self.drops, self.rain_t, self.rain_n = [], 0.0, 0             # [place, size, age] of what fell into it
+
+    def glide(self, where, x, y, asp, dt):
+        """Where the stream comes from, and its colour's place: it slides there like a finger, it does not jump."""
+        now, k = (where, x, y), 1.0 - math.exp(-dt / 0.2)
+        self.finger = now if self.finger is None else tuple(a + (b - a) * k for a, b in zip(self.finger, now))
+        return _fl.place(*self.finger, asp), self.finger[0]
 
     def nbytes(self):
         return self.buf.nbytes if self.buf is not None else 0
@@ -174,8 +181,9 @@ class Flow:
         ink = _cells(min(t.dye_rows, max(size[1], 90)), asp)
         vel = _cells(min(t.vel_rows, ink[1]), asp)
         for n, s, c in (("V", vel, 2), ("P", vel, 4), ("D", ink, 4), ("L", _cells(t.light_rows, asp), 4)):
-            b.add(n + "0", s, c, dt)
-            b.add(n + "1", s, c, dt)
+            fine = "f4" if n == "D" and inst.tier < 2 and inst.kind == "liquid" and dt == "f2" else dt     # half floats show as grain in the gloss
+            b.add(n + "0", s, c, fine)
+            b.add(n + "1", s, c, fine)
         b.add("B", _cells(270, asp), 4, dt)
         inst.buf, inst.key = b, key
         self.run("base", b.fbo["B"], (), asp=asp, sym=sym, seed=0.0, kind=0.0 if inst.kind == "liquid" else 1.0)
@@ -223,7 +231,7 @@ class Flow:
             b.swap("L0", "L1")
 
     def ink(self, st, kind, vals, size, dt, now, advance=True):
-        """Move `liquid` or `smoke` on by dt seconds. Returns (ink, light, velocity texture, ink size), or None."""
+        """Move `liquid` or `smoke` on by dt seconds. Returns (ink, light, velocity texture, the picture's uniforms), or None."""
         inst = self.instance(st, kind, size, dt, now)
         if inst is None:
             return None
@@ -233,6 +241,8 @@ class Flow:
         if self.dtype is not None and advance:
             pos = _fl.fold(_fl.place(vals["where"], vals["x"], vals["y"], asp), sym)
             evs = inst.hits.step(vals["hit"], vals["strength"], pos, dt, hue=vals["where"])
+            pos, slid = inst.glide(vals["where"], vals["x"], vals["y"], asp, dt)
+            pos = _fl.fold(pos, sym)
             n, step = _fl.steps(dt)
             inst.rest = 0.0 if evs or vals["stream"] > 0.0 else inst.rest + dt
             awake = math.exp(-inst.rest / 1.5)                    # swirls are kept sharp while it is played, and fade in silence
@@ -241,11 +251,12 @@ class Flow:
             ang += 0.35 * math.sin(inst.time * 0.9)
             for _ in range(n):
                 inst.time += step
-                ev = self._pack(evs, 1.0 / n)
+                few = 1.0 / (1.0 + 0.08 * sym)                    # a mandala shows every hit many times: each is smaller, or it would flicker
+                ev = self._pack(evs, 1.0 / n, near=0.17 * few, more=0.20 * few)
                 ev.update(jet=(pos[0], pos[1], 14.0 * stream * math.cos(ang), 14.0 * stream * math.sin(ang)),
-                          jet_hue=_hue(vals["where"], 2.0 * math.sin(0.3 * inst.time)))
+                          jet_width=0.13 * few, jet_hue=_hue(slid, 2.0 * math.sin(0.3 * inst.time)))
                 self._solve(inst, asp, sym, step, ev, drag=0.30 + 2.6 * settle * settle, confine=(7.0 if smoke else 3.0) * (0.05 + vals["stir"] + 0.4 * awake),
-                            stir=0.02 + 1.1 * vals["stir"] ** 1.5 / (1.0 + 0.3 * inst.hits.tired), buoy=0.10 + 0.20 * awake if smoke else 0.0)
+                            stir=0.015 + 1.0 * vals["stir"] ** 1.5 / (1.0 + 0.3 * inst.hits.tired), buoy=0.10 + 0.20 * awake if smoke else 0.0)
                 self.run("ink_" + kind, b.fbo["D1"], (b.tex["D0"], b.tex["V0"], b.tex["B"]), asp=asp, sym=sym, dt=step,
                          size=tuple(float(x) for x in b.tex["D0"].size), rest=0.05 + 0.5 * settle * settle, stream_ink=stream,
                          grid=tuple(float(x) for x in b.tex["V0"].size),
@@ -253,7 +264,7 @@ class Flow:
                 b.swap("D0", "D1")
             if n:
                 self._light(inst, asp)
-        return b.tex["D0"], b.tex["L0"], b.tex["V0"], tuple(float(x) for x in b.tex["D0"].size)
+        return b.tex["D0"], b.tex["L0"], b.tex["V0"], dict(ink_size=tuple(float(x) for x in b.tex["D0"].size), cheap=1.0 if inst.tier >= 3 else 0.0)
 
     # ---- ripples and apart: they bend the picture under them
     def bend(self, st, kind, vals, src, scratch, size, dt, now, advance=True):
@@ -281,6 +292,7 @@ class Flow:
                 return None
             if inst.key is None and not busy:
                 return None
+            pos = inst.glide(vals["where"], vals["x"], vals["y"], asp, dt)[0]
             (self._ripple if kind == "ripples" else self._part)(inst, vals, size, asp, pos, evs, dt)
         if inst.buf is None:
             return None

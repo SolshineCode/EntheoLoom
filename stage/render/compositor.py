@@ -1439,7 +1439,8 @@ class Compositor:
                 self._notes["flow_full"] += 1
                 return 0
             textures = ((0, got[0]), (1, got[1]), (2, got[2]))
-            s(prog, "ink_size", got[3])
+            for k, v in got[3].items():
+                s(prog, k, v)
         if gname == _fx.MODEL_BANK:                   # a 3D model: drawn with depth first, then placed like a generator
             wob = vals["wobble"] * _models.WOBBLE_MAX * math.sin(math.pi * st.get("beat", 0.0))
             beat = st.get("beat", 0.0)

@@ -183,12 +183,12 @@ def reads(kind, tier, size):
     px = lambda rows: rows * rows * a / 1e6                                                       # noqa: E731
     dye_rows = min(t.dye_rows, size[1])
     out = size[0] * size[1] / 1e6
-    solver = px(t.vel_rows) * (7 + 5 + 5 * t.rounds + 5)
+    solver = px(t.vel_rows) * (8 + 5 + 5 * t.rounds + 9)
     if kind in ("liquid", "smoke"):
-        return solver + px(dye_rows) * ((5 if t.sharp else 1) + 4) + px(t.light_rows) * 24 + out * 9
-    if kind == "ripples":
-        return px(t.wave_rows) * 5 * 4 + out * 6
-    return solver * 0.4 + out * 3
+        return solver + px(dye_rows) * {0: 4, 1: 8, 2: 11}[t.sharp] + px(t.light_rows) * 19 + out * (10 if tier >= 3 else 12)
+    if kind == "ripples":                                 # about four steps of the water a frame
+        return px(t.wave_rows) * (5 * 4 + 5) + out * (7 if tier < 2 else 5)
+    return solver * 0.25 + out * 3
 
 
 class Governor:

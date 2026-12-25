@@ -160,3 +160,32 @@ def test_the_ready_made_sound_drivers_are_valid(owner):
     for c in cmds:
         assert c["cmd"] == "driver_add" and c["path"].startswith(base + "/") and c["path"].rsplit("/", 1)[1] in names
         assert dr.validate(c["spec"])
+
+
+def test_a_show_plays_them_like_any_control_and_each_launch_is_told_apart(tmp_path):
+    from stage import engine
+    from stage.clock import Clock
+    t = [1000.0]
+    (tmp_path / "lib").mkdir()
+    eng = engine.Engine(tmp_path / "lib", tmp_path / "state", clock=Clock(bpm=120.0, now=lambda: t[0]), now=lambda: t[0])
+
+    def send(*cmds):
+        for c in cmds:
+            eng.submit(c)
+        for _ in range(4):
+            t[0] += 1 / 60
+            plan = eng.frame(1 / 60)
+        return [d for lay in plan["layers"] for d in lay["draws"]]
+    try:
+        launch = dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now")
+        send(dict(cmd="slot_from_generator", deck=0, layer=0, column=0, generator="liquid"),
+             dict(cmd="slot_gen_preset", deck=0, layer=0, column=0, preset="Liquid mandala"),
+             *fl.sound_drivers("clip/0/0/0/gen", "liquid"),
+             dict(cmd="fx_add", target="layer/0", type="ripples"), *fl.sound_drivers("layer/0/fx/0", "ripples"))
+        first = send(launch)[-1]
+        assert first["clip_id"] == "gen:liquid" and first["gen"]["symmetry"] == 6
+        assert set(first["gen"]) == {p.name for p in fx.GENERATORS["liquid"]["params"]}
+        assert send(launch)[-1]["launch"] != first["launch"]
+        assert eng.live()["errors"] == []
+    finally:
+        eng.close()

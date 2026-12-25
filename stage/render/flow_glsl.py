@@ -54,7 +54,7 @@ uniform int n_ev;
 uniform vec4 ev[6];                                  // place (in the first slice), this step's push, radius
 uniform vec4 evp[6];                                 // its angle, how many jets, its colour, this step's swelling
 uniform vec4 jet;                                    // the stream: place, direction times amount
-uniform float jet_hue;
+uniform float jet_hue, jet_width;
 """
 
 VEL = FLOW + STIR + EVENTS + """
@@ -265,7 +265,7 @@ void main() {
         if (i >= n_ev) break;
         float r = length(p - ev[i].xy) / (ev[i].w * 1.15);
         if (r > 1.0) continue;
-        float m = smoothstep(1.0, 0.72, r) * (1.0 - exp(-5.0 * ev[i].z));
+        float m = smoothstep(1.0, 0.72, r) * (1.0 - exp(-3.2 * ev[i].z));
         d.r = mix(d.r, evp[i].z * 2.4 + 1.0 * r, m);                                 // rings, as a drop of ink on water makes them
         d.g = mix(d.g, evp[i].z * 2.4 + 0.9 + 0.8 * (1.0 - r), m);
         d.b = mix(d.b, 1.0, m);
@@ -273,7 +273,7 @@ void main() {
     }
     if (stream_ink > 0.0) {
         vec2 e = p - jet.xy;
-        float r = length(e) / 0.13;
+        float r = length(e) / jet_width;
         float m = smoothstep(1.0, 0.5, r) * (1.0 - exp(-7.0 * stream_ink * dt));
         d.r = mix(d.r, jet_hue * 2.4 + 1.1 * r, m);
         d.g = mix(d.g, jet_hue * 2.4 + 1.2, m);
@@ -301,7 +301,7 @@ void main() {
     }
     if (stream_ink > 0.0) {
         vec2 e = p - jet.xy;
-        float m = exp(-dot(e, e) / 0.006) * 5.0 * stream_ink * dt;
+        float m = exp(-dot(e, e) / (0.35 * jet_width * jet_width)) * 5.0 * stream_ink * dt;
         d += vec4(spectrum(jet_hue + 6.0 * length(e)) * 1.1, 1.0) * m;
     }
     d *= min(1.0, mix(1.0, 1.7 / max(d.a, 1.0e-3), smoothstep(1.7, 2.6, d.a)));
@@ -381,6 +381,7 @@ uniform sampler2D aux;                               // the small light picture
 uniform sampler2D aux2;                              // the velocity
 uniform float u_thickness, u_color, u_symmetry;
 uniform vec2 ink_size;
+uniform float cheap;                                 // 1: two reads fewer (the lowest sizes)
 """ + INKS + HUE + """
 float stand(vec4 d) {                                 // how high the surface stands: the ink's body, and a bead along every bright band
     return 0.50 * d.b + 0.15 * (0.5 - 0.5 * cos(d.r * 2.0 * TAU));
@@ -392,23 +393,25 @@ vec3 room(vec3 r) {                                   // what the gloss mirrors:
 }
 vec3 generate(vec2 q) {
 """ + _FOLD + """
-    vec2 t = from_q(q), e = 1.25 / ink_size;
+    float wide = ink_size.y > 700.0 ? 2.6 : 1.25;                                    // over a fine ink the slope is taken wider: no grain in the gloss
+    vec2 t = from_q(q), e = wide / ink_size;
+    float per = 1.25 / wide;
     vec4 d = texture(src, t);
     vec4 l = texture(src, t - vec2(e.x, 0.0)), r = texture(src, t + vec2(e.x, 0.0));
     vec4 b = texture(src, t - vec2(0.0, e.y)), u = texture(src, t + vec2(0.0, e.y));
-    vec2 es = e * 5.0;
+    vec2 es = vec2(1.0 / aspect, 1.0) * 0.0062;
     vec4 g = texture(aux, t);
-    vec2 big = vec2(texture(aux, t + vec2(es.x, 0.0)).a - texture(aux, t - vec2(es.x, 0.0)).a,
-                    texture(aux, t + vec2(0.0, es.y)).a - texture(aux, t - vec2(0.0, es.y)).a);
-    float thin = length(vec2(r.r - l.r, u.r - b.r));                                 // how much colour changes within two cells
+    vec2 ahead = vec2(texture(aux, t + vec2(es.x, 0.0)).a, texture(aux, t + vec2(0.0, es.y)).a), big = 2.0 * (ahead - g.a);
+    if (cheap < 0.5) big = ahead - vec2(texture(aux, t - vec2(es.x, 0.0)).a, texture(aux, t - vec2(0.0, es.y)).a);
+    float thin = length(vec2(r.r - l.r, u.r - b.r)) * per;                                 // how much colour changes within two cells
     float fine = clamp(1.5 - 9.0 * thin, 0.0, 1.0);                                   // bands thinner than the grid give no relief ...
     float melt = 0.8 * smoothstep(0.06, 0.32, thin);                                  // ... and run together into one colour.
     // bands that rush past a place blur there, as they would for an eye or a camera: without this a wild flow flickers
-    float rush = abs(dot(texture(aux2, t).xy, vec2(r.r - l.r, u.r - b.r))) * ink_size.y * 0.4;       // bands a second
+    float rush = abs(dot(texture(aux2, t).xy, vec2(r.r - l.r, u.r - b.r))) * ink_size.y * 0.4 * per; // bands a second
     float blur = smoothstep(0.4, 2.0, rush);
     fine *= 1.0 - 0.8 * blur;
-    float k = ink_size.y * 0.055 * u_thickness;
-    vec2 s = vec2(stand(r) - stand(l), stand(u) - stand(b)) * k * fine + big * k * 0.40;
+    float k = ink_size.y * 0.055 * u_thickness * per;
+    vec2 s = vec2(stand(r) - stand(l), stand(u) - stand(b)) * k * fine + big * 17.0 * u_thickness;
     s = back * s;
     s /= 1.0 + 0.35 * length(s);
     vec3 n = normalize(vec3(-s, 1.0));
@@ -436,19 +439,20 @@ uniform sampler2D src;                               // the smoke
 uniform sampler2D aux;                               // the small light picture
 uniform float u_thickness, u_color, u_symmetry;
 uniform vec2 ink_size;
+uniform float cheap;                                 // 1: two reads fewer (the lowest sizes)
 """ + HUE + """
 vec3 generate(vec2 q) {
     vec2 q0 = q;
 """ + _FOLD + """
-    vec2 t = from_q(q), e = 2.5 / ink_size, es = 14.0 / ink_size;
+    vec2 t = from_q(q), e = 2.5 / ink_size, es = vec2(1.0 / aspect, 1.0) * 0.013;
     vec4 d = texture(src, t), g = texture(aux, t);
     vec2 fine = vec2(texture(src, t + vec2(e.x, 0.0)).a - texture(src, t - vec2(e.x, 0.0)).a,
                      texture(src, t + vec2(0.0, e.y)).a - texture(src, t - vec2(0.0, e.y)).a);
-    vec4 r = texture(aux, t + vec2(es.x, 0.0)), l = texture(aux, t - vec2(es.x, 0.0));
-    vec4 u = texture(aux, t + vec2(0.0, es.y)), b = texture(aux, t - vec2(0.0, es.y));
     const vec3 one = vec3(0.6);
-    vec2 big = vec2(dot(r.rgb - l.rgb, one), dot(u.rgb - b.rgb, one));
-    vec2 s = back * (big * ink_size.y * 0.0110 + fine * ink_size.y * 0.0040);
+    float body = dot(g.rgb, one);
+    vec2 ahead = vec2(dot(texture(aux, t + vec2(es.x, 0.0)).rgb, one), dot(texture(aux, t + vec2(0.0, es.y)).rgb, one)), big = 2.0 * (ahead - body);
+    if (cheap < 0.5) big = ahead - vec2(dot(texture(aux, t - vec2(es.x, 0.0)).rgb, one), dot(texture(aux, t - vec2(0.0, es.y)).rgb, one));
+    vec2 s = back * (big * 11.9 + fine * ink_size.y * 0.0040);
     s /= 1.0 + 0.5 * length(s);
     vec3 n = normalize(vec3(-s, 0.7));
     vec3 c = d.rgb / max(max(d.r, max(d.g, d.b)), 0.02);                                 // the pure colour, however thick it is

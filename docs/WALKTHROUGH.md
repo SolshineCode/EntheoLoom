@@ -1230,6 +1230,13 @@ preset buttons.
 Hyper Cube and Fractal Temple are heavy. Try them with your other layers before a show, and watch the frame rate on
 the OUTPUT monitor.
 
+### Liquid and smoke: scenes you play
+
+**Liquid** and **Smoke** flow by themselves and answer to a player. Put one into a cell, launch it, then press **Sound** on **hit** and choose the kick,
+or learn a MIDI pad to it: every rise is a hit. Give **where** the pitch, **stream** a held note and **stir** the loudness. **symmetry** 6 makes a mandala of it.
+Under effects, **Ripples** puts water over any clip and **Apart and together** breaks it to splinters that find their way back. All controls:
+[FLOW_SCENES.md](FLOW_SCENES.md).
+
 ### Text: names, titles and tickers
 
 **The quick way.** Press **Text** under GO, type a name or a title (several lines are fine), pick a style and press

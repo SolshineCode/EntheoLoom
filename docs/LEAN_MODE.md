@@ -161,7 +161,8 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **Heavy transitions** (`morph`, `soup`, `dive`) | **DEGRADED** (`-> fade`) | `live-ok` | Degrade cleanly to crossfade (`fade`) live; bake with `entheoloom bake morph` when you want true morphs. |
 | **Heavy post-FX** (`glow`, `blur`, `blur_dir`, `blur_radial`, `fly_torus`, `trails`, `infinite_zoom`, `kaleido_polar`) | **OFF** | `baked-only` | Blocked live; bake into a loop or pick a `baked` library clip. |
 | **Heavy procedural 3D scenes** (`ascend_portal`, `glass_torus`, `hilbert_torus`, `twirl_tunnel`, `sacred_lotus`, `hyper_cube`, `plasma_nebula`, `fractal_temple`) | **OFF** | `baked-only` | Blocked live; capability gate links matching `baked`-tagged library loops. |
-| **Live smoke / particle effects** | **OFF** | `baked-only` | Use pre-baked particle/smoke Hap loops. |
+| **Live fluids** (generators `liquid`, `smoke`; effects `ripples`, `apart`) | **DEGRADED** (`-> flow-lean`) | `live-ok` | Small fields, budget 8 ms each (estimated, not measured on the tablet); step down by themselves: `lean`, `lean-light`, `lean-least`. See [FLOW_SCENES.md](FLOW_SCENES.md). |
+| **Other live smoke / particle effects** (morph smoke) | **OFF** | `baked-only` | Use pre-baked particle/smoke Hap loops. |
 | **Oversized clips / un-decimatable models** (> 400k source tris or over clip VRAM cap) | **OFF** | `baked-only` | Gate reports exact reason + baked alternative; `BakeQueue` refuses over-budget bakes before rendering. |
 | **Relief / bump skins** | **OFF** (`flat-skin`) | `unavailable` | Forced flat (`relief = 0.0`) to save iGPU fillrate. |
 | **Depth selections & depth maps** | **OFF** (`-> all`) | `unavailable` | Degrades to `all` selection to save depth-map VRAM. |

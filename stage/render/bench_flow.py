@@ -2,7 +2,7 @@
 not part of the show; no window). Times are the graphics card's own (timer queries), median of the frames after a warm-up, and hold a
 whole frame of the compositor less an empty one.
 
-Run from the repo root: `python -m stage.render.bench_flow [--frames N] [--compute]`."""
+Run from the repo root: `python -m stage.render.bench_flow [--frames N] [--lean] [--compute]`."""
 import argparse
 import statistics
 import sys
@@ -33,10 +33,28 @@ class NoClips:
         return None
 
 
-def timed(ctx, fn, frames, warm=30):
+class Load:
+    """A few milliseconds of other work before every measured frame. A nearly idle card drops its clock, and then the same work took
+    anything from one to three times as long."""
+
+    def __init__(self, ctx):
+        self.p = ctx.program(vertex_shader=sh.VERTEX, fragment_shader=sh.fragment(
+            "uniform float k; void main() { float a = uv.x + k; for (int i = 0; i < 220; i++) a = sin(a * 1.7 + uv.y); frag = vec4(a); }"))
+        self.v, self.f = ctx.vertex_array(self.p, []), ctx.framebuffer([ctx.texture((1280, 720), 4)])
+
+    def run(self, i):
+        self.f.use()
+        self.p["k"].value = i * 0.01
+        for _ in range(4):
+            self.v.render(moderngl.TRIANGLES, vertices=3)
+
+
+def timed(ctx, fn, frames, warm=30, load=None):
     """Median and 95th percentile in ms of what fn(i) makes the graphics card do. Every frame is waited for: no queue builds up."""
     out = []
     for i in range(frames + warm):
+        if load is not None:
+            load.run(i)
         q = ctx.query(time=True)
         with q:
             fn(i)
@@ -55,9 +73,10 @@ def layers(name, vals, i, fps):
     return [dict(layer=0, uid="b", blend="add", opacity=1.0, selection=None, effects=[], draws=[d])]
 
 
-def scenes(ctx, frames):
+def scenes(ctx, frames, runs):
+    load = Load(ctx)
     print("live fluids: median / 95th percentile, ms of GPU time a frame (a frame with only `rings` taken off); million texture reads a frame")
-    for lean, size, fps in RUNS:
+    for lean, size, fps in runs:
         fbo = ctx.framebuffer([ctx.texture(size, 4)])
         first = fl.first_tier(lean, size[1])
         for tier in range(first, len(fl.TIERS) if lean else first + 1):
@@ -67,7 +86,7 @@ def scenes(ctx, frames):
                 keep, fl.first_tier = fl.first_tier, lambda *_a, t=tier: t
                 try:
                     m, p = timed(ctx, lambda i: comp.render(dict(beat=i / fps * 2, bpm=120.0, dt=1 / fps, master=1.0, preview=[],
-                                                                 layers=layers(name, vals, i, fps)), fbo, dt=1 / fps), frames)
+                                                                 layers=layers(name, vals, i, fps)), fbo, dt=1 / fps), frames, load=load)
                 finally:
                     fl.first_tier = keep
                     st = comp.stats()
@@ -110,6 +129,7 @@ def compute(ctx, frames):
     if ctx.version_code < 430:
         print("no compute shaders in this context")
         return
+    load = Load(ctx)
     print("the same work as passes and as compute shaders (median ms)")
     for grid, ink, rounds in (((256, 144), (1920, 1080), 14), ((128, 72), (640, 360), 8)):
         P = [ctx.texture(grid, 4, dtype="f2") for _ in range(2)]
@@ -152,7 +172,7 @@ def compute(ctx, frames):
             D[1 - i % 2].bind_to_image(0, read=False, write=True)
             cc.run(-(-ink[0] // 8), -(-ink[1] // 8))
             ctx.memory_barrier()
-        a, b, c, d = (timed(ctx, f, frames)[0] for f in (press_pass, press_comp, carry_pass, carry_comp))
+        a, b, c, d = (timed(ctx, f, frames, load=load)[0] for f in (press_pass, press_comp, carry_pass, carry_comp))
         print(f"  pressure {grid[0]}x{grid[1]}, {rounds} rounds: passes {a:.3f}, compute {b:.3f};  ink {ink[0]}x{ink[1]}: pass {c:.3f}, compute {d:.3f}")
 
 
@@ -160,11 +180,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--frames", type=int, default=150)
     ap.add_argument("--compute", action="store_true", help="only the comparison with compute shaders")
+    ap.add_argument("--lean", action="store_true", help="only the Lean Mode sizes (on a tablet)")
     args = ap.parse_args()
     ctx = moderngl.create_standalone_context(require=330)
     print(ctx.info["GL_RENDERER"], ctx.info["GL_VERSION"])
     if not args.compute:
-        scenes(ctx, args.frames)
+        scenes(ctx, args.frames, [r for r in RUNS if r[0] or not args.lean])
+        return
+    ctx.release()
+    try:
+        ctx = moderngl.create_standalone_context(require=430)       # Stage's own window asks for 3.3, where there are none
+    except Exception as ex:                                         # noqa: BLE001
+        print("no compute shaders here:", ex)
+        return
     compute(ctx, args.frames)
 
 

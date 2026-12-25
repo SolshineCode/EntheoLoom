@@ -377,7 +377,7 @@ _MEAN = {
     "hit": "a rise is a hit, as big as the rise (drive it with a drum or a note)", "strength": "how hard a hit pushes",
     "where": "place of the hit: 0 low left, 0.5 middle, 1 high right (drive it with the pitch)", "stream": "steady flow from that place (a held note)",
     "stir": "how much it is moved about (loudness)", "thickness": "how thick or deep it is", "settle": "how soon it comes to rest",
-    "symmetry": "1 free, 2..12 a mandala of so many slices", "shine": "gloss on the water", "pieces": "0 melts like ink, else rows of splinters",
+    "symmetry": "1 free, else a mandala of so many slices", "color": "hue shift", "shine": "gloss on the water", "pieces": "0 melts like ink, else rows of splinters",
     "infinite_zoom.amount": "how long the copies last", "infinite_zoom.zoom": "how fast copies shrink in (negative: grow)",
     "blur.radius": "blur size", "blur_radial.amount": "streak length toward the centre", "blur_dir.amount": "streak length",
 }
@@ -1102,6 +1102,9 @@ def _fmt_param(p, scope):
     return f"{p.name} {_g(p.lo)}..{_g(p.hi)} (={_g(p.default)}{flags}){': ' + m if m else ''}"
 
 
+_PLAY = ("hit", "strength", "where", "x", "y", "stream", "stir", "settle")
+
+
 def _fmt_group(items, scope_of, what_of, compact=False):
     """One line per registry entry. compact (effects, generators): a 0..1 range is left out ("name (=d)"), a meaning
     is given only the first time it appears, mix is left out (every effect has it, said once), and r/g/b colour
@@ -1109,6 +1112,7 @@ def _fmt_group(items, scope_of, what_of, compact=False):
     lines, seen, seen_names = [], set(), set()
     for k, v in items.items():
         bits, colours = [], []
+        played = compact and v["params"] and v["params"][0].name == "hit"     # the live fluids share their playing controls, said once
         for p in v["params"]:
             if compact and p.name == "mix":
                 continue
@@ -1124,7 +1128,7 @@ def _fmt_group(items, scope_of, what_of, compact=False):
                 head, _, mean = t.partition(": ")
                 if p.lo == 0 and p.hi == 1:
                     head = head.replace(" 0..1 (", " (", 1)
-                t = head if not mean or mean in seen or (len(mean) > 40 and p.name in seen_names) else f"{head}: {mean}"
+                t = head if played and p.name in _PLAY or not mean or mean in seen or (len(mean) > 40 and p.name in seen_names) else f"{head}: {mean}"
                 seen_names.add(p.name)
                 seen.add(mean)
             bits.append(t)
@@ -1201,6 +1205,8 @@ def build_manual():
     add("Every effect also has mix (=1): how much of it is shown. A control with no range runs 0..1. rgb = three controls "
         "r g b 0..1 (with a prefix or number: dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
     L.extend(_fmt_group(_fx.EFFECTS, lambda k: k, effect_meaning, compact=True))
+    add("play controls (ripples, apart, gen:liquid, gen:smoke), 0..1: hit (a rise is a hit: drive it with a drum), strength, where (0 low left, 0.5 "
+        "middle, 1 high right: the pitch), x y (-1..1 shift it), stream (a held note), stir (loudness), settle (how soon calm)")
     gens = getattr(_fx, "GENERATORS", None)
     if isinstance(gens, dict) and "slot_from_generator" in h:
         add("")
