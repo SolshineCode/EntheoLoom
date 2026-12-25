@@ -195,3 +195,84 @@ def test_the_default_url_is_the_public_release():
 def test_starter_is_in_the_help(capsys):
     cli.main(["help"])
     assert "starter" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ further groups, each only when asked for
+
+def grouped(site, **kw):
+    """A pack with one ordinary clip and two groups; the manifest as this version writes it."""
+    url = site.add_pack({"plain": clip_zip("plain")}, **kw)
+    path = url[len(site.base):]
+    m = json.loads(site.files[path])
+    m["groups"] = []
+    for gid, slugs, lean in (("depth", ["deep-a", "deep-b"], False), ("depth-small", ["deep-a-small"], True)):
+        clips = []
+        for s in slugs:
+            data = clip_zip(s)
+            site.files[f"/{s}.zip"] = data
+            clips.append(dict(slug=s, file=f"{s}.zip", bytes=len(data), sha256=hashlib.sha256(data).hexdigest(), tags=["depth"], source="stage.bake"))
+        m["groups"].append(dict(id=gid, title="Depth and figures", words="blocks and hands", lean=lean, clips=clips,
+                                sets=[dict(format="entheoloom-set", version=1, id="deep-120", layers=[])] if lean else []))
+    site.files[path] = json.dumps(m).encode()
+    return url
+
+
+@pytest.fixture
+def packs():
+    s = Site()
+    yield s
+    s.httpd.shutdown()
+
+
+def test_a_group_comes_only_when_it_is_asked_for(packs, tmp_path):
+    url = grouped(packs)
+    r = st.install(url, tmp_path)
+    assert r.installed == ["plain"] and not (tmp_path / "sets").exists(), "as before: nobody gets more than they asked for"
+    r = st.install(url, tmp_path, groups=["depth"])
+    assert r.installed == ["deep-a", "deep-b"] and r.skipped == ["plain"]
+    r = st.install(url, tmp_path, groups=["depth-small"], base=False)
+    assert r.installed == ["deep-a-small"] and r.skipped == [] and (tmp_path / "sets" / "deep-120.json").is_file()
+    assert st.install(url, tmp_path / "b", only=["deep-b"]).installed == ["deep-b"]
+    with pytest.raises(ValueError, match="no group"):
+        st.install(url, tmp_path, groups=["nope"])
+
+
+def test_a_set_that_is_there_is_not_overwritten_and_names_cannot_leave_the_folder(packs, tmp_path):
+    url = grouped(packs)
+    (tmp_path / "sets").mkdir()
+    (tmp_path / "sets" / "deep-120.json").write_text("mine")
+    path = url[len(packs.base):]
+    m = json.loads(packs.files[path])
+    m["groups"][1]["sets"].append(dict(id="../../out"))
+    packs.files[path] = json.dumps(m).encode()
+    st.install(url, tmp_path, groups=["depth-small"], base=False)
+    assert (tmp_path / "sets" / "deep-120.json").read_text() == "mine" and [p.name for p in (tmp_path / "sets").iterdir()] == ["deep-120.json"]
+
+
+def test_an_older_version_reads_the_same_manifest(packs):
+    """What versions before groups looked at: format, and every entry of `clips`. Neither has changed."""
+    m = json.loads(packs.files[grouped(packs)[len(packs.base):]])
+    assert m["format"] == "entheoloom-starter" and [c["slug"] for c in m["clips"]] == ["plain"]
+
+
+@pytest.mark.parametrize("bad", ["x", [dict(id="a", clips=[])], [dict(id="A B", title="t", clips=[])], [dict(id="a", title="t", clips=[dict(slug="../x")])],
+                                 [dict(id="a", title="t", clips=[]), dict(id="a", title="t", clips=[])]])
+def test_bad_groups_are_refused(packs, bad):
+    url = grouped(packs)
+    path = url[len(packs.base):]
+    m = json.loads(packs.files[path])
+    m["groups"] = bad
+    packs.files[path] = json.dumps(m).encode()
+    with pytest.raises(ValueError):
+        st.read_manifest(url)
+
+
+def test_the_job_tells_the_groups_and_fetches_what_was_ticked(packs, tmp_path):
+    from stage.starter_job import StarterJob
+    job = StarterJob(tmp_path, grouped(packs))
+    c = job.check()
+    assert c["clips"] == 1 and [(g["id"], g["clips"], g["missing"], g["lean"]) for g in c["groups"]] == [("depth", 2, 2, False), ("depth-small", 1, 1, True)]
+    job.start(["depth"], base=False)
+    job._thread.join(20)
+    assert job.state()["state"] == "done" and sorted(job.state()["installed"]) == ["deep-a", "deep-b"]
+    assert job.check()["groups"][0]["missing"] == 0

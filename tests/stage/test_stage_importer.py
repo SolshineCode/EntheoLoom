@@ -835,3 +835,21 @@ def test_only_clip_lines_become_clip_names_not_indented_or_label_lines(mk):
     jid, _ = upload(im, "Clip.mp4")
     wait_for(lambda: state(im, jid)["state"] == "done")
     assert state(im, jid)["clips"] == ["neon-1", "neon-2"]
+
+
+def test_neon_is_for_pictures_and_only_when_asked(mk):
+    im = mk()
+    with pytest.raises(ValueError, match="neon is made from a picture"):
+        upload(im, "a.mp4", neon="still")
+    with pytest.raises(ValueError, match="neon must be"):
+        upload(im, "a.png", neon="blink")
+
+
+def test_neon_reaches_the_tool(web):
+    s, _ = post_video(web, query="?name=a&neon=run", filename="a.png")
+    assert s == 200
+    wait_for(lambda: web.fakes.procs)
+    assert "--neon=run" in web.fakes.procs[0].args
+    s, _ = post_video(web, query="?name=b", filename="b.png")
+    wait_for(lambda: len(web.fakes.procs) >= 2)
+    assert not [x for x in web.fakes.procs[1].args if x.startswith("--neon")]

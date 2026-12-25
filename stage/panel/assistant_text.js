@@ -1,6 +1,6 @@
 // Plain-words sentences for the commands the assistant proposes. Pure functions (no DOM), so they can be tested alone.
 // A command this table does not know is shown as compact JSON, so nothing is ever hidden from the person.
-import { roomLabel } from './room_words.js';
+import { roomLabel, wallLookName } from './room_words.js';
 
 const n1 = (v) => (Number.isInteger(v) ? v + 1 : '?');
 const has = (c, k) => c[k] !== undefined && c[k] !== null;
@@ -111,15 +111,35 @@ const TABLE = {
   autopilot: (c) => (c.on === true ? 'Switch the clip autopilot on' : 'Switch the clip autopilot off'),
   copilot: (c) => (c.on === true ? 'Switch the co-pilot on' + (c.every_bars ? ', an idea every ' + num(c.every_bars) + ' bars' : '') : 'Switch the co-pilot off'),
   copilot_skip: () => 'Skip the idea the co-pilot cued',
+  mudra: (c) => (Array.isArray(c.names) && !c.names.length ? 'Neon hands: let go of the mudras' : 'Neon hands hold ' + (Array.isArray(c.names) ? c.names.join(', then ') : 'mudras')),
+  figures: (c) => (c.text ? 'Suggest for the figures scene: ' + c.text : 'Suggest a change to the figures scene') + ' (you take it or not, on the Figures tab)',
+  check_picture: (c) => ({ run: 'Check with the webcam whether the picture still fits the room', stop: 'Stop the picture check' }[c.do] || 'Ask you to let the webcam check whether the picture still fits the room'),
   copilot_next: () => 'Ask the co-pilot for another idea',
+  drop: (c) => (c.on === false ? 'Take the drop back' : 'Drop: the wall goes dark, then bursts open on the next ' + ({ '2bars': '2-bar line', '4bars': '4-bar line', '8bars': '8-bar line', phrase: 'phrase' }[c.unit] || 'bar')),
+  livehands: (c) => (c.ask ? 'Ask you to switch the hands\' camera on' : c.trigger ? (c.trigger.do === 'none' ? 'The gesture ' + c.trigger.gesture + ' does nothing any more' : 'When you show ' + c.trigger.gesture + ': ' + (c.trigger.do === 'column' ? 'column ' + (Number(c.trigger.column) + 1) : c.trigger.do === 'next' ? 'the next column' : c.trigger.do === 'cast' ? 'cast' : 'the look ' + c.trigger.look))
+    : c.mode ? 'Drawn hands: ' + ({ free: 'free', follow: 'follow yours', mudra: 'hold your mudra' }[c.mode] || c.mode) : c.mudra !== undefined ? (c.mudra ? 'Drawn hands hold the mudra ' + c.mudra : 'Let go of the mudra')
+      : c.play !== undefined ? (c.play ? 'Play the movement ' + c.play : 'Stop the movement') : c.record !== undefined ? (c.record ? 'Record your hands as ' + c.record : 'Stop recording your hands') : 'Switch the hands\' camera off'),
   humanfly: (c) => (c.on === false ? 'Switch flying by hand off' : c.stop ? 'Stop the hand flight where it is' : c.reset ? 'Put back what was flown by hand'
     : c.axes ? 'Fly the ' + (c.mode || 'camera or model') + ' by hand' + (c.for_s ? ' for ' + num(c.for_s) + ' seconds' : '') : 'Set up flying by hand' + (c.mode ? ' (' + c.mode + ')' : '')),
+  mudra: (c) => {
+    const names = Array.isArray(c.names) ? c.names : typeof c.names === 'string' ? [c.names] : null;
+    const pace = !has(c, 'every') ? '' : c.every ? ', a new one every ' + (c.every === 1 ? 'bar' : num(c.every) + ' bars') : ', and stay with the first';
+    if (names === null) return 'Change how long the neon hands hold each gesture' + pace;
+    return names.length === 0 ? 'Let the neon hands move freely again' : names.length === 1 ? 'Let the neon hands hold the gesture ' + q(names[0]) : 'Let the neon hands hold these gestures in turn: ' + names.map(q).join(', ') + pace;
+  },
   theme: (c) => ({ plan: 'Make a storyboard for the theme ' + q(c.theme) + (c.chapters ? ' in ' + num(c.chapters) + ' chapters' : '') + (c.planner === 'model' ? ', asking the local model' : ''),
     start: 'Start the theme show: put its chapters into empty cells and let the Full show play them', stop: 'Stop the theme show', skip: c.by === -1 ? 'Go back one chapter of the theme show' : 'Go on to the next chapter of the theme show',
     hold: c.on === false ? 'Let the theme show move on again' : 'Hold the theme show on this chapter', reorder: 'Play the chapters of the theme show in another order',
     record: 'Record a video of the theme show, ' + num(c.seconds) + ' seconds long, with its credits beside it' }[c.op] || 'Change the theme show'),
   showpilot: (c) => (c.on === true ? 'Start the Full show' + (c.style ? ' (' + c.style + ')' : '') + (c.scene_bars ? ', a new scene every ' + num(c.scene_bars) + ' bars' : '') : 'Stop the Full show'),
-  column_set: (c) => 'Make column ' + n1(c.column) + ' of deck ' + n1(c.deck) + (has(c, 'launch_unit') ? ' launch' + unitWords(c.launch_unit) : ' follow the launch unit of the whole show'),
+  column_set: (c) => 'Make column ' + n1(c.column) + ' of deck ' + n1(c.deck) + (has(c, 'launch_unit') ? ' launch' + unitWords(c.launch_unit) : has(c, 'room') ? (c.room ? ' bring a Room look along' : ' leave the Room look as it is') : ' follow the launch unit of the whole show'),
+  fairy: (c) => ({ peek: 'A fairy looks out', cross: 'A fairy flies across', wave: 'A fairy waves', land: 'A fairy sits down', sleep: 'A fairy falls asleep', caught: 'A fairy is caught peeking', chase: 'Two fairies chase each other', hands: 'Two fairies take hands', whisper: 'Two fairies whisper', whirl: 'The fairies whirl', hide: 'The fairies hide' }[c.act] || 'A fairy does something') + (c.at ? ' at ' + q(c.at) : '') + (c.to ? ', then ' + q(c.to) : ''),
+  loopset: (c) => 'Put the set of loops ' + q(c.id) + ' into ' + (c.column === undefined || c.column === null ? 'an empty column' : 'column ' + (Number(c.column) + 1)) + (c.launch === false ? '' : ' and start it'),
+  bake: (c) => (c.op === 'cancel' ? 'Stop the harvest' : 'Harvest ' + (c.scene === 'look' ? 'the Room look' : 'the scene ' + q(c.scene)) + ' as a loop (takes minutes of the graphics card)'),
+  room_go: () => 'Change the Room look, through a transition',
+  wall_look: (c) => 'Wall look: ' + wallLookName(c.name),
+  cue_look: (c) => (c.name ? 'Cue the wall look ' + wallLookName(c.name) + ' for the next GO' : 'Take the wall look out of the cue'),
+  hands_play: (c) => (c.do ? `Hands: ${c.do}${c.at ? ' on ' + c.at : ''}` : c.on === false ? 'Hands stop playing with the room' : 'Hands play with the room'),
   slot_from_generator: (c) => 'Put the generated picture ' + q(c.generator) + ' in ' + cellOf(c),
   slot_from_model: (c) => 'Put the 3D model ' + q(c.model) + ' in ' + cellOf(c),
   slot_skin: (c) => (c.clip_id ? 'Wrap the loop ' + q(c.clip_id) + ' onto the 3D model in ' : 'Take the skin off the 3D model in ') + cellOf(c),

@@ -5,6 +5,12 @@ holds exactly one library clip folder (`<slug>/...`). Every download is checked 
 before anything is unpacked, a zip may only write inside its own clip folder, and a clip that is already in the
 library is skipped (so a second run, or a run after a failed download, only fetches what is missing). Library clips
 never carry sound: a clip whose video has a sound track is refused (its MP4/MOV boxes are read, no ffmpeg needed).
+
+Beside `clips` the manifest may hold `groups`, more clips that are only fetched when a person asks for that group:
+
+    groups   [{id, title, words, lean: true for Lean Mode's small versions, clips: [as above], sets: [stage.loopsets]}]
+
+A version of the program that does not know groups reads `clips` alone and goes on working as before.
 Standard library only.
 """
 import errno
@@ -86,8 +92,18 @@ def read_manifest(url):
         raise ValueError("that address does not hold a starter pack (not JSON)") from None
     if not isinstance(m, dict) or m.get("format") != FORMAT or not isinstance(m.get("clips"), list):
         raise ValueError("that address does not hold an EntheoLoom starter pack")
+    groups = m.get("groups", [])
+    if not isinstance(groups, list) or len(groups) > 16:
+        raise ValueError("the starter pack has a bad list of groups")
+    ids = set()
+    for g in groups:
+        if not isinstance(g, dict) or not isinstance(g.get("clips"), list) or not isinstance(g.get("title"), str) or not isinstance(g.get("sets", []), list):
+            raise ValueError("the starter pack has a bad group")
+        if _check_slug(g.get("id")) in ids:
+            raise ValueError(f"the starter pack lists the group {g['id']} twice")
+        ids.add(g["id"])
     seen = set()
-    for c in m["clips"]:
+    for c in m["clips"] + [c for g in groups for c in g["clips"]]:
         if not isinstance(c, dict):
             raise ValueError("the starter pack has a bad clip entry")
         _check_slug(c.get("slug"))
@@ -202,9 +218,32 @@ def _write_note(lib, m):
     (lib / "STARTER-PACK.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def missing(m, library):
+def chosen(m, groups=(), base=True):
+    """The clips of the pack itself (`base`) and of the groups asked for. ValueError for a group it does not have."""
+    known = {g["id"]: g for g in m.get("groups", [])}
+    for g in groups:
+        if g not in known:
+            raise ValueError(f"the starter pack has no group {str(g)[:40]!r}")
+    return (list(m["clips"]) if base else []) + [c for k, g in known.items() if k in groups for c in g["clips"]]
+
+
+def missing(m, library, groups=(), base=True):
     """The pack's clips that are not in the library yet."""
-    return [c for c in m["clips"] if not (Path(library) / "clips" / c["slug"]).exists()]
+    return [c for c in chosen(m, groups, base) if not (Path(library) / "clips" / c["slug"]).exists()]
+
+
+def _put_sets(m, lib, groups):
+    """The sets (stage.loopsets) that belong to the groups: small texts, written only where there is none yet."""
+    for g in m.get("groups", []):
+        for d in g.get("sets", []) if g["id"] in groups else ():
+            if not isinstance(d, dict) or not isinstance(d.get("id"), str) or not _SLUG.match(d["id"]) or d["id"] in _WINDOWS_NAMES:
+                continue
+            (lib / "sets").mkdir(exist_ok=True)
+            try:
+                with open(lib / "sets" / f"{d['id']}.json", "x", encoding="utf-8") as f:
+                    json.dump(d, f, indent=1)
+            except FileExistsError:
+                pass
 
 
 def room_needed(clips) -> int:
@@ -216,9 +255,9 @@ def room_needed(clips) -> int:
 
 
 def install(url, library, only: Optional[Sequence[str]] = None, force=False, progress=None, tick=None, installed_one=None,
-            give_up_after=0) -> Result:
+            give_up_after=0, groups: Sequence[str] = (), base=True) -> Result:
     """Download the pack's clips into `library`/clips. Skips clips already there unless `force`. `only` limits it to
-    those slugs. `progress(slug, i, n)` is called before each download. A bad clip is reported, never fatal.
+    those slugs. `groups`: also these groups of the pack; `base=False`: only them. `progress(slug, i, n)` is called before each download. A bad clip is reported, never fatal.
     For the panel: `tick(bytes of this clip so far)` may raise Cancelled, which ends the run with nothing half done;
     `installed_one(slug)` follows each clip; after `give_up_after` clips in a row that could not be reached the run ends
     with Stopped, and so does a full disk (0: it tries them all)."""
@@ -226,7 +265,9 @@ def install(url, library, only: Optional[Sequence[str]] = None, force=False, pro
     lib = Path(library)
     clips_dir = lib / "clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
-    wanted = m["clips"]
+    wanted = chosen(m, groups, base)
+    if only:                                               # a name is enough, whichever group it is in
+        wanted = chosen(m, [g["id"] for g in m.get("groups", [])])
     unknown = []
     if only:
         names = {c["slug"] for c in wanted}
@@ -257,6 +298,8 @@ def install(url, library, only: Optional[Sequence[str]] = None, force=False, pro
                     raise Stopped(str(ex), "disk" if full else "offline", Result(installed, skipped, failed, unknown)) from None
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    if not only:
+        _put_sets(m, lib, set(groups))
     _write_note(lib, m)
     return Result(installed, skipped, failed, unknown)
 

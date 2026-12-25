@@ -62,6 +62,7 @@ class StarterJob:
         self._lock = threading.Lock()
         self._thread = None
         self._cancel = threading.Event()
+        self._what = dict(groups=(), base=True)
         self._state = self._blank("idle")
 
     @staticmethod
@@ -76,25 +77,34 @@ class StarterJob:
                 s[k] = list(s[k])
             return s
 
-    def check(self):
-        """The manifest's summary: {clips, mb, licence, licence_url, missing, missing_mb, need_mb, free_mb}. Raises (ValueError or OSError) with `offline` set."""
+    def check(self, groups=(), base=True):
+        """The manifest's summary for what is asked: {clips, mb, licence, licence_url, missing, missing_mb, need_mb, free_mb, groups: [{id, title, words, lean,
+        clips, mb, missing, missing_mb}]}. Raises (ValueError or OSError) with `offline` set."""
         try:
             m = _st.read_manifest(self.url)
         except Exception as ex:
             ex.offline = _offline(ex)
             ex.why = _why(ex)
             raise
-        todo, free = _st.missing(m, self.library_root), free_bytes(self.library_root)
+        todo, free = _st.missing(m, self.library_root, groups, base), free_bytes(self.library_root)
+        size = lambda clips: round(sum(c["bytes"] for c in clips) / MB, 3)      # noqa: E731
+        more = []
+        for g in m.get("groups", []):
+            left = _st.missing(m, self.library_root, [g["id"]], False)
+            more.append(dict(id=g["id"], title=g["title"][:80], words=str(g.get("words", ""))[:400], lean=g.get("lean") is True, clips=len(g["clips"]), mb=size(g["clips"]), missing=len(left),
+                             missing_mb=size(left)))
         return dict(clips=len(m["clips"]), mb=round(_st.total_mb(m), 3), licence=m.get("licence"),
                     licence_url=m.get("licence_url"), missing=len(todo), missing_mb=round(sum(c["bytes"] for c in todo) / MB, 3),
-                    need_mb=round(_st.room_needed(todo) / MB, 1), free_mb=None if free is None else round(free / MB, 1))
+                    need_mb=round(_st.room_needed(todo) / MB, 1), free_mb=None if free is None else round(free / MB, 1), groups=more)
 
-    def start(self):
+    def start(self, groups=(), base=True):
+        """`groups`: ids of further groups of the pack; `base=False` leaves the pack itself out."""
         with self._lock:
             if self._state["state"] == "running":
                 raise Busy("the starter loops are already downloading")
             self._state = self._blank("running")
             self._cancel.clear()
+            self._what = dict(groups=tuple(groups), base=bool(base))
             self._thread = threading.Thread(target=self._run, name="stage-starter", daemon=True)
             self._thread.start()
 
@@ -119,7 +129,7 @@ class StarterJob:
 
     def _run(self):
         try:
-            info = self.check()
+            info = self.check(**self._what)
             self._set(licence=info["licence"], licence_url=info["licence_url"], mb=info["missing_mb"], total=info["clips"])
             if info["free_mb"] is not None and info["free_mb"] < info["need_mb"]:
                 raise NoRoom()
@@ -137,7 +147,7 @@ class StarterJob:
                     self._list()
                     self._set(ready=FIRST_LIST)
             res = _st.install(self.url, self.library_root, progress=self._progress, tick=tick, installed_one=one,
-                              give_up_after=GIVE_UP_AFTER)
+                              give_up_after=GIVE_UP_AFTER, **self._what)
         except _st.Cancelled:
             if new:
                 self._list()

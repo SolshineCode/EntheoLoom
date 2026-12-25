@@ -260,6 +260,10 @@ def without_graphics():
     check("the ffmpeg it uses is the bundled one, with Hap", ff.get("ok") and str(APP).lower() in ff["detail"].lower(), ff.get("detail"))
     r = run([PY, "-c", "import moderngl, glfw, numpy, PIL.Image, snappy, OpenGL.GL, soundcard, mido, rtmidi, SpoutGL, cv2, sys; print(sys.version)"])
     check("every bundled package loads", r.returncode == 0, (r.stdout + r.stderr).strip()[-300:])
+    r = run([PY, "-c", "import numpy; from stage.livehands import model, track; f = model.find(); t = track.Tracker(model.read(f)); "
+             "print(f.name, f.stat().st_size, t.see(numpy.zeros((480, 640, 3), numpy.uint8)))"])
+    check("Live hands has its model and runs it, with no further step", r.returncode == 0 and "hand_landmarker.task 7819105 []" in r.stdout, (r.stdout + r.stderr).strip()[-300:])
+    check("the hand model's licence is there", (APP / "licences" / "hand-landmarker" / "LICENSE.txt").is_file())
     stray = [p.name for p in APP.rglob("*.dll") if any(w in p.name.lower() for w in ("avcodec", "videoio_ffmpeg", "x265")) and p.parent != APP / "ffmpeg" / "bin"]
     check("there is one ffmpeg and no other copy of it", not stray, stray)
     gl = bool(rows.get("OpenGL 3.3", {}).get("ok"))

@@ -40,7 +40,7 @@ from . import warp_render as WR
 
 MAXP = S.MAX_POLY
 SCENE_UNIT, LABEL_UNIT = 0, 11
-CUT_UNIT, NEAR_UNIT, WAYS_UNIT = 8, 9, 10
+CUT_UNIT, NEAR_UNIT, WAYS_UNIT, WALL_UNIT, OVER_UNIT = 8, 9, 10, 11, 12
 
 VS = """
 #version 330
@@ -198,7 +198,8 @@ void main(){
 #endif
   vec3 col = content == 0 ? texture(scene, uv).rgb : (content == 1 ? color * level : vec3(0.0));
 #ifdef ROOM
-  col = look > 3 ? thing_look(p, col) : look == 3 ? room_eyes(lc, p, col) : room_look(p, col);     // light of its own from the mapping's shapes (stage.mapping.room)
+  col = look == 0 ? col : look > 13 && look < 17 ? room_form(p, col) : look == 13 || look >= 17 ? room_blocks(p, col) : look > 3 ? thing_look(p, col) : look == 3 ? room_eyes(lc, p, col) : room_look(p, col);     // light of its own from the mapping's shapes (stage.mapping.room)
+  if (wallOver > 0.0) col = room_wall(p, col);
 #endif
   if (boost > 1.0) col = 1.0 - pow(1.0 - clamp(col, 0.0, 1.0), vec3(boost));
   col *= brightness;
@@ -356,7 +357,7 @@ class SurfaceRenderer:
         self.draw_calls = 0
 
     def _prepare(self, sset, fb):
-        key = (sset, sset.rev, fb, sset.output, sset.frame_aspect)
+        key = (sset, sset.rev, fb, sset.output, sset.frame_aspect, None if sset.film is None else (id(sset.film[0]), tuple(sset.film[1])))
         fresh = [d for d in self.shapes.take() if self.shapes.asked.get(d[0]) == d[1]]
         for d in fresh:
             self._shape_ready(*d)
@@ -475,7 +476,17 @@ class SurfaceRenderer:
         if it["id"] in r["walls"]:                       # the walls step back while the things have looks
             prog["ra"].value = (*r["ra"][:2], r["ra"][2] * r["step_back"], r["ra"][3])
         e = r["eyes"].get(it["id"]) if r["looks"][it["id"]] == 3 else None
-        prog["ways"].value, prog["tint"].value = WAYS_UNIT, r["tint"]
+        prog["wallOver"].value, prog["wallLight"].value = r.get("over", {}).get(it["id"], 0.0), self.level
+        prog["ways"].value, prog["tint"].value, prog["wallpic"].value = WAYS_UNIT, r["tint"], WALL_UNIT
+        prog["loop_"].value = r.get("loop", 0.0)
+        n = r["looks"][it["id"]]
+        pic = r.get("neon") if n == R._neon.LOOK else (r.get("forms") or {}).get(n) or r.get("wall")      # a picture for the whole output, made beforehand
+        if pic is not None:
+            pic.use(WALL_UNIT)
+        if "wallover" in prog:
+            prog["wallover"].value = OVER_UNIT
+            if r.get("wallover") is not None:
+                r["wallover"].use(OVER_UNIT)
         if r.get("ways") is not None:
             r["ways"].use(WAYS_UNIT)
         prog["eyeN"].value, prog["re"].value = 0, (1.0, 1.0, r["blink"], 0.0)
@@ -505,12 +516,18 @@ class SurfaceRenderer:
             have = self._labels[it["id"]] = (key, tex, img.size)
         return have
 
+    def light_of(self, it):
+        """The extra light of a surface: its own, and while the room look is seen on it what that brings along (stage.mapping.wall_looks). It comes and goes with the look, so nothing jumps."""
+        r = self.room
+        x = r["extra"].get(it["id"]) if r else None
+        return it["boost"] if x is None else it["boost"] + (x - it["boost"]) * min(max(r["ra"][0], 0.0), 1.0)
+
     def _common(self, it, plain=False):
         """Set what every mode needs; returns the program and vertex array this surface is drawn with."""
         geo = it["geo"]
         prog, vao = self._program(it, plain)
         prog["inset"].value = 0.0 if plain else it["inset"]
-        prog["boost"].value = 1.0 if plain or self.steady else it["boost"]
+        prog["boost"].value = 1.0 if plain or self.steady else self.light_of(it)
         if it["hole"]:
             it["hole"][0].use(CUT_UNIT)
             prog["cutm"].value, prog["cutO"].value, prog["cutS"].value = CUT_UNIT, it["hole"][1], it["hole"][0].size

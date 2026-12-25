@@ -161,13 +161,57 @@ script in Blender's Scripting tab and run it: its camera then sees exactly what 
 resolution, import the film, start Stage with `--program-size` of the same size, and set the surfaces' **Picture** to **From the projector**. Blender is a
 separate program; nothing else here needs it.
 
+**For people who do not sit at the projector.** A film rendered from the projector's place looks right from there only. `--seen RIGHT,UP,FRONT` with `--export` also writes `room_blender_seen.py`, whose camera stands where people sit; the three
+numbers are those under **Room look, SEEN FROM**. Set the surfaces' **Picture** to **From the viewers' place**, and Stage carries the film onto each wall for that place. Anything deep behind the wall is still right from this one place only.
+
 **What has been tried.** On three scans of one real room (made from two places) the walls and the ceiling came out at 87 to 88 degrees to each other with nothing
 assumed. A grid drawn through that model on the real walls had even squares, and its corner lines lay in the room's corners. No tape was used, so the
 size of the errors in metres is not known. In a simulated room the lenses come out within 1%. The camera was compared with the measured projector in Blender 4.5
-(under 0.01 pixel). No finished film has been played this way yet.
+(under 0.01 pixel). No film exported by these commands has been played this way yet.
 
 **Limits.** Things have a front only. A film fits as long as the projector and the things have not moved, and nothing warns you yet when they have. The files show
 your room: they stay in the folder you name, and are private like the scans.
+
+## A tree trunk, a bush, rocks
+
+```
+entheoloom rig form --use STATE        # STATE: Stage's state folder
+```
+
+This measures the true form of things that have no flat side, indoors or outdoors after dark, for the Room looks **Lamp**, **Waves** and **Crystals**
+([how they look](WALKTHROUGH.md#light-that-follows-the-real-things)). Close Stage first: the scan needs the projector and the webcam. It scans once, asks you to carry the webcam to the other side of the
+projector, and scans again. Each scan takes about 70 seconds and says beforehand how long; with everything it is about four minutes. The room's light must not change meanwhile.
+
+- **It can say NO.** A plain, well lit surface must be measured nearly everywhere; where it is not, the scan is wrong and not the wall. Then it scans once more, and if that is no better it says why, and Stage keeps
+  the form it had. The same goes for scans that do not fit together. `--anyway` overrules it.
+- **In a wind** it changes to a quick scan by itself, or at once with `--quick`: under a minute, never waiting for things to keep still, less exact. What moved gets soft edges, and leaves that swung far stay dark.
+- **What it says.** How well the scans fit together (under 0.6 photo pixels is good; over 1.2, do not use it), how exact the distances are, what was left out, and what is wrong with the light or the surface.
+- **`form.png`** shows what was found, with a number on each piece. To use some of them only, run it again on the finished scans: `entheoloom rig form SCAN1 SCAN2 --only 1 --use STATE`.
+- **Walls and ground** that are flat and large are left out (`--walls` keeps them), and no light falls where nothing was measured.
+- **Gaps between leaves** up to 4 % of the picture's width get light too, with a rough depth, unless something behind was seen through them. `--gap 0.05` closes more, `--gap 0` none.
+- **One place is enough** when the lenses are known: `--places 1 --lens lens.json`. The first scan writes that file, and a `room.json` works as well. It is right as long as the projector's zoom is not touched.
+- **Dark, wet or shiny things** throw little light back. The scan looks at them a second time with a longer exposure (about 20 seconds more), takes neighbouring spots together for a rough distance, and
+  says where a part stayed without answers.
+
+**What has been tried.** The whole way in a simulated yard with a trunk, a bush of single leaves and a rock: trunk 98 % and bush 94 % lit; half of the trunk within 0.1 % of its true distance, of the bush within 0.3 %. On two scans of a real room made
+earlier the things came out whole, without the walls. The first quick scan with a real webcam had a large hole on a bright white wall and did not say so;
+it was rebuilt, and the new one has met that webcam's faults (bands, its own tones, drifting light) in simulation only. **Not yet tried:** anything outdoors.
+
+Try it without a projector: `entheoloom rig form --sim yard --sim-small`.
+
+## The whole room, for shadows and the sanctuary
+
+```
+entheoloom rig space SCAN1 SCAN2 --use STATE        # finished scans from two places or more; --lens room.json if you have it
+```
+
+The Room looks **Shadows of light**, **Sanctuary** and **Two lamps** ([how they look](WALKTHROUGH.md#light-that-follows-the-real-things)) need the whole room as one depth picture, walls, cloth and leaves together. This makes it from scans you already
+have, in a few minutes, without projector or webcam; the projector must not have moved between them. The sanctuary is right from one place: the one where the scan was made that saw the most, or the one you name with `--seat N`. The file
+shows your room, and is private like the scans.
+
+Map the leaves and the cloth first: with `--use`, the outlines in Stage's map make thin stems and the edges of leaves exact. After mapping anew, run it again.
+
+**What has been tried.** One real room, scanned from four places, looked at on the screen only. The looks have not been on a real wall yet.
 
 ## A phone photo from another place
 

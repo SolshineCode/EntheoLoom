@@ -7,7 +7,7 @@ does not match ends the build. What lands in the installed folder:
 
     python/        CPython (python-build-standalone) with the packages of requirements.lock
     ffmpeg/bin/    ffmpeg and ffprobe with their libraries, our own small build
-    app/           this program, as committed, plus installed.json (see entheoloom/paths.py)
+    app/           this program, as committed, plus installed.json (see entheoloom/paths.py) and models/camera/, the hand model of Live hands
     licences/      the licence texts of all of it
     entheoloom.cmd, entheoloom.ico
 """
@@ -89,6 +89,12 @@ def put_app(prog, note):
     (prog / "app" / "installed.json").write_text(json.dumps(note, indent=1), encoding="utf-8")
     (prog / "python" / "Lib" / "site-packages" / "entheoloom.pth").write_text("..\\..\\..\\app\n", encoding="ascii")
     shutil.copyfile(HERE / "entheoloom.cmd", prog / "entheoloom.cmd")
+
+
+def put_hand_model(pin, prog, downloads, licences):
+    """The one model file of Live hands, where stage.livehands.model looks for it, with its licence. It is fetched here so that the installed program needs no further step."""
+    shutil.copyfile(fetch(pin, downloads), _made(prog / "app" / "models" / "camera" / "hand_landmarker.task"))
+    shutil.copyfile(HERE / "licences" / "hand-landmarker.txt", _made(licences / "hand-landmarker" / "LICENSE.txt"))
 
 
 def put_licences(prog, licences):
@@ -195,6 +201,7 @@ def main(argv=None):
     exe = put_python(fetch(pins["python"], downloads), prog)
     ffmpeg = put_ffmpeg(Path(args.ffmpeg).resolve(), prog, licences)
     put_app(prog, dict(version=version, commit=commit, ffmpeg="../ffmpeg/bin"))
+    put_hand_model(pins["hand_model"], prog, downloads, licences)
     packages = put_licences(prog, licences)
     tidy(prog, exe)
     note = dict(version=version, commit=commit, ffmpeg="../ffmpeg/bin", python=pins["python"]["version"], ffmpeg_version=ffmpeg, packages=packages)

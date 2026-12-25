@@ -1,0 +1,286 @@
+/* Where the regions go on each tab (tabs.js sets body[data-tab]), the top bar, the AI lane, the footer and the pages. Loaded after the
+   region styles. The regions are laid out with named areas, so a tab is one block below: what it shows, and where. */
+#top, #bottom { display: contents; }
+.app { display: grid; grid-template-columns: minmax(0, 1fr); }
+#topbar { grid-area: top; } #grid { grid-area: grid; } #ailane { grid-area: lane; } #midbar { grid-area: mid; } #macros { grid-area: dials; }
+#monitors { grid-area: mon; } #layerpanel { grid-area: layer; } #clippanel { grid-area: clip; } #browser { grid-area: browser; }
+.page { grid-area: page; } #footbar { grid-area: foot; }
+
+/* ===== Stage and Timeline: the grid over the whole width, the AI lane, the bar, then monitors, controls and browser ===== */
+body[data-tab="stage"], body[data-tab="timeline"] { --mon: clamp(400px, 29vw, 600px); }
+body[data-tab="stage"] .app, body[data-tab="timeline"] .app {
+  grid-template-columns: var(--mon) 250px minmax(0, 1fr) clamp(400px, 25vw, 460px);
+  grid-template-rows: auto minmax(0, max-content) auto auto minmax(236px, 1fr) auto;
+  grid-template-areas: "top top top top" "grid grid grid grid" "lane lane lane lane" "mid mid mid mid" "mon layer clip browser" "foot foot foot foot"; }
+body[data-tab="stage"] .app.dials-open, body[data-tab="timeline"] .app.dials-open {
+  grid-template-rows: auto minmax(0, max-content) auto auto auto minmax(236px, 1fr) auto;
+  grid-template-areas: "top top top top" "grid grid grid grid" "lane lane lane lane" "mid mid mid mid" "dials dials dials dials" "mon layer clip browser" "foot foot foot foot"; }
+/* a short window (a laptop): the monitors stand beside the grid, so that both keep a useful size */
+@media (max-height: 859px) {
+  body[data-tab="stage"] .app, body[data-tab="timeline"] .app {
+    grid-template-columns: 236px 40px minmax(0, 1fr) clamp(330px, 30vw, 420px);
+    grid-template-rows: auto minmax(0, max-content) auto auto minmax(150px, 1fr) auto;
+    grid-template-areas: "top top top top" "mon grid grid grid" "lane lane lane lane" "mid mid mid mid" "layer layer clip browser" "foot foot foot foot"; }
+  body[data-tab="stage"] .app.dials-open, body[data-tab="timeline"] .app.dials-open {
+    grid-template-rows: auto minmax(0, max-content) auto auto auto minmax(150px, 1fr) auto;
+    grid-template-areas: "top top top top" "mon grid grid grid" "lane lane lane lane" "mid mid mid mid" "dials dials dials dials" "layer layer clip browser" "foot foot foot foot"; }
+}
+/* on Stage the grid takes what its layers need and the panels below get the rest; the timeline takes all it can get */
+body[data-tab="timeline"] .app { grid-template-rows: auto minmax(0, 1fr) auto auto 236px auto; }
+body[data-tab="timeline"] .app.dials-open { grid-template-rows: auto minmax(0, 1fr) auto auto auto 236px auto; }
+@media (max-height: 859px) {
+  body[data-tab="timeline"] .app { grid-template-rows: auto minmax(0, 1fr) auto auto 150px auto; }
+  body[data-tab="timeline"] .app.dials-open { grid-template-rows: auto minmax(0, 1fr) auto auto auto 150px auto; }
+  /* little height: a whole row of loops comes before the tags */
+  body:is([data-tab="stage"], [data-tab="timeline"]) .p-browser { gap: 4px; padding: 4px; }
+  body:is([data-tab="stage"], [data-tab="timeline"]) .p-browser :is(.tabs3 .btn, .libbar .btn, .libbar .txt) { min-height: 32px; height: 32px; }
+  body:is([data-tab="stage"], [data-tab="timeline"]) .p-browser .pane { gap: 4px; }
+  body:is([data-tab="stage"], [data-tab="timeline"]) .p-browser .chips { order: 1; }
+}
+body[data-tab="stage"] .page, body[data-tab="timeline"] .page { display: none; }
+
+/* ===== Mapping: the picture as large as it can be, with the monitors beside it ===== */
+body[data-tab="mapping"] .app { grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "top top" "mon grid" "foot foot"; }
+body[data-tab="mapping"] :is(#ailane, #midbar, #macros, #layerpanel, #clippanel, #browser, .page) { display: none; }
+
+/* ===== Library: the browser large, the grid beside it to drop things on ===== */
+body[data-tab="library"] .app { grid-template-columns: 280px minmax(0, 1fr) minmax(420px, 44%); grid-template-rows: auto minmax(0, 1.15fr) minmax(0, 1fr) auto;
+  grid-template-areas: "top top top" "grid grid browser" "layer clip browser" "foot foot foot"; }
+body[data-tab="library"] :is(#ailane, #midbar, #macros, #monitors, .page) { display: none; }
+body[data-tab="library"] .lib-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+body[data-tab="library"] .lcard { min-height: 104px; }
+body[data-tab="library"] .chips { flex-wrap: wrap; }
+
+/* ===== AI, Sound & MIDI, Setup: a page of its own under the top bar ===== */
+body[data-tab="ai"] .app { grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "top" "lane" "page" "foot"; }
+body[data-tab="sound"] .app { grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "top" "dials" "page" "foot"; }
+body[data-tab="setup"] .app { grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "top" "page" "foot"; }
+body[data-tab="ai"] :is(#grid, #midbar, #macros, #monitors, #layerpanel, #clippanel, #browser, #page-sound, #page-setup),
+body[data-tab="sound"] :is(#grid, #ailane, #midbar, #monitors, #layerpanel, #clippanel, #browser, #page-ai, #page-setup),
+body[data-tab="setup"] :is(#grid, #ailane, #midbar, #macros, #monitors, #layerpanel, #clippanel, #browser, #page-ai, #page-sound) { display: none; }
+.page { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); gap: 6px; }
+#page-ai { grid-template-columns: minmax(0, 1.5fr) minmax(260px, .8fr) minmax(300px, 1fr); }
+#page-sound { grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); }
+.aicard { display: flex; flex-direction: column; gap: 10px; padding: 14px; overflow: auto; }
+.aicard h2 { margin: 0; font-size: 16px; }
+.aicard-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.aicard-head h2 { flex: 1; }
+.aicol { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; }
+.aimode { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 0 0; border-top: 1px solid var(--line); }
+.aimode b { font-size: 12px; letter-spacing: .06em; }
+.ai-assistant .ast-conv { max-height: none; }
+.ai-assistant .ast { flex: 1; }
+.hist { list-style: none; margin: 0; padding: 0; flex: 1; }
+.hist li { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 7px 8px; border-left: 3px solid var(--line2); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.hist li b { font-size: 12px; }
+.hist li[data-by="you"], .lane-last[data-by="you"] { border-left-color: var(--white); }
+.hist li[data-by="ai"], .lane-last[data-by="ai"] { border-left-color: var(--ai); }
+.hist li[data-by="ai"] b, .lane-last[data-by="ai"] b { color: var(--ai); }
+.hist li[data-by="playlist"], .lane-last[data-by="playlist"] { border-left-color: var(--orange); }
+.soundsaid { font-weight: 600; } .soundsaid.bad { color: var(--orange); }
+.bigmeters { display: flex; flex-direction: column; gap: 6px; }
+.bigmeter { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 8px; }
+.bigmeter .mbar { height: 12px; }
+.soundcard .audiomenu { max-width: none; overflow: visible; }
+.pagehost { min-height: 0; min-width: 0; }
+.page :is(.setup-overlay, .midi-overlay) { position: static; background: none; padding: 0; height: 100%; z-index: auto; }
+.page :is(.setup-sheet, .midi-sheet) { width: 100%; border-color: var(--line); border-radius: 6px; outline: none; }
+
+/* ===== the top bar: the same on every tab ===== */
+:root { --ai: #c9a6ff; }                       /* what an AI does is violet: orange stays "on the output", blue stays "preview / next" */
+.topbar { display: flex; align-items: center; gap: 6px 14px; min-width: 0; padding: 0 2px; }
+.brand { flex: none; width: 32px; height: 32px; border-radius: 6px; }
+.tabs { display: flex; align-items: stretch; gap: 2px; min-width: 0; }
+.maintab { min-height: 44px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0; background: none; color: var(--dim); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.maintab:hover { color: var(--text); background: var(--panel); }
+.maintab.on { color: var(--white); background: var(--raised); border-bottom-color: var(--white); }
+#who { margin-left: auto; flex: none; }
+.whobox { display: flex; align-items: stretch; gap: 4px; }
+.whochip { display: flex; align-items: center; gap: 8px; min-height: 44px; width: 158px; padding: 0 10px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); text-align: left; }
+.whochip i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--white); }
+.who-words { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.who-words b { font-size: 12px; letter-spacing: .04em; } .who-name { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.whochip[data-mode="proposes"] i { background: var(--ai); }
+.whochip[data-mode="playlist"] { border-color: var(--orange); } .whochip[data-mode="playlist"] i { background: var(--orange); }
+.whochip[data-mode="ai"] { border-color: var(--ai); background: #2a1f3d; } .whochip[data-mode="ai"] i { background: var(--ai); }
+.whochip[data-mode="ai"] b { color: var(--ai); }
+.whochip[data-mode="paused"] { border-style: dashed; border-color: var(--ai); }
+.btn.whoact { min-height: 44px; width: 104px; padding: 0 4px; font-weight: 800; border-color: var(--ai); }
+.btn.whoact:not([data-do="take"]):not([data-do="back"]) { visibility: hidden; }
+.btn.whoact[data-do="take"] { background: var(--ai); color: #1b0f2e; }
+.vital { display: flex; align-items: center; gap: 6px; flex: none; }
+.vital .bpm { font-size: 22px; min-width: 66px; }
+.vital .btn { min-height: 44px; }
+.vital .faders { flex: none; width: 236px; min-width: 0; margin: 0 4px; }
+.vital .btn.sound { min-height: 32px; }
+.vital .btn.black { margin-left: 18px; min-width: 112px; }       /* a gap, so that a finger that wants FREEZE does not find it */
+
+/* ===== the AI lane: who does what, on Stage, Timeline and the AI tab ===== */
+.ailane { display: flex; align-items: center; gap: 6px 14px; min-height: 44px; padding: 2px 6px; overflow: hidden; border-left: 3px solid var(--ai); }
+.apstack { flex: none; gap: 4px; }
+.apstack .btn.autopilot { min-width: 58px; font-size: 11px; }
+.btn.showpilot.on { background: var(--ai); border-color: var(--ai); color: #1b0f2e; }
+.btn.showpilot.paused { border-color: var(--ai); color: var(--ai); border-style: dashed; }
+.lane-part { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.lane-now { flex: 2 1 260px; } .lane-next { flex: 1 1 150px; }
+.lane-label { flex: none; font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--dim); }
+.lane-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.lane-last { flex: 1 1 240px; max-width: 420px; min-width: 0; min-height: 36px; display: flex; align-items: baseline; gap: 8px; margin-left: auto; padding: 0 8px; border: 0; border-left: 3px solid var(--line2); background: none; text-align: left; line-height: 36px; }
+.lane-last:hover { background: var(--raised); }
+.lane-last b { flex: none; font-size: 12px; }
+.lane-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane-ago { flex: none; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ideatag { position: absolute; right: 4px; top: 3px; z-index: 2; padding: 1px 6px; border-radius: 3px; background: var(--ai); color: #1b0f2e; font-size: 10px; font-weight: 800; letter-spacing: .05em; }
+
+/* ===== the bar under the grid ===== */
+.midbar .brk { display: none; }
+.midbar { min-height: 0; }
+.midbar .faders { flex: 1 1 170px; min-width: 170px; }
+/* a choice with its name inside the box: one row less wide, and the name is never far from the choice */
+.midbar .fld.inline { position: relative; gap: 0; }
+.midbar .fld.inline .clabel { position: absolute; left: 8px; top: 3px; font-size: 10px; line-height: 12px; color: var(--dim); pointer-events: none; }
+.midbar .fld.inline .sel { min-height: 42px; padding: 13px 4px 0 5px; font-weight: 600; }
+
+/* ===== the monitors at the bottom left: side by side while the region is wide, one above the other when it is tall ===== */
+.monitors { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(56px, 120px) auto; align-content: space-between; gap: 6px; }
+.monitors .mon { min-width: 0; aspect-ratio: 16 / 9; }
+.monitors .statrow { right: auto; left: 4px; max-width: calc(100% - 78px); overflow: hidden; }
+.monitors .fpsread { white-space: nowrap; }                /* clear of the FLY button */
+.monitors > :is(.gorow, .showrow) { grid-column: 1 / -1; }
+@media (max-height: 859px) {
+  body:is([data-tab="stage"], [data-tab="timeline"]) .monitors { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto auto; }
+  body:is([data-tab="stage"], [data-tab="timeline"]) .monitors .mon { aspect-ratio: auto; }
+}
+body[data-tab="mapping"] .monitors { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto; align-content: start; }
+
+/* ===== the footer: what a control does, and everything about files ===== */
+.footbar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.footbar .hintbar { flex: 1 1 auto; min-width: 0; min-height: 34px; }
+.filebar { display: flex; align-items: center; gap: 8px; flex: none; }
+.filebar .btn { min-height: 34px; height: 34px; min-width: 38px; padding: 0 9px; font-size: 12px; }
+.filebar .grp { flex-wrap: nowrap; }
+.filebar .show { margin: 0; }
+.filebar .btn.recvid { min-width: 108px; }
+.midi-last, .midi-adj-warn { top: auto; bottom: calc(100% + 2px); }
+@media (pointer: coarse) { .filebar .btn { min-height: 40px; height: 40px; } }
+
+/* ===== narrower windows: shorter words in the top bar ===== */
+@media (max-width: 1500px) {
+  .topbar { column-gap: 8px; }
+  .maintab { padding: 0 9px; font-size: 13px; }
+  .whochip { width: 134px; padding: 0 8px; }
+  .vital .faders { width: 178px; }
+  .vital .btn.black { min-width: 98px; }
+}
+/* eight tabs beside who plays and the vital controls */
+@media (max-width: 1470px) { .brand { display: none; } .maintab { padding: 0 6px; } .whochip { width: 124px; } }
+@media (max-width: 1340px) {
+  .brand { display: none; }
+  .maintab { padding: 0 5px; }
+  .vital .tempo small { display: none; }
+  .vital .faders { width: 150px; }
+}
+
+@media (max-width: 1560px) {
+  /* the bar under the grid stays one row at 1280 */
+  #midbar { column-gap: 4px; }
+  #midbar .tapgrp { gap: 2px; } #midbar .tapgrp .btn.sq { width: 34px; min-width: 34px; } #midbar .tapgrp .btn.wide { padding: 0 4px; }
+  #midbar .decks .btn.sq.wide { min-width: 40px; padding: 0 4px; } #midbar .decks .btn.sq { width: 34px; min-width: 34px; }
+  #midbar .faders { flex-basis: 140px; min-width: 140px; }
+  #midbar .fld.inline .sel { max-width: 116px; } #midbar .adjust .btn { padding: 0 6px; }
+  #midbar .meter { width: 22px; } #midbar .meters { padding: 2px 4px; } #midbar .dots { gap: 2px; }
+  .adjust .clabel { display: none; }
+}
+@media (max-width: 1340px), (max-height: 859px) and (min-width: 1101px) {
+  #monitors .gorow .cancel { flex-basis: 68px; padding: 0 4px; font-size: 12px; } #monitors .gorow .gonow { flex-basis: 48px; min-width: 48px; }
+}
+/* rows of 72 px until the window is tall enough for four layers of 84 */
+@media (min-height: 850px) and (max-height: 999px) { :root { --row: 72px; } }
+
+/* between a laptop and a tablet the tabs get a row of their own */
+@media (max-width: 1259px) and (min-width: 1101px) { .topbar { flex-wrap: wrap; } .tabs { flex: 1 1 100%; } .maintab { flex: 1 0 auto; } #who { margin-left: 0; } .vital { margin-left: auto; } }
+
+/* ===== tablets on edge and small windows: one column that scrolls; the top bar stays in sight ===== */
+@media (max-width: 1100px) {
+  body .app, body[data-tab] .app, body[data-tab] .app.dials-open { display: flex; flex-direction: column; }
+  .topbar { position: sticky; top: 0; flex-wrap: wrap; background: var(--bg); padding: 4px 2px; margin: -6px 0 0; }
+  .tabs { flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; }
+  .maintab { flex: 1 0 auto; }
+  #who { margin-left: 0; flex: 1 0 auto; }
+  body[data-tab="stage"], body[data-tab="timeline"] { --mon: 100%; }
+  /* the two pictures with GO beside them, low enough that grid and AI lane are in sight too */
+  #app .monitors { flex: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(190px, 26%); grid-template-rows: minmax(0, 1fr) auto; }
+  #app .monitors .mon { aspect-ratio: auto; height: 150px; grid-row: 1 / 3; }
+  #app .monitors > :is(.gorow, .showrow) { grid-column: 3; } #app .monitors .gorow .go { min-width: 0; }
+  body:is([data-tab="stage"], [data-tab="timeline"]) #monitors { order: 1; } #grid { order: 2; } #ailane { order: 3; } #midbar { order: 4; } #macros { order: 5; }
+  #layerpanel, #clippanel, #browser, .page { order: 6; }
+  #footbar { order: 9; flex-wrap: wrap; position: sticky; bottom: 0; z-index: 5; background: var(--bg); }
+  #hint { position: static; }
+  .filebar { flex-wrap: wrap; }
+  .gridwrap, .p-layer, .p-clip, .p-browser { flex: none; }
+  #page-ai, #page-sound, .page { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .page :is(.setup-sheet, .midi-sheet) { height: auto; }
+  body[data-tab="mapping"] #grid { height: calc(100dvh - 190px); min-height: 420px; }
+  body[data-tab="timeline"] #grid { height: 440px; }
+}
+@media (max-width: 860px) {
+  .vital { flex: 1 1 auto; } .vital .faders { flex: 1 1 130px; width: auto; }
+  .filebar { flex: 1 1 100%; }
+  .ailane { flex-wrap: wrap; overflow: visible; }
+  .lane-now, .cp-bar, .lane-last { flex: 1 1 100%; max-width: none; }
+  .cp-bar { flex-wrap: wrap; padding: 6px 10px; }
+}
+@media (max-width: 720px) {
+  #app .monitors { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto; }
+  #app .monitors .mon { height: 104px; grid-row: 1; } #app .monitors > :is(.gorow, .showrow) { grid-column: 1 / -1; }
+  .vital { flex: 1 1 100%; flex-wrap: wrap; } .vital .btn.black { margin-left: 0; flex: 1 1 100px; }
+  .vital .faders { min-width: 150px; }
+  #footbar { position: static; }                /* three rows here: they would cover the page */
+  .page :is(.setup-card, .out-row) { min-width: 0; } .page .setup-body { overflow-x: auto; }
+}
+.go small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+/* ===== small things for a dark room ===== */
+input[type=checkbox] { color-scheme: dark; }                  /* an empty box is dark, not the brightest thing on the page */
+.gorow .gonow { margin-left: 8px; }                           /* last, and a little away: CANCEL is next to GO, never beyond NOW */
+.midbar .tapgrp { margin-left: 8px; }
+.snow { font-size: 11px; }
+.midi-act-grid { gap: 6px 36px; }
+.ast-off { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 640px; }
+.ast-off .fld { width: 100%; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* the focus chart is up: said on every tab, over whatever is there, with the way out of it */
+.focusnote { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; max-width: calc(100vw - 16px);
+  border: 2px solid var(--orange); border-radius: 8px; background: #3a2a10; color: #ffe2b8; box-shadow: 0 8px 24px rgba(0, 0, 0, .6); }
+.focusrow { display: flex; flex-direction: column; gap: 4px; }
+.focusrow .sel { width: auto; }
+/* the monitors' column is narrow on Mapping at any window size: GO, CANCEL and NOW all stay inside it */
+body[data-tab="mapping"] #monitors .gorow .cancel { flex-basis: 68px; padding: 0 4px; font-size: 12px; }
+body[data-tab="mapping"] #monitors .gorow .gonow { flex-basis: 48px; min-width: 48px; }
+/* NO SOUND lies over the meters, which say nothing then: beside them it would push the bar into a second row */
+#midbar .meters { position: relative; }
+#midbar .nosound:not([hidden]) { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
+/* ===== BLACKOUT, FREEZE and who plays lie above everything (safe_top.js): what covers the page starts below their bar ===== */
+#topbar { position: relative; z-index: 110; }
+@media (max-width: 1100px) { #topbar { position: sticky; } }
+body > :is(.dlg-overlay, .drv-overlay, .imp-overlay, .setup-overlay, .wl-overlay, .tm) { top: var(--safe-top, 0px); }
+.midi-banner { top: var(--safe-top, 0px); }
+.popover { max-height: calc(100vh - var(--safe-top, 0px) - 16px); overflow-y: auto; }
+.qs { max-height: calc(100vh - var(--safe-top, 0px) - 60px); }
+.sheet-up #topbar { background: var(--bg); }
+.sheet-up #tabs { opacity: .4; pointer-events: none; }        /* the open sheet is finished first */
+.qs-target { outline: 3px solid var(--orange); outline-offset: 2px; border-radius: 6px; }
+.phone-panic { position: sticky; top: 0; z-index: 110; display: flex; flex-wrap: wrap; gap: 6px; margin: -4px -4px 0; padding: 4px; background: var(--bg); }
+.phone-panic .phone-panic-row { flex: 1 1 250px; }
+.phone-panic .phone-panic-row .btn { min-height: 48px; }
+.phone-panic .whobox { flex: 1 1 250px; }
+.phone-panic .whochip { flex: 1; width: auto; min-height: 40px; }
+.phone-panic .btn.whoact { min-height: 40px; width: 118px; }
+.phone-stale { top: var(--safe-top, 0px); }
+
+/* the Picture check's small light, in the bottom bar of every page */
+.pc-sign{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font-weight:700;color:#000;background:#9aa0a6;flex:none}
+.pc-sign.good{background:#5fd38d}.pc-sign.look{background:#ffc14d}.pc-sign.stop{background:#ff6b5e}
+.pc-mini{display:inline-flex;gap:6px;align-items:center;white-space:nowrap;flex:none}
+.pc-mini[hidden]{display:none}
+.pc-mini.camera{outline:2px solid #ff6b5e}

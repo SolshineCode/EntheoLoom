@@ -1,13 +1,14 @@
 // The eight macro dials (comp/macro0 .. comp/macro7) as a slim strip above the bottom panels. A dial does nothing by itself:
 // a control follows it when it has a Sound source of kind Dial. Each dial has a name you can type (kept in this browser's
 // localStorage for now), and its tooltip lists the controls that follow it right now. The Dials button in the middle bar
-// opens and closes the strip; it starts open when the window is tall enough, and the choice is remembered.
+// opens and closes the strip (closed at first, the choice is remembered); on the Sound & MIDI tab the dials always show.
 import { h, btn } from './ui.js';
 import { S, on, paramInfo } from './state.js';
 import { makeControl } from './control.js';
 import { pretty } from './fxlist.js';
+import { onTab } from './tabs.js';
 
-const NAMES_KEY = 'stage.macro.names', OPEN_KEY = 'stage.macros.open', COUNT = 8, TALL = 1000;
+const NAMES_KEY = 'stage.macro.names', OPEN_KEY = 'stage.macros.open', COUNT = 8;
 
 function store(key, value) {
   try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch { /* storage blocked: nothing is remembered */ }
@@ -45,9 +46,8 @@ export function macroUsers() {
 export function initMacros(midbar) {
   const app = document.getElementById('app'), bottom = document.getElementById('bottom');
   const names = loadNames();
-  const tall = window.innerHeight >= TALL;
   const saved = store(OPEN_KEY);
-  let open = saved === '1' ? true : saved === '0' ? false : tall;
+  let open = saved === '1';
 
   const bar = h('section', { id: 'macros', class: 'panel macrobar', 'aria-label': 'Macro dials', 'data-ui': 'macros' });
   const dials = [];
@@ -97,6 +97,7 @@ export function initMacros(midbar) {
   midbar.insertBefore(toggle, anchor);
   bottom.before(bar);
   setOpen(open, false);
+  onTab('sound', (v) => { bar.hidden = !v && !open; });         // on the Sound & MIDI tab the dials always show
   tips();
   on('structure', tips);
 }

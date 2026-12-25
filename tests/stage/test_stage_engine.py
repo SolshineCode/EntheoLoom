@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from loopkit import library as lk_lib  # noqa: E402
 from loopkit import sidecar as lk_sc  # noqa: E402
 from stage.mapping.room import NAMES as ROOM  # noqa: E402
+from stage.mapping.fairies import NAMES as FAIRIES  # noqa: E402
 from stage import engine as se  # noqa: E402
 from stage import library as sl  # noqa: E402
 from stage.clock import Clock  # noqa: E402
@@ -686,7 +687,7 @@ def test_live_values_cover_comp_layers_and_the_selected_layer_and_clip(env):
         return out
     settle(env)
     c = json.loads(env.structure()[1])["comp"]
-    want = ({"comp/master", "comp/crossfade"} | {f"comp/macro{i}" for i in range(8)} | {f"comp/{n}" for n in ROOM} | {f"layer/{i}/opacity" for i in range(4)}
+    want = ({"comp/master", "comp/crossfade"} | {f"comp/macro{i}" for i in range(8)} | {f"comp/{n}" for n in (*ROOM, *FAIRIES)} | {f"layer/{i}/opacity" for i in range(4)}
             | paths("layer/1", c["layers"][1]) | paths("clip/0/1/3", c["decks"][0]["slots"]["1:3"]))
     assert set(env.live()["values"]) == want
     v = env.live()["values"]
@@ -2678,3 +2679,36 @@ def test_the_room_look_goes_out_with_every_blackout_and_comes_back(env, level):
     assert room.level == 0.0 and env.mapping.dark is True
     send(env, dict(cmd="blackout", op="off"))
     assert room.level == level and env.mapping.dark is False and errors(env) == []
+
+
+def test_a_blocks_transition_takes_the_wall_that_was_there_away(env):
+    for col in (0, 1):
+        slot_cell(env, 0, col)
+    send(env, dict(cmd="layer_set", layer=0, transition=dict(kind="cut", beats=0)), dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now"), frames=3)
+    send(env, dict(cmd="layer_set", layer=0, transition=dict(kind="blocks", unit="seconds", seconds=1.0, beats=0)), frames=2)
+    assert env.mapping.room.soon and env._plan["wall"] is None
+    send(env, dict(cmd="launch_cell", deck=0, layer=0, column=1, unit="now"), frames=5)
+    assert env._plan["wall"]["room"] is False and not env._plan["wall"]["shows"], "no measured room: over the whole picture"
+    run(env, 70)
+    assert env._plan["wall"] is None
+    send(env, dict(cmd="set", path="comp/room_kind", value=2.0), dict(cmd="set", path="comp/room_on", value=1.0), frames=3)
+    send(env, dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now"), frames=5)
+    assert env._plan["wall"]["room"] is True and env._plan["wall"]["shows"] and env._plan["wall"]["phase"] >= 0.3
+    run(env, 70)
+    assert env._plan["wall"] is None and env.comp.bank.base("room_on") == 0.0 and not env.mapping.room.gone and errors(env) == []
+
+
+def test_hands_that_are_switched_on_stand_alone_unless_a_shape_is_asked_for_afterwards(env):
+    base = env.comp.bank.base
+    send(env, dict(cmd="set", path="comp/room_shape", value=2.0), dict(cmd="set", path="comp/room_hands", value=2.0))
+    assert base("room_hands") == 2.0 and base("room_shape") == 0.0
+    send(env, dict(cmd="set", path="comp/room_shape", value=2.0), dict(cmd="set", path="comp/room_hands", value=1.0))
+    assert base("room_shape") == 2.0, "asked for with the hands there: both stay"
+    send(env, dict(cmd="set", path="comp/room_hands", value=0.0), dict(cmd="mudra", names=["gyan"]))
+    assert base("room_hands") == 2.0 and base("room_shape") == 0.0 and errors(env) == []
+    send(env, dict(cmd="mudra", names=[]), dict(cmd="mudra", save="wave", pose=[0.1] * 19), dict(cmd="mudra", names=["wave", "gyan"]), dict(cmd="set", path="comp/room_hands", value=0.0), dict(cmd="mudra", forget="wave"))
+    assert base("room_hands") == 0.0, "to forget a pose brings no hands"
+    send(env, dict(cmd="set", path="comp/room_shape", value=2.0), dict(cmd="set", path="comp/room_hands", value=2.0), dict(cmd="undo"))
+    assert base("room_hands") == 0.0 and base("room_shape") == 0.0
+    send(env, dict(cmd="undo"))
+    assert base("room_shape") == 2.0 and errors(env) == []

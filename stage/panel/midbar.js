@@ -1,4 +1,5 @@
-// The middle bar: decks, tempo, phrase strip, launch settings, sound meters, crossfader, master, blackout, undo, show files.
+// The bar under the grid (decks, beat, phrase strip, launch settings, crossfader, sound meters), what every tab shows at the top right
+// (tempo, TAP, master, FREEZE, BLACKOUT), and the footer's undo, show files and recording.
 import { h, btn, makeSelect, livePanel, clamp, popover, closePopover } from './ui.js';
 import { cmd, sender } from './api.js';
 import { S, LISTS, TRANSITION_LABEL, paramInfo, on, emit, pushNotice } from './state.js';
@@ -38,7 +39,8 @@ function dot(key, label) {
   return d;
 }
 
-export function initMidbar(root) {
+// root: the bar under the grid. vital: the part of the top bar that every tab shows. files: the footer.
+export function initMidbar(root, vital, files) {
   const decks = h('div', { class: 'decks', role: 'tablist', 'data-ui': 'midbar.decks' });
   const updDecks = livePanel(decks, (c) => c.deck + '|' + c.decks.map((d) => d.name).join('') + '|' + editKey(), (el, comp) => {
     comp.decks.forEach((d, i) => {
@@ -103,7 +105,7 @@ export function initMidbar(root) {
     emit('ui');
   });
   const trOpts = () => [['layer', 'Layer default'], ...LISTS.transitions.map((k) => [k, TRANSITION_LABEL[k] || k])];
-  const tr = makeSelect(trOpts(), S.ui.trKind, (v) => { S.ui.trKind = v; trbLabel(); emit('ui'); });
+  const tr = makeSelect(trOpts(), S.ui.trKind, (v) => { S.ui.trKind = v; if (v === 'blocks' && S.ui.trBeats < 4) { S.ui.trBeats = 8; trb.set(8); } trbLabel(); emit('ui'); });
   const fillOptions = (el, pairs) => { const v = el.value; el.replaceChildren(...pairs.map(([val, lab]) => h('option', { value: String(val), text: lab }))); el.value = v; };
   on('meta', () => { fillOptions(unit.el, LISTS.units); fillOptions(tr.el, trOpts()); });
   const trbWrap = h('label', { class: 'fld inline' }, h('span', { class: 'clabel', text: 'For' }));
@@ -124,26 +126,28 @@ export function initMidbar(root) {
   freezeBtn = btn('FREEZE', freeze, 'freeze', { 'aria-pressed': 'false', 'data-ui': 'midbar.freeze', title: 'FREEZE: hold the output picture still while everything else keeps running. Press again to let it go. Any BLACKOUT lets it go too.' });
   showEl = h('span', { class: 'showname', text: 'Untitled' });
 
+  vital.append(
+    h('div', { class: 'tempo', 'data-ui': 'midbar.tempo' }, bpmEl, bpmIn, h('small', { text: 'BPM' })),
+    btn('TAP', tap, 'wide', { 'data-ui': 'midbar.tap' }),
+    h('div', { class: 'faders' }, (masterEl = makeControl({ path: 'comp/master', label: 'Master', p: paramInfo('comp', 'master'), compact: true, 'data-ui': 'midbar.master' }).el)),
+    freezeBtn, blackBtn);
   root.append(
     decks,
-    h('div', { class: 'tempo', 'data-ui': 'midbar.tempo' }, bpmEl, bpmIn, h('small', { text: 'BPM' })),
-    h('div', { class: 'grp tapgrp' }, btn('TAP', tap, 'wide', { 'data-ui': 'midbar.tap' }), btn('RESYNC', resync, 'wide', { 'data-ui': 'midbar.resync' }),
+    h('div', { class: 'grp tapgrp' }, btn('RESYNC', resync, 'wide', { 'data-ui': 'midbar.resync' }),
       holdButton('−', 'Nudge earlier', -NUDGE_RATE), holdButton('+', 'Nudge later', NUDGE_RATE),
       btn('½', () => cmd({ cmd: 'half' }), 'sq', { 'aria-label': 'Half tempo', 'data-ui': 'midbar.half_double' }), btn('2×', () => cmd({ cmd: 'double' }), 'sq', { 'aria-label': 'Double tempo' })),
     phrase,
     h('label', { class: 'fld inline', 'data-ui': 'midbar.launch_on' }, h('span', { class: 'clabel', text: 'Launch on' }), unit.el),
     h('label', { class: 'fld inline', 'data-ui': 'midbar.transition' }, h('span', { class: 'clabel', text: 'Transition' }), tr.el),
     trbWrap,
+    h('div', { class: 'faders' }, makeControl({ path: 'comp/crossfade', label: 'A / B', p: paramInfo('comp', 'crossfade'), compact: true, 'data-ui': 'midbar.crossfader' }).el),
     h('div', { class: 'brk' }),
-    meters,
-    h('div', { class: 'faders' },
-      makeControl({ path: 'comp/crossfade', label: 'A / B', p: paramInfo('comp', 'crossfade'), compact: true, 'data-ui': 'midbar.crossfader' }).el,
-      (masterEl = makeControl({ path: 'comp/master', label: 'Master', p: paramInfo('comp', 'master'), compact: true, 'data-ui': 'midbar.master' }).el)),
-    blackBtn, freezeBtn,
-    recGroup(),
+    meters);
+  files.append(
     h('div', { class: 'grp', 'data-ui': 'midbar.undo' }, btn('Undo', () => cmd({ cmd: 'undo' }), 'wide'), btn('Redo', () => cmd({ cmd: 'redo' }), 'wide')),
     h('div', { class: 'grp show', 'data-ui': 'midbar.show' }, showEl, btn('Save', askSaveShow), btn('Load', (e) => loadShow(e.currentTarget)), btn('New', askNewShow),
-      btn('?', () => emit('help'), 'sq', { 'aria-label': 'Quick start', 'data-help': 'help' })));
+      btn('?', () => emit('help'), 'sq', { 'aria-label': 'Quick start', 'data-help': 'help' })),
+    recGroup());
   on('live', render);
 }
 

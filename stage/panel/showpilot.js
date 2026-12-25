@@ -1,4 +1,4 @@
-// FULL SHOW: the second mode of the autopilot, next to the AUTOPILOT switch in the middle bar. Pressing it opens a small
+// FULL SHOW: the second mode of the autopilot, next to the AUTOPILOT switch in the AI lane. Pressing it opens a small
 // popover: Start / Stop, the style (Calm, Flow, Peak), how often the scene changes, when it takes over again after you
 // touch a control, and whether the AI may set the direction. The status line reads the live packet's `showpilot`
 // (DESIGN.md "Full show (show pilot)"). The per-layer AUTOPILOT switch is unchanged (layer_opts.js).

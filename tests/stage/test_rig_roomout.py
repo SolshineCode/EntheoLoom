@@ -44,6 +44,29 @@ def test_blenders_camera_sees_what_the_projector_lights(model):
     assert np.abs(got - m["cloud"]["px"][::997]).max() < 0.5 and np.abs(got - m["projector"].pixel(X)).max() < 0.01
 
 
+def test_the_viewers_camera_and_stages_mapping_agree(model):
+    """A spot of the room: where Blender's camera puts it in the film is where Stage takes it from for that projector pixel."""
+    from stage.mapping import blocks as BL
+    _, m = model
+    seen, c = (0.05, 0.39, -0.1), O.camera_of(m, (0.05, 0.39, -0.1))
+    d = dict(projector=dict(focal=m["projector"].focal, centre=list(m["projector"].centre), size=list(m["projector"].size)), axes=m["axes"], parts=m["parts"])
+    g = BL.geometry(d)
+    cam = BL.film_camera(g, BL.viewer(g, 1.0, *seen))
+    px = np.array([[1200.0, 420.0], [1500.0, 700.0], [80.0, 500.0], [900.0, 20.0]])
+    X, who = BL.on_walls(g, px)
+    first = next(p for p in m["parts"] if "square" in p)
+    far = np.linalg.norm(first["at"]) / np.linalg.norm(g.walls[0][1])
+    room = X * far @ np.asarray(m["axes"]).T * m["unit"]                      # the spots in the .glb's axes and unit
+    q = (room - np.array(c["at"])) @ np.array(c["R"])
+    film = np.stack([q[:, 0] / -q[:, 2] * c["lens"] / 36 + 0.5, 0.5 - q[:, 1] / -q[:, 2] * c["lens"] / 36 * 1920 / 1080], 1)
+    for p, w, f in zip(px, who, film):
+        got = BL.film_matrix(g, cam, int(w)) @ [*p, 1.0]
+        assert np.allclose(got[:2] / got[2], f, atol=1e-6)
+    t = O.script(m, seen)
+    compile(t, "x", "exec")
+    assert "@" not in t.replace("@ (UP @ TURN)", "").replace("UP @ Vector", "") and "viewers' place" in t
+
+
 def test_the_glb_is_whole_and_in_the_rooms_axes(model, tmp_path):
     room, m = model
     f, script = O.export(m, tmp_path / "out")

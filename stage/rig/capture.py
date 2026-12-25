@@ -13,6 +13,7 @@ BLOCK = 16                     # camera px: movement is judged on block averages
 MOVED = 4.0                    # grey levels a block must change...
 MOVED_SHARE = 0.004            # ...and the share of blocks that must, to call it movement
 QUIET_S = 3.0                  # still for this long before work goes on
+TELL_S = 10.0                  # while it waits it says so this often
 PATIENCE_S = 1800.0            # give up waiting for stillness after this
 RELIT_S = 60.0                 # other light than before, but steady for this long: it is the room's light now
 
@@ -85,7 +86,7 @@ class Shooter:
     def _wait_until_still(self):
         """Until nothing has moved for QUIET_S and the light is as it was. The projector keeps showing what it shows."""
         t0 = still = steady = self.clock.now()
-        last = None
+        last, told = None, t0
         while self.clock.now() - still < QUIET_S:
             self.guard()
             f = self.camera.read()
@@ -100,9 +101,14 @@ class Shooter:
                         self.ring = None
                         raise Stop("relit", "the light in the room is not what it was, and stays so")
                 last = (f.t, b)
+                if self.clock.now() - told > (TELL_S if told > t0 else 2.0):
+                    told = self.clock.now()
+                    self.log(f"Waiting: {'the light in the room has changed' if dim else 'something moves in the view of the webcam'}. It goes on by itself as soon as all is still ({told - t0:.0f} s so far)")
             if self.clock.now() - t0 > PATIENCE_S:
                 raise Stop("moving", "something kept moving, or the light kept changing, for half an hour")
         self.waited += self.clock.now() - t0
+        if told > t0:
+            self.log("Still again: going on")
 
     def watch(self, seconds):
         """Look without changing anything: the largest share of blocks that differ between frames a quarter second apart."""

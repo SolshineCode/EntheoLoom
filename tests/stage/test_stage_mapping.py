@@ -770,3 +770,25 @@ def test_the_pipeline_renders_through_the_mapping_once_attached():
     p.mapping, p.mapping_display = MO(), "BenQ"
     p.render({}, 1280, 800, 1 / 60)
     assert calls == [("attach", "BenQ", (1280, 800)), ("render", Ctx.screen, 1280, 800)]
+
+
+def test_the_room_look_dresses_everything_and_every_surface_gets_its_own_back():
+    st = S.SurfaceSet((1920, 1080))
+    for _ in range(4):
+        st.apply(cmd("add"))
+    a, b, c, d = (s["id"] for s in st.surfaces)
+    looks = lambda q=st: [s.get("look", "auto") for s in q.surfaces]
+    st.apply(cmd("set", id=b, look="film"))
+    st.apply(cmd("set", id=c, look="eyes"))
+    assert not st.apply(cmd("dress", on=False)), "nothing to give back"
+    assert st.apply(cmd("dress", on=True)) and looks() == ["auto"] * 4
+    assert not st.apply(cmd("dress", on=True)), "a second press changes nothing, and forgets nothing"
+    again = S.SurfaceSet.from_dict(st.to_dict())                             # saved and read again
+    assert looks(again) == ["auto"] * 4 and again.apply(cmd("dress", on=False)) and looks(again) == ["auto", "film", "eyes", "auto"]
+    assert st.undo() and looks() == ["auto", "film", "eyes", "auto"] and st.redo()
+    st.apply(cmd("set", id=b, look="lines"))                                 # chosen by hand meanwhile: that counts
+    assert st.apply(cmd("dress", on=False)) and looks() == ["auto", "lines", "eyes", "auto"]
+    assert not any("look_own" in s for s in st.surfaces)
+    for bad in ({}, dict(on=1), dict(on="yes")):
+        with pytest.raises(ValueError):
+            cmd("dress", **bad)

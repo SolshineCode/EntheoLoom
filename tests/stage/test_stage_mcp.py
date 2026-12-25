@@ -226,6 +226,16 @@ def test_comp_paths_and_go_need_live(mocks):
     assert not err(res) and "playing" in text_of(res)
 
 
+def test_an_agent_may_cue_a_wall_look_and_start_one_only_on_a_live_stage(mocks):
+    url, mock = mocks[0]
+    hub = make_hub(mocks)
+    assert err(call(hub, "stage_command", {"commands": [{"cmd": "wall_look", "name": "eye"}]})) and not cmds(mock, "wall_look")
+    assert not err(call(hub, "stage_command", {"commands": [{"cmd": "cue_look", "name": "eye"}]}))
+    assert wait_for(lambda: mock.transport.state()["cued_look"] == "eye") and mock.comp.bank.base("room_on") == 0
+    assert not err(call(make_hub(mocks, live=("main",)), "stage_command", {"commands": [{"cmd": "wall_look", "name": "eye"}]}))
+    assert wait_for(lambda: mock.comp.bank.base("room_on") == 1)
+
+
 def test_invalid_paths_master_and_forbidden_commands_refused(mocks):
     url, mock = mocks[0]
     hub = make_hub(mocks, live=("main",))
@@ -958,3 +968,35 @@ def test_anchors_tool_reads_anywhere_and_writes_only_with_the_live_grant_and_nev
     assert "more" not in ms.ANCHOR_ACTIONS                              # allowing more agent placings is the operator's
     assert err(call(hub, "stage_command", {"commands": [dict(cmd="anchors", model="lattice", op="clear")]}))    # only by its own tool
     assert err(call(hub, "stage_command", {"commands": [dict(cmd="anchors", op="more", confirm=True)]}))
+
+
+# ------------------------------------------------------------------------------------------------ figures that play with the room
+def test_figures_are_read_said_changed_and_only_suggested(mocks):
+    hub, mock = make_hub(mocks), mocks[0][1]
+    wait_for(lambda: mock.figures.watch() or mock.figures.api().get("room"), 30)
+    t = text_of(call(hub, "stage_figures", dict(action="state", stage="main")))
+    assert "things in the made-up test room: " in t and "leaf: Leaf 1" in t and "as data: {" in t and "to the person as a suggestion" in t
+    was = mock.figures.scene
+    r = call(hub, "stage_figures", dict(action="say", stage="main", text="make a fairy hide behind the big plant whenever the bass drops", why="the plant is free"))
+    assert not err(r) and "suggested" in text_of(r) and "When the bass drops the fairy hides behind the biggest plant" in text_of(r)
+    assert mock.figures.scene is was and mock.figures.ideas[-1]["why"] == "the plant is free"
+    r = call(hub, "stage_figures", dict(action="say", stage="main", text="a dragon hides behind a leaf"))
+    assert err(r) and "dragon" in text_of(r)
+    mock.figures.allow, mock.figures.touched = True, -1e9                       # the person lets agents work in the scene
+    r = call(hub, "stage_figures", dict(action="change", stage="main", rule=1, text="every 2 bars the fairy waves"))
+    assert not err(r) and "1. Every 2 bars the fairy waves" in text_of(r) and mock.figures.scene is not was
+    many = len(mock.figures.scene["rules"])
+    assert not err(call(hub, "stage_figures", dict(action="drop", stage="main", rule=many))) and len(mock.figures.scene["rules"]) == many - 1
+    for bad in (dict(action="say"), dict(action="change", text="a fairy waves"), dict(action="set", scene=dict(figures=3)), dict(action="drop", rule=99)):
+        assert err(call(hub, "stage_figures", dict(bad, stage="main")))
+
+
+def test_hands_play_needs_a_live_stage_and_says_what_it_can_touch(mocks):
+    hub = make_hub(mocks, live=("main",))
+    assert "do not play" in text_of(call(hub, "stage_hands_play"))
+    n = len(mocks[0][1].log)
+    assert not err(call(hub, "stage_hands_play", {"on": True, "things": []}))
+    sent = [c for c in mocks[0][1].log[n:] if c.get("cmd") == "hands_play"]
+    assert sent and sent[-1]["on"] is True and sent[-1]["things"] == []
+    assert err(call(hub, "stage_hands_play", {"do": "punch"}))
+    assert err(call(make_hub(mocks), "stage_hands_play", {"on": True})), "a stage that is not live-allowed"

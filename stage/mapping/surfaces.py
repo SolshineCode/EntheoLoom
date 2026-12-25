@@ -30,7 +30,7 @@ A surface (as saved in mapping.json, one list per output; see stage.mapping.outp
    "shape": "quad" | "poly",            poly = the quad's picture cut by `mask`
    "corners": [[x, y] x 4],             TL, TR, BR, BL
    "mask": [[x, y] x 3..8],             projector pixels, straight edges (used when shape is "poly")
-   "source": {"mode": "full" | "rect" | "span" | "place", "rect": [x, y, w, h]},   rect in 0..1 of the program, y down
+   "source": {"mode": "full" | "rect" | "span" | "place" | "seen", "rect": [x, y, w, h]},   rect in 0..1 of the program, y down
    "content": "main" | "solid" | "glow" | "black",
    "color": [r, g, b],                  0..1: identification colour, solid fill, edge-glow tint
    "opacity": 0..1, "brightness": 0..1, "glow": 0..1, "feather": px,
@@ -44,6 +44,7 @@ import copy
 import math
 
 from . import cutout as _cutout
+from . import hiding as _hiding
 from . import measured as _measured
 from . import room as _room
 from . import warp as _warp
@@ -62,7 +63,7 @@ ROLES = ("auto", "wall", "ceiling", "cloth", "object")
 SURROUNDS = ("none", "border", "isolated")
 MAX_INSET, MAX_SURROUND = 60.0, 200.0
 # optional fields and what they are when not written down
-EXTRAS = dict(look="auto", role="auto", inset=0.0, surround="none", surround_width=None, surround_level=0.8, boost=1.0)
+EXTRAS = dict(look="auto", look_own=None, role="auto", inset=0.0, surround="none", surround_width=None, surround_level=0.8, boost=1.0, fairy="auto")
 MAX_BOOST = 4.0
 SURROUND_WIDTH = dict(none=0.0, border=24.0, isolated=5.0)
 MAX_BRIGHTNESS = 1.0     # Stage: a dimmer only (the root allowed 2.0), see the module notes
@@ -70,7 +71,7 @@ OVERSCAN = 0.5           # corners may sit this far (in frame sizes) outside the
 MIN_CROSS = 4.0          # px^2: smallest corner cross product of a usable quad (about 2 px x 2 px)
 CORNER_NAMES = ("TL", "TR", "BR", "BL")
 SHAPES = ("quad", "poly")
-SOURCE_MODES = ("full", "rect", "span", "place")
+SOURCE_MODES = ("full", "rect", "span", "place", "seen")
 CONTENTS = ("main", "solid", "glow", "black")       # order = shader index
 # distinct, projector-friendly identification colours (assigned by id)
 COLORS = [(1.0, 0.25, 0.70), (0.10, 0.85, 1.0), (1.0, 0.80, 0.10), (0.35, 1.0, 0.35), (0.65, 0.40, 1.0), (1.0, 0.45, 0.15),
@@ -419,7 +420,9 @@ _FIELDS = {
     "rect": _rect,
     "color": _color,
     "look": lambda v: _choice(v, _room.LOOKS, "look"),
+    "look_own": lambda v: None if v is None else _choice(v, _room.LOOKS, "look_own"),      # its own choice, put aside while the room look dresses everything (op "dress")
     "role": lambda v: _choice(v, ROLES, "role"),
+    "fairy": lambda v: _choice(v, _hiding.CHOICES, "fairy"),
     "inset": lambda v: _num(v, 0.0, MAX_INSET, "inset"),
     "surround": lambda v: _choice(v, SURROUNDS, "surround"),
     "surround_width": lambda v: _num(v, 0.0, MAX_SURROUND, "surround_width"),
@@ -428,9 +431,9 @@ _FIELDS = {
 }
 _ID = 1 << 30
 EDIT_OPS = ("add", "dup", "remove", "clear", "rename", "move", "set", "move_corner", "nudge", "corners", "shift", "mask",
-            "mask_add", "mask_del", "cut", "square", "angle", "edge", "rotate", "reset", "replace") + _warp.OPS
+            "mask_add", "mask_del", "cut", "square", "angle", "edge", "rotate", "reset", "replace", "dress") + _warp.OPS
 # runtime ops, handled by the store (stage.mapping.outputs): selection, history, calibration aids, edge blending
-STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend", "heat")
+STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend", "heat", "wall")
 NAMED_OPS = ("warp_save", "warp_load", "warp_forget", "warp_copy", "warp_paste")     # warps kept by name, and the clipboard
 OPS = EDIT_OPS + STORE_OPS + NAMED_OPS
 BIG = 1e5
@@ -455,6 +458,18 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
         out["output"] = _int(c["output"], 0, MAX_OUTPUTS - 1, "output")
     wide = (BIG / (1 + OVERSCAN), BIG / (1 + OVERSCAN))     # _pt clamps to +-1.5x this: just "finite and sane"
     if op in ("undo", "redo"):
+        return out
+    if op == "wall":                                      # which 3D model pushes the living wall ("" for none)
+        if "hold" in c:                                   # keep the picture that is on the wall now, for a photo of it (stage.mapping.seen)
+            out["hold"] = _flag(c["hold"], "hold")
+            return out
+        if "rise" in c:                                   # the shape comes up, stays and sinks (stage.mapping.room.State.raise_)
+            out["rise"] = _choice(c["rise"], ("go", "stop"), "rise")
+            return out
+        v = c.get("model")
+        if not isinstance(v, str) or len(v) > 64 or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in v):
+            raise ValueError("'model' must be the name of a 3D model in the library's models folder, or empty")
+        out["model"] = v
         return out
     if op in ("grid", "heat"):
         out["on"] = _flag(c.get("on"), "on")
@@ -487,6 +502,9 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
             out["name"] = _name(c["name"])
         return out
     if op == "clear":
+        return out
+    if op == "dress":
+        out["on"] = _flag(c.get("on"), "on")
         return out
     if op == "replace":                                   # whole-set import (the panel's "paste layout")
         if not isinstance(c.get("surfaces"), list) or not 1 <= len(c["surfaces"]) <= MAX_SURFACES:
@@ -561,6 +579,12 @@ def new_surface(sid, output=DEFAULT_OUTPUT, name=None, corners=None):
                 corners=[list(map(float, p)) for p in (corners or full_quad(output))], mask=[],
                 source=dict(mode="full", rect=[0.0, 0.0, 1.0, 1.0]), content="main",
                 color=list(COLORS[(int(sid) - 1) % len(COLORS)]), opacity=1.0, brightness=1.0, glow=0.0, feather=0.0)
+
+
+# Which fields of a surface hold places on the projector's picture. When the picture is moved back onto the wall (stage.rig.drift.turned) all of the first must go along, or the
+# numbers move and the light does not. A new field belongs in one of the two: tests/stage/test_rig_turned.py fails until it is there.
+PLACES = ("corners", "mask", "cut", "warp", "warp_b", "auto")
+NO_PLACES = ("id", "name", "order", "enabled", "shape", "source", "content", "color", "opacity", "brightness", "glow", "feather", *EXTRAS)
 
 
 def _drop_defaults(s):
@@ -663,6 +687,7 @@ class SurfaceSet:
     def __init__(self, output=DEFAULT_OUTPUT, surfaces=None, sel=None, frame_aspect=None):
         self.output = (int(output[0]), int(output[1]))
         self.surfaces = surfaces if surfaces else []
+        self.film = None                                   # source "seen": (blocks.Geometry, the viewer's place), set by the output pass
         self.frame_aspect = frame_aspect                   # the program picture's aspect (span mode); None: the output's
         self._renumber()
         self.sel = sel if any(s["id"] == sel for s in self.surfaces) else (self.surfaces[0]["id"] if self.surfaces else None)
@@ -746,11 +771,29 @@ class SurfaceSet:
         if mode in ("span", "place"):                      # place: a film made from the projector's place (stage.rig.roomout) lies over its whole picture
             x0, y0, cw, ch = self.span_box() if mode == "span" else (0.0, 0.0, *map(float, self.output))
             return [[1.0 / cw, 0.0, -x0 / cw], [0.0, 1.0 / ch, -y0 / ch], [0.0, 0.0, 1.0]]
+        if mode == "seen":                                 # a film made for the viewers' place, carried onto the wall this surface lies on
+            M = self._film_matrix(s)
+            return M if M is not None else [[1.0 / self.output[0], 0.0, 0.0], [0.0, 1.0 / self.output[1], 0.0], [0.0, 0.0, 1.0]]
         H = homography(s["corners"], [(0, 0), (1, 0), (1, 1), (0, 1)])
         if mode == "rect":
             x, y, w, h = s["source"]["rect"]
             return matmul([[w, 0.0, x], [0.0, h, y], [0.0, 0.0, 1.0]], H)
         return H
+
+    def _film_matrix(self, s):
+        if self.film is None:
+            return None
+        from . import blocks as B
+        g, eye = self.film
+        poly = self.polygon(s)
+        c = (sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly))
+        wall = int(B.on_walls(g, [c])[1][0])
+        if wall < 0:
+            return None
+        try:
+            return B.film_matrix(g, B.film_camera(g, eye), wall).tolist()
+        except ValueError:
+            return None
 
     def local_matrix(self, s):
         """Projector pixel -> the surface's own 0..1 square (TL origin), whatever its source mode."""
@@ -901,6 +944,13 @@ class SurfaceSet:
                 return False
             self.surfaces, self.sel = [], None
             return True
+        if op == "dress":                                # the room look on every surface, and back: each keeps what was chosen for it
+            for s in self.surfaces:
+                if c["on"] and s.get("look", "auto") != "auto":
+                    s["look_own"] = s.pop("look")
+                elif not c["on"] and s.get("look_own"):
+                    s["look"] = s.pop("look_own")
+            return True
         if op == "replace":
             surfs, seen = [], set()
             for raw in c["surfaces"]:
@@ -960,6 +1010,8 @@ class SurfaceSet:
             for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color", *EXTRAS):
                 if k in c:
                     s[k] = copy.deepcopy(c[k])
+            if "look" in c:
+                s.pop("look_own", None)                      # chosen anew by hand: that counts
             _drop_defaults(s)
             s["brightness"] = min(s["brightness"], MAX_BRIGHTNESS)
             if "src" in c:
