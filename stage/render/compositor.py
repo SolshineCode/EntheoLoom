@@ -1495,7 +1495,7 @@ class Compositor:
         s(prog, "luma_alpha", 1.0 if luma_key and not late_key else 0.0)
         self._pass(prog, tg.fbo["C0"], textures, tg.size)
         if held is not None:
-            self._flow.keep(held, tg.fbo["C0"], tg.size, self._working_dtype)
+            self._flow.keep(held, tg.tex["C0"], tg.size, self._working_dtype)
         self._fs["draws"] += 1
         self._depth_ctx = dict(cid=cid, reason="a generator or 3D model has no depth map")
         lay["depth"] = self._depth_ctx
@@ -1961,7 +1961,7 @@ class Compositor:
                     except Exception:
                         self._aniso_ok = False
         if held is not None:
-            self._flow.keep(held, dst, tg.size, self._working_dtype)
+            self._flow.keep(held, tg.tex["%s%d" % (pair, 1 - i)], tg.size, self._working_dtype)
         if typ in HIST_EFFECTS:
             self.ctx.copy_framebuffer(st["hist"]["fbo"], dst)
         return True

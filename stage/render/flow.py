@@ -134,11 +134,11 @@ class Flow:
     def run(self, prog, fbo, texs, **uniforms):
         p, known = self.progs[prog], self.uni[prog]
         for k, v in uniforms.items():
-            u = known.get(k, 0)
-            if u == 0:
-                u = known[k] = p.get(k, None)
-            if u is not None:
-                u.value = v
+            u = known.get(k)
+            if u is None:
+                u = known[k] = [p.get(k, None), None]
+            if u[0] is not None and u[1] != v:                # (most stay as they are from pass to pass: that saves the processor time)
+                u[0].value = u[1] = v
         fbo.use()
         for i, t in enumerate(texs):
             if t is not None:
@@ -289,7 +289,7 @@ class Flow:
             return 0.0
         return math.exp(-dt / (_fl.HOLD_S * inst.wild)) if inst.shown else 0.0
 
-    def keep(self, inst, fbo, size, dtype):
+    def keep(self, inst, tex, size, dtype):
         """Keep the picture just drawn for the next one's long exposure."""
         if inst.wild <= 0.0:
             return
@@ -298,7 +298,7 @@ class Flow:
                 inst.last.release()
             inst.last = Buffers(self.ctx, self.created)
             inst.last.add("last", tuple(size), 4, dtype)
-        self.ctx.copy_framebuffer(inst.last.fbo["last"], fbo)
+        self.run("copy", inst.last.fbo["last"], (tex,))        # (copy_framebuffer made the processor wait 1.4 ms here)
         t = inst.last.tex["last"]
         t.build_mipmaps(0, 6)
         t.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
