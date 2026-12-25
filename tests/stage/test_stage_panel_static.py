@@ -114,6 +114,7 @@ def contract_commands():
              "slot_text", "text_show", "text_hide",                      # "Text layers"
              "objcal",                            # "A model on its real object: object calibration"
              "automap",                           # "Automatic mapping from a webcam scan"
+             "play",                              # "Play along"
              "lights",                            # "Lights"
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"

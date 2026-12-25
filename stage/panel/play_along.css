@@ -1,0 +1,31 @@
+/* Play along (play_along.js): one card, on the phone and tablet page and in the Setup sheet. Buttons are for fingers. */
+.pa { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pa [hidden] { display: none !important; }
+.pa p { margin: 0; }
+.pa h4 { margin: 4px 0 0; font-size: 15px; }
+.pa .tm-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pa .tm-agree { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.pa .tm-agree input { width: 28px; height: 28px; flex-shrink: 0; }
+.pa .tm-amount { display: flex; align-items: center; gap: 10px; }
+.pa .tm-select { min-height: 48px; flex: 1; min-width: 0; font-size: 16px; }
+.pa-words { font-size: 16px; color: var(--blue); min-height: 1.3em; }
+.pa-meter { display: flex; align-items: center; gap: 16px; background: #08090b; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.pa-hit { display: flex; flex-direction: column; align-items: center; min-width: 64px; color: var(--dim); }
+.pa-lamp { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line2); background: #14161b; }
+.pa-lamp.lit { animation: pa-lit .45s ease-out; }
+@keyframes pa-lit { 0% { background: var(--orange); border-color: var(--orange); } 100% { background: #14161b; border-color: var(--line2); } }
+.pa-count { font-size: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
+.pa-bars { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pa-bar { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); }
+.pa-bar span { width: 84px; flex-shrink: 0; }
+.pa-track { flex: 1; height: 12px; border-radius: 6px; background: #1c1f26; overflow: hidden; }
+.pa-track i { display: block; height: 100%; width: 0; background: var(--blue); transition: width .08s linear; }
+.pa-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.pa-scene { min-height: 84px; padding: 10px; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; text-align: left; white-space: normal; border-radius: 8px; }
+.pa-scene b { font-size: 17px; }
+.pa-scene small { font-size: 12px; line-height: 1.3; color: var(--dim); }
+.pa-scene.on { background: var(--blue-bg); border-color: var(--blue); }
+.pa-scene:disabled { opacity: .5; }
+.pa-off { grid-column: 1 / -1; }
+.pa-mic { top: auto; bottom: 16px; }           /* the camera's notice is above: both can be there */
+@media (prefers-reduced-motion: reduce) { .pa-lamp.lit { animation-duration: .8s; } }

@@ -352,6 +352,7 @@ the MCP server for AI agents, the voice sensor, cut-outs and depth maps, and the
 ### On a small tablet (Lean Mode)
 
 A tablet as small as a Dell Venue 11 Pro can map the wall and play by itself: [get it, test it, improve it](docs/LEAN_TABLET.md).
+Somebody plays an Orba 2, a MIDI keyboard or an instrument near the microphone, and the picture follows: [Play along](docs/PLAY_ALONG.md) (not tried with a real Orba yet).
 
 ### From the source
 

@@ -43,6 +43,7 @@ Please try these on the tablet and write down what you saw. The speed test answe
 3. Can the corners be dragged well with a finger on the 10.8 inch screen? Is anything too small?
 4. Does a phone connect by the code, over the phone's own hotspot?
 5. Does Windows find the tablet's camera, and is the scan (experimental) any good in a dark room?
+6. Playing along with an Orba 2 or the microphone: [PLAY_ALONG.md](PLAY_ALONG.md) has its own list.
 
 ## For whoever improves it, a person or an AI agent
 

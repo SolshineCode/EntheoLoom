@@ -42,12 +42,12 @@ def noise(n, rng):
 
 
 def scene(kind, rate, snr_db, echo, seconds, seed=0, wobble=0.25):
-    """(sound, [(when, note, how hard)]). snr_db: a middling note's loudest 50 ms against the noise."""
+    """(sound, [(when, note, how hard)]). snr_db: a middling note's loudest 5 ms against the noise."""
     rng = np.random.default_rng(seed)
     x, marks, t = np.zeros(int((seconds + 2) * SR)), [], 1.0
     lo, hi = dict(pluck=(50, 86), bell=(60, 90), bass=(31, 50), pad=(45, 76))[kind]
     ref = note(kind, (lo + hi) // 2, 0.5, rng)
-    ref = np.sqrt(np.diff(np.cumsum(ref ** 2)[::240], n=1).reshape(-1)[:].max() / 240)
+    ref = np.sqrt(np.diff(np.cumsum(ref ** 2)[::240]).max() / 240)
     while t < seconds:
         m, hard = int(rng.integers(lo, hi)), float(rng.uniform(0.15, 1.0))
         y, a = note(kind, m, hard, rng), int(t * SR)

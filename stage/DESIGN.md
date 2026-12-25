@@ -3622,3 +3622,20 @@ queue), `stage.isf_live` (hooks the app calls), `stage.isf_cli`.
   is switched off until the next rescan. All pass buffers together stay under 512 MB. Failures are in `stats()["isf"]["issues"]`,
   the health packet's `isf_issues`, a grid cell's warning mark and one log line each.
 - **Untrusted text.** Header text is shown in the panel as text only, and never put into a prompt.
+
+## Play along (2026-12-25)
+
+One person plays an instrument, by MIDI or heard through a sound input, and the picture follows. For people: docs/PLAY_ALONG.md.
+
+- `stage/player.py` `Player`: messages or hits in, the `play.*` signals out (drivers.AUDIO_SOURCES and TRIGGER_SOURCES hold them). With no source
+  `step` returns the shared dict IDLE. `play.light` is the only signal a scene may use for brightness (at most 2.5 rises a second).
+- `stage/midi.py`: aftertouch arrives as the kinds `chanpress` and `polypress`, read by the player only. `MidiControl.tap` / `.played`: the ports
+  that are played along lose their default bindings and keep the person's own. `.quiet`: started for this alone, so no port has default bindings.
+- `stage/playsound.py` `SoundFollower`: stands in for the Analyzer behind an AudioInput of its own, so the main sound input and its block in
+  Lean Mode are untouched. `Permit`: off at every start, a person's yes, off ten minutes after the last hit.
+- Command `play {op: allow {on, agree} | source {source: none | orba | midi | sound, port?, device?} | scene {id} | stop}`. Refused for every AI and
+  automatic sender. `submit` lets `PlayAlong.resolve` look up or make the clip on the caller's thread. The model command `play_show` is internal.
+- Live packet `play`: {source, hits, ago, hard, held, pitch, bright, level, busy, pad, pads, moves, bends, presses, permit, listening, device,
+  port, scene, words}, or without the numbers while the source is none. `GET /api/play`: {scenes, problems, inputs, ports, midi, sound}.
+- Lean Mode: MIDI and the sound input start when they are chosen and end when they are not. The layer limit counts layers that draw: before, four
+  empty layers of a new show kept the fifth from being drawn.
