@@ -73,6 +73,7 @@ from __future__ import annotations
 
 import base64
 import threading
+from collections import deque
 import time
 
 import numpy as np
@@ -840,6 +841,61 @@ def _default_capture(device, stop, feed, sample_rate, frames=512, sc=None, check
                     return
 
 
+class _Apart:
+    """The analysis on a thread of its own, while a recording runs: blocks wait here, and all that wait go in together. When it
+    cannot follow, the oldest beyond `lag` seconds are skipped: the picture follows the newest sound, and the sound card is
+    never kept waiting."""
+
+    def __init__(self, analyzer, lag=0.06):
+        self.analyzer, self.lag = analyzer, lag
+        self.cond, self.blocks, self.waiting, self.feeding, self.closing = threading.Condition(), deque(), 0, False, False
+        self.thread = self.error = None
+
+    def busy(self):
+        with self.cond:
+            return bool(self.blocks) or self.feeding
+
+    def put(self, block):
+        with self.cond:
+            ex, self.error = self.error, None
+            if ex is not None:
+                raise ex                                     # as when it ran on the capture thread: the source starts again
+            self.blocks.append(block)
+            self.waiting += len(block)
+            while len(self.blocks) > 1 and self.waiting > self.lag * self.analyzer.sample_rate:
+                self.waiting -= len(self.blocks.popleft())
+            if self.thread is None:
+                self.closing = False
+                self.thread = threading.Thread(target=self._run, name="stage-analysis", daemon=True)
+                self.thread.start()
+            self.cond.notify()
+
+    def _run(self):
+        while True:
+            with self.cond:
+                if self.thread not in (None, threading.current_thread()):
+                    return                                   # it hung, was given up and another one has taken over
+                self.feeding = False
+                while not self.blocks:
+                    if self.closing:
+                        return
+                    self.cond.wait()
+                todo, self.blocks, self.waiting, self.feeding = list(self.blocks), deque(), 0, True
+            try:
+                self.analyzer.feed(todo[0] if len(todo) == 1 else np.concatenate(todo))
+            except Exception as ex:   # noqa: BLE001
+                self.error = ex
+
+    def close(self):
+        """What waits is still analysed; then the thread ends."""
+        with self.cond:
+            th, self.closing = self.thread, True
+            self.cond.notify()
+        if th is not None and th is not threading.current_thread():
+            th.join(timeout=2.0)
+        self.thread = None
+
+
 class LoopbackSource:
     """Captures what is playing on this computer (WASAPI loopback) and feeds an Analyzer.
 
@@ -852,7 +908,10 @@ class LoopbackSource:
     `taps`: a list of callables fn(block, t), each called on the capture thread with every captured block (the same
     array the Analyzer gets; do not modify it) and its capture time t from `tap_clock` (time.perf_counter, taken
     when the block arrived, before analysis). The recorder subscribes here, so one capture feeds both. A tap that
-    raises is logged once and skipped for that block; it never stops the capture or the analysis.
+    raises is logged once and skipped for that block; it never stops the capture or the analysis. While a tap that has
+    `no_wait` is there (a recording), the taps come first and the analysis runs beside the capture (_Apart): on the capture
+    thread it took most of a block's time, a busy computer fell behind, the sound card's small buffer ran over and the
+    recording had holes.
     """
 
     def __init__(self, analyzer, device=None, log=print, capture=None, wait=None, backoff=(1.0, 10.0), clock=time.monotonic,
@@ -868,6 +927,7 @@ class LoopbackSource:
         self._stop = threading.Event()
         self._thread = None
         self._logged = False
+        self._apart = _Apart(analyzer)
 
     def _say(self, msg):
         if not self._logged:
@@ -878,9 +938,20 @@ class LoopbackSource:
                 pass
 
     def _feed(self, block):
-        """Capture thread: the Analyzer first sees the block, then every tap, with the block's arrival time."""
+        """Capture thread: the Analyzer first sees the block, then every tap, with the block's arrival time. With a recording
+        the taps come first and the Analyzer gets it on another thread."""
         t = self._tap_clock()
-        self.analyzer.feed(block)
+        if any(getattr(fn, "no_wait", False) for fn in list(self.taps)):
+            self._tapped(block, t)
+            self._apart.put(block)
+            return
+        if self._apart.busy():                               # the recording has just ended: in order behind what still waits
+            self._apart.put(block)
+        else:
+            self.analyzer.feed(block)
+        self._tapped(block, t)
+
+    def _tapped(self, block, t):
         for fn in list(self.taps):
             try:
                 fn(block, t)
@@ -921,6 +992,7 @@ class LoopbackSource:
         if t is not None and t is not threading.current_thread():
             t.join(timeout=2.0)
         self._thread = None
+        self._apart.close()
 
 
 # ---- trained onset classifier ---------------------------------------------------
