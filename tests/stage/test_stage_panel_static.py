@@ -3579,7 +3579,7 @@ def test_browser_looks_tab_and_midi_button_keep_the_one_screen_layout(browser, f
     page, bad = open_panel(browser, d["url"])
     page.set_viewport_size({"width": size[0], "height": size[1]})
     page.wait_for_timeout(300)
-    assert page.locator("#browser .tabs3").get_by_role("tab").count() == 4
+    assert page.locator("#browser .tabs3").get_by_role("tab").count() == 5
     for tab in ("Looks", "Library"):
         page.locator("#browser .tabs3").get_by_role("tab", name=tab).click()
         page.wait_for_timeout(150)

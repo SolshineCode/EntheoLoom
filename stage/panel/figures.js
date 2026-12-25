@@ -383,8 +383,9 @@ function bring() {
   if (!at) return;
   if (menu && document.activeElement && document.activeElement.closest('.rt') && document.activeElement.matches(':focus-visible')) { const b = el.menu.querySelector('.actb'); if (b) b.focus({ preventScroll: true }); }
   if (window.innerWidth > 1100) return;
-  const where = () => (menu ? el.menu : word && word.field === 'to' ? el.pic : word ? el.rules.querySelector('.rule.open') : null);
-  requestAnimationFrame(() => at.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  // In a rule the choices themselves have to be seen: a rule can be taller than the screen, with its top in sight and the choices below it.
+  const where = () => (menu ? el.menu : word && word.field === 'to' ? el.pic : word ? el.rules.querySelector('.rule.open .picker') || el.rules.querySelector('.rule.open') : null);
+  requestAnimationFrame(() => (where() || at).scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   // The list may be drawn anew while the page still glides, and then it stops half way. Whoever scrolls by hand meanwhile decides.
   touchedAt = 0;
   for (const ms of [500, 1200, 2500]) setTimeout(() => {

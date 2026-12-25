@@ -15,7 +15,7 @@ def test_one_tap_loads_a_set_and_a_scene_can_be_harvested(browser, fresh):  # no
     one = dict(id="blocks-corner-120", name="Moving Blocks, Room Corner", bpm=120.0, beats=8.0, layers=[{}, {}], missing=0)
     m.loopsets = [one, dict(one, id="gone", name="Something Lost", missing=1)]
     page, bad = open_panel(browser, d["url"])
-    page.get_by_role("button", name="Setup").first.click()
+    page.locator('button[data-ui="setup.open"]').click()
     card = page.locator(".setup-card[aria-label='Sets of loops']")
     card.get_by_text("120 BPM, 8 beats, 2 layers").first.wait_for()
     assert card.get_by_role("button", name="Something Lost").is_disabled() and "clips are missing" in card.inner_text()

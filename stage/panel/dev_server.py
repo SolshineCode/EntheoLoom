@@ -81,7 +81,7 @@ ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "g
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
                "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "focus_chart", "figures",
                "room_go", "wall_look", "cue_look", "drop", "livehands", "mudra", "hands_play", "fairy", "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
-               "objcal", "automap", "scene_pack", "check_picture", "checks"} | OUTPUT_CMDS
+               "objcal", "automap", "scene_pack", "loopset", "bake", "check_picture", "checks"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -208,6 +208,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.vision_jobs, self.vision_steps = [], (0.4, 1.6)   # fake key-moment analyses (stage.visionjobs): what was asked; seconds queued, running
         # the starter pack ("Get starter loops"): GET /api/library/starter, POST /api/library/starter/start; fake downloads
         self.starter_n, self.starter_step = 50, 0.25       # how many fake clips, seconds per clip
+        self.loopsets, self.bake = [], dict(active=False, scene="", words="", made=[], failed=False)      # sets of loops (GET /api/loopsets) and a harvest
+        self.starter_groups, self.starter_groups_got, self.starter_asked = [], set(), None      # further groups: [{id, title, words, lean, clips, mb}]; what the last start asked for
         self.starter_offline = False                       # True: the pack cannot be reached (the manifest check is 502, a run fails)
         self.starter_free_mb = 90000.0                     # the free disk space the manifest check reports
         self.starter_stop = False                          # POST .../cancel
@@ -802,6 +804,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.mapping.mudra_command(c)
         elif name == "surf":
             self.mapping.command(c)
+        elif name == "loopset":
+            if c.get("id") not in {d["id"] for d in self.loopsets}:
+                raise ValueError("no such set")
+        elif name == "bake":                            # the checks are the engine's; nothing is drawn
+            from stage.bake.cli import validate_cmd
+            got = validate_cmd(c)
+            self.bake = dict(active=got["op"] == "harvest", scene=got.get("scene", ""), words="Harvesting" if got["op"] == "harvest" else "", made=[], failed=False)
         elif name == "automap":                         # as stage/engine.py: the job itself, in a simulated room
             self.automap.command(c)
         elif name == "objcal":                          # as stage/engine.py: the store's own object calibration
@@ -1121,6 +1130,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             adjust=dict(pending=self.comp.pending_count()), values_next=values_next,
             selected=dict(layer=self.sel_layer, cell=self.sel_cell), errors=errors, timeline=self._tl_live(),
             **(dict(lean=self.lean) if self.lean else {}),          # a test may set it: the live packet's `lean`
+            bake=dict(self.bake),
             show=dict(name=self.show, dirty=self.rev != self.clean_rev or self.val_dirty), fps=round(self.fps, 1),
             rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit, flash_limit_auto=self.flash_limit_auto, senses=dict(sn)),
             flash_limit=self._flash_limit_state(),
@@ -1223,18 +1233,19 @@ class Mock(TimelineMixin, LooksMidiMixin):
         n = sum(f"starter-loop-{i + 1:02d}-8b" not in have for i in range(self.starter_n))
         return dict(clips=self.starter_n, mb=round(self.starter_n * 20.6, 3), licence="CC BY-SA 4.0",
                     licence_url="https://creativecommons.org/licenses/by-sa/4.0/", missing=n, missing_mb=round(n * 20.6, 3),
-                    need_mb=round(n * 23.7 + 240, 1) if n else 0, free_mb=self.starter_free_mb)
+                    need_mb=round(n * 23.7 + 240, 1) if n else 0, free_mb=self.starter_free_mb, groups=[dict(g, missing=0 if g["id"] in self.starter_groups_got else g["clips"], missing_mb=0 if g["id"] in self.starter_groups_got else g["mb"]) for g in self.starter_groups])
 
     def starter_json(self):
         with self.lock:
             return {k: (list(v) if isinstance(v, list) else v) for k, v in self.starter.items()}
 
-    def starter_start(self):
+    def starter_start(self, asked=None):
         with self.lock:
             if self.starter["state"] == "running":
                 raise Reply(409, "the starter loops are already downloading")
             self.starter = self.starter_blank("running")
-            self.starter_stop = False
+            self.starter_stop, self.starter_asked = False, asked
+            self.starter_groups_got |= set((asked or {}).get("groups", []))
 
         def work():
             if self.starter_offline:
@@ -1634,6 +1645,9 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path == "/api/check_picture.jpg":
                 data = m.picture.image("webcam" if "what=webcam" in self.path else "map")
                 return self.send(200, "image/jpeg", data) if data else self.js({"error": "no picture"}, 404)
+            if method == "GET" and path == "/api/loopsets":
+                from stage.bake.harvest import SCENES
+                return self.js(dict(sets=m.loopsets, scenes=[dict(id=k, title=x["title"], beats=x["beats"], tags=list(x["tags"])) for k, x in SCENES.items()]))
             if method == "GET" and path == "/api/automap":
                 rev, text = m.automap.api()
                 return self.js({"unchanged": True}) if q.get("rev", [""])[0] == str(rev) else self.send(200, "application/json; charset=utf-8", text.encode())
@@ -1855,7 +1869,7 @@ class Handler(BaseHTTPRequestHandler):
                                               confirm_external=d.get("confirm_external"), t0=time.monotonic()))
                     return self.js(dict(ok=True, job=len(m.vision_jobs)))
                 if path == "/api/library/starter/start":
-                    m.starter_start()
+                    m.starter_start(json.loads(body.decode("utf-8")) if body else {})
                     return self.js(dict(ok=True))
                 if path == "/api/library/starter/cancel":
                     m.starter_stop = True

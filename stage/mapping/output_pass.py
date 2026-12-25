@@ -946,14 +946,14 @@ class OutputView:
                 self.ctx.disable(moderngl.BLEND)
                 self.ctx.blend_func = moderngl.DEFAULT_BLENDING
         if levels["grid"] > 0.0 and any(_warp.active(s) for s in sset.surfaces):
-            self._over(fw, fh).render_test_grid(sset, target, (fw, fh), levels["grid"])
+            self._over_picture(fw, fh).render_test_grid(sset, target, (fw, fh), levels["grid"])
         if levels["heat"] > 0.0 and any(_warp.active(s) for s in sset.surfaces):
-            self._over(fw, fh).render_heat(sset, target, (fw, fh), levels["heat"], self.program_tex)
+            self._over_picture(fw, fh).render_heat(sset, target, (fw, fh), levels["heat"], self.program_tex)
         if levels["outline"] > 0.0 and sset.surfaces:
-            self._over(fw, fh).render_overlay(sset, target, (fw, fh), levels["outline"], self.store.aids.get("surface_grid", False))
+            self._over_picture(fw, fh).render_overlay(sset, target, (fw, fh), levels["outline"], self.store.aids.get("surface_grid", False))
 
 
-    def _over(self, fw, fh):
+    def _over_picture(self, fw, fh):
         """The renderer of the outlines and grids over the picture. They are drawn at the window's size; one renderer for both sizes
         would work out every surface twice a frame."""
         if not self.limit or _out.bounded(self.limit, fw, fh) == (fw, fh):

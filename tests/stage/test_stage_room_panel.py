@@ -321,3 +321,12 @@ def test_browser_hands_that_play_the_switch_one_action_and_the_things(browser, f
         card.screenshot(path=str(Path(os.environ["ROOM_SHOTS"]) / "hands_play_card.png"))
     assert a and not bad, bad
     page.close()
+
+
+def test_browser_the_look_that_is_set_can_be_harvested_as_a_loop(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    card = page.get_by_role("region", name="Room look", exact=True)
+    card.get_by_label("Tempo of the loop").fill("174")
+    card.get_by_label("Length of the loop").select_option("32")
+    card.get_by_role("button", name="Harvest this look as a loop").click()
+    assert tw(lambda: mock.bake["scene"] == "look" and mock.bake["active"]) and tw(lambda: "Harvesting" in card.inner_text()) and not bad, bad

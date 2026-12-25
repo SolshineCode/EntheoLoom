@@ -105,6 +105,9 @@ Stage plays loops from the `library` folder (the first steps can fill it for you
   .\entheoloom starter
   ```
 
+  The pack has further groups that come only when you ask for them, such as [captured scenes](CAPTURED_SCENES.md) with depth: tick them on
+  the first-run screen, or use `--list` to see them and `--group depth` to get one. On a small computer take `--group depth-small`.
+
   Or, once Stage is running, press **Get starter loops** in the Library. It is in the middle of an empty library, and
   in the **Filters** menu when you already have loops. It asks before it downloads. Clips you already have are skipped,
   so running it again only fetches what is missing.
