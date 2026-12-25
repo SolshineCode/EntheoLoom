@@ -630,7 +630,7 @@ browser over Wi-Fi or a phone hotspot:
 
 A tablet can also **map the wall by itself**: `entheoloom tablet` puts the picture on the projector and a touch page on the tablet, and
 `entheoloom speed-test` finds out what it can play. The camera is never opened in Lean Mode, unless you allow it for mapping. See
-**[docs/LEAN_MAPPING.md](docs/LEAN_MAPPING.md)**. (Not run on the Venue 11 Pro yet.)
+**[docs/LEAN_MAPPING.md](docs/LEAN_MAPPING.md)** and **[docs/research/venue11_speed_test_2026_12_25.md](docs/research/venue11_speed_test_2026_12_25.md)** (verified `29.2–29.4 fps` on Mini-HDMI up to 3 loops + 4 surfaces + room look; finger mapping and camera scan still pending).
 
 See **[docs/LEAN_MODE.md](docs/LEAN_MODE.md)** for the complete setup guide, commands, verified Venue 11 Pro 7130
 benchmarks, and feature matrix.
@@ -643,7 +643,7 @@ OS quirks before show night.
 | Device | OS & Python | CPU / GPU / RAM | Mode | What was tested & verified | Still untested on this device |
 |---|---|---|---|---|---|
 | **Dev laptop** | Windows 11, Python 3.11 | NVIDIA GTX 1650 Ti (4 GB VRAM) | Standard (`1280x720 @ 60 fps`) | Full show 8.7-hour unattended run (no errors/restarts), procedural scenes (2–5 ms/frame; 12–17 ms for `hyper_cube` / `fractal_temple`), 3D morphs, loop recording, local Ollama model, single-projector demo | Dual real projectors, live room, hardware MIDI |
-| **Dell Venue 11 Pro 7130** *(2013/2014 tablet)* | Windows 10 Pro (`19045.6466`), Python 3.11 | Intel Core i5-4210Y (2c/4t), Intel HD Graphics 4200 (OpenGL 4.3 / Build `20.19.15.4835`), 4 GB shared RAM | Lean (`--lean auto` -> `venue11`, `854x480 @ 30 fps`, `224 MB` VRAM cap) | Hardware probe & GL 4.3/S3TC audit (`0.210 ms/pass`, all 13 checks green); **6-minute soak with 3 active 1280x720 HAP layers + 15 s crossfades + Flash Limiter + 4 Hz phone API**: `30.2–30.4 FPS` (`34.0 ms` p95, `2.9–6.2%` CPU, `386–388 MB` Stage RSS, `210.9/224 MB` VRAM, `1.68–1.74 GB` free RAM, `0` thermal throttling); live WASAPI loopback + 3 active 720p HAP layers (`30.0 FPS`); local `/?phone=1` cookie auth | Mini-HDMI fullscreen projector output, phone hotspot / Firewall traversal, mobile touch ergonomics, GPU baking with HAP `ffmpeg` |
+| **Dell Venue 11 Pro 7130** *(2013/2014 tablet)* | Windows 10 Pro (`19045.6466`), Python 3.11 | Intel Core i5-4210Y (2c/4t), Intel HD Graphics 4200 (OpenGL 4.3 / Build `20.19.15.4835`), 4 GB shared RAM | Lean (`--lean auto` -> `venue11`, `854x480 @ 30 fps`, `224 MB` VRAM cap) | Hardware probe & GL 4.3/S3TC audit (`0.210 ms/pass`, all 13 checks green); **6-minute soak with 3 active 1280x720 HAP layers + 15 s crossfades + Flash Limiter + 4 Hz phone API**: `30.2–30.4 FPS` (`34.0 ms` p95, `2.9–6.2%` CPU, `386–388 MB` Stage RSS, `210.9/224 MB` VRAM, `1.68–1.74 GB` free RAM, `0` thermal throttling); **`entheoloom speed-test` on `1280x720` Mini-HDMI projector**: `29.2–29.4 FPS` across all 34 stages up to 3 loops + 4 flat/12 flat/4 curved surfaces + simple room look (`0.0%` late on 33/34 stages); `lean_tablet_check.cmd --no-speed`: `196 passed, 3 skipped`; live WASAPI loopback + 3 active 720p HAP layers (`30.0 FPS`); local `/?phone=1` cookie auth | Finger mapping ergonomics (`entheoloom tablet`), phone hotspot / Firewall traversal, tablet camera room scan, GPU baking with HAP `ffmpeg` |
 
 **Tried EntheoLoom on another machine? Please add it here!** Whether it is an old ThinkPad, a mini-PC, a Steam Deck,
 an Apple Silicon Mac, a Linux box, or a beefy desktop GPU, opening a quick PR (or issue) adding a row above — with your
