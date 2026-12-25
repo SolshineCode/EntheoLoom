@@ -12,17 +12,9 @@
 .src-armed { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--blue); border-radius: 4px; background: var(--blue-bg); }
 .livetag { position: absolute; left: 4px; top: 4px; padding: 1px 8px; border-radius: 8px; background: #d63a2f; color: #fff; font-weight: 800; font-size: 11px; letter-spacing: .08em; z-index: 1; }
 
-/* ===== the view switch: three buttons, two rows, no wider than before plus a little (the legend corner of the grid keeps room for + Layer and + FX layer) ===== */
-.viewsw { display: grid; grid-template-columns: 38px 58px; gap: 1px; width: 97px; }
-.viewsw .btn { padding: 0 2px; font-size: 9px; letter-spacing: .02em; }
-.viewsw .btn[data-view="mapping"] { grid-column: 1 / span 2; }
-.tl-bar { padding-left: 108px; }
 
-/* ===== the Mapping view takes the room of the bottom row as well: its picture wants to be large ===== */
-body.view-mapping .app { grid-template-rows: minmax(0, 1fr) auto auto; }
-body.view-mapping #bottom { display: none; }
 .mapview { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow: hidden; position: relative; }
-.map-top { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-height: 40px; padding-left: 104px; }
+.map-top { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-height: 40px; }
 .map-banner { flex: 1 1 260px; margin: 0; padding: 4px 8px; border: 1px solid var(--orange); border-radius: 4px; background: #2a1d0c; color: var(--orange); font-size: 12px; font-weight: 600; }
 .map-saved { flex: none; color: var(--dim); font-size: 12px; min-width: 70px; }
 .map-saved.bad { color: var(--danger); }
@@ -170,3 +162,34 @@ body.view-mapping #bottom { display: none; }
 .auto-trust.fair { color: #ffd24a; }
 .auto-trust.poor { color: #ff8a80; }
 @media (max-width: 900px) { .auto-review { flex-direction: column; } .auto-list { width: 100%; max-width: none; } .auto-photo { min-height: 300px; } }
+
+/* ===== mudras (mudras.js): one strip of small pictures, 64 px each, made by tools/mudra_icons.py ===== */
+.mudras { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.mudra { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 84px; height: auto; padding: 4px 2px; }
+.mudra-pic { width: 64px; height: 64px; background: url(mudras.png) no-repeat; }
+.mudra-name { font-size: 11px; white-space: normal; text-align: center; }
+.mudra-own { position: relative; display: inline-flex; }
+.mudra-x { position: absolute; right: 0; top: 0; min-width: 28px; min-height: 28px; padding: 0; }
+
+/* the Picture check: seven lights, each with a sign and a word */
+.pc{margin:8px 0}
+.pc-words{margin:6px 0}
+.pc-lights{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px}
+.pc-light{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;align-items:center;padding:8px;border:1px solid var(--line,#333);border-radius:8px}
+.pc-light p{grid-column:1/-1;margin:0;font-size:.92em}
+.pc-light.stop{border-color:#ff6b5e}.pc-light.look{border-color:#ffc14d}
+.pc-state{font-size:.85em;opacity:.85}
+.pc-offer{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px;border:1px solid #ffc14d;border-radius:8px;margin:6px 0}
+.pc-tick{display:block;margin:6px 0}
+.pc-fig{margin:8px 0}.pc-frame{position:relative;max-width:960px}.pc-pic{width:100%;display:block;border-radius:6px;background:#000}
+.pc-arrows{position:absolute;inset:0;pointer-events:none}
+.pc-arrow{position:absolute;font-size:64px;line-height:1;color:#fff;background:rgba(0,0,0,.72);border-radius:12px;padding:4px 14px}
+.pc-arrow.up{top:8px;left:50%;transform:translateX(-50%)}.pc-arrow.down,.pc-arrow.back{bottom:8px;left:50%;transform:translateX(-50%)}
+.pc-arrow.left{left:8px;top:50%;transform:translateY(-50%)}.pc-arrow.right{right:8px;top:50%;transform:translateY(-50%)}
+.auto-gone { margin: 8px 0; }
+.auto-gone img { display: block; width: 100%; max-width: 640px; height: auto; border-radius: 4px; }
+.pc{flex:none;max-height:70%;overflow:auto;border-bottom:1px solid var(--line,#333)}
+.pc-sum{display:flex;gap:8px;align-items:center;cursor:pointer;padding:2px 6px;font-size:.9em;line-height:1.3}
+.pc-signs{display:inline-flex;gap:3px}.pc-sum .pc-sign{width:16px;height:16px;font-size:11px}
+.pc-short{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;opacity:.85}
+.pc[open] .pc-short{display:none}

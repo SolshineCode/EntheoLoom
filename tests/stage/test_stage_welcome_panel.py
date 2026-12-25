@@ -235,6 +235,25 @@ def test_by_keyboard_alone(new):
     assert not bad, bad
 
 
+@pytest.mark.parametrize("size", [(800, 600), (1000, 480)])
+def test_in_a_low_window_the_words_never_run_into_the_buttons(new, size):
+    """The bar with BLACKOUT stays above it, so little height is left: then the page scrolls, and the last button can still be reached."""
+    page, m, bad = new(size=size)
+    for part in range(3):
+        over = page.evaluate("""() => { const w = document.querySelector('.wl'), k = [...w.children].filter((e) => e.getClientRects().length).map((e) => {
+            const deep = Math.max(e.getBoundingClientRect().bottom, ...[...e.querySelectorAll('*')].map((c) => c.getBoundingClientRect().bottom)); return [e.getBoundingClientRect().top, deep]; });
+            return k.slice(1).map((b, i) => k[i][1] - b[0]); }""")
+        assert max(over) <= 1, (part, over)
+        assert page.evaluate("document.querySelector('.wl').getBoundingClientRect().top >= document.querySelector('#topbar').getBoundingClientRect().bottom - 1"), "never over the bar with BLACKOUT"
+        page.evaluate("() => { const w = document.querySelector('.wl'); w.scrollTop = w.scrollHeight; }")
+        assert page.evaluate("(() => { const r = document.querySelector('.wl-foot').lastElementChild.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && !!e.closest('.wl-foot'); })()")
+        shot(page, f"low-{size[1]}-{part}")
+        if part < 2:
+            click(page, "Next")
+            has(page, f"{part + 2} of 3")
+    assert not bad, bad
+
+
 @pytest.mark.parametrize("size", [(360, 640), (800, 600)])
 def test_narrow_windows(new, size):
     page, m, bad = new(size=size, starter_step=0.6)
@@ -250,3 +269,23 @@ def test_narrow_windows(new, size):
     assert page.evaluate(fits)
     shot(page, f"narrow-{size[0]}-2")
     assert not bad, bad
+
+
+GROUPS = [dict(id="depth", title="Depth and figures", words="moving blocks, a jaguar, neon hands", lean=False, clips=10, mb=700.0),
+          dict(id="depth-small", title="Depth and figures, small", words="for Lean Mode", lean=True, clips=10, mb=300.0)]
+
+
+def test_further_groups_are_ticked_one_by_one_and_never_by_themselves(new):
+    page, m, bad = new()
+    m.starter_groups = [dict(g) for g in GROUPS]
+    click(page, "Skip this step") if page.locator(".wl").get_by_role("button", name="Skip this step").count() else page.locator(".wl").get_by_role("button", name="Next").click()
+    has(page, "Depth and figures, 10 loops")
+    t = text(page)
+    assert "Together 124 MB" in t and "for Lean Mode" not in t, "only the pack itself is ticked, and the small versions are not offered here"
+    shot(page, "2-groups")
+    page.locator(".wl-pick", has_text="Depth and figures").click()
+    has(page, "Together 824 MB")
+    page.locator(".wl-pick", has_text="free loops").click()
+    has(page, "Together 700 MB")
+    click(page, "Download the loops")
+    assert wait_for(lambda: m.starter_asked == dict(groups=["depth"], base=False)) and not bad

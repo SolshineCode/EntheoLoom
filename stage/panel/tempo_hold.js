@@ -19,8 +19,8 @@ function paint() {
 }
 
 export function initTempoHold() {
-  const tap = document.querySelector('#midbar [data-ui="midbar.tap"]');
-  tempo = document.querySelector('#midbar .tempo');
+  const tap = document.querySelector('[data-ui="midbar.tap"]');
+  tempo = document.querySelector('[data-ui="midbar.tempo"]');
   if (!tap) return;
   b = h('button', { type: 'button', class: 'btn sq tempohold', 'data-ui': 'midbar.pause', 'aria-label': 'Pause the beat' });
   b.addEventListener('click', () => {

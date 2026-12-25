@@ -68,12 +68,28 @@ def _inside(rings, x, y):
     return K.inside(dict(rings=rings), x, y)
 
 
+def _which(rings, pts):
+    """cutout.inside for many points at once: a scanned outline has hundreds of corners, and a room dozens of shapes."""
+    import numpy as np
+    p = np.asarray(pts, float).reshape(-1, 2)
+    odd = np.zeros(len(p), bool)
+    for r in rings:
+        b = np.asarray(r, float)[:, :2]
+        a = np.roll(b, 1, 0)
+        x, y = p[:, :1], p[:, 1:]
+        over = (a[:, 1] > y) != (b[:, 1] > y)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            at = (b[:, 0] - a[:, 0]) * (y - a[:, 1]) / (b[:, 1] - a[:, 1]) + a[:, 0]
+        odd ^= (np.count_nonzero(over & (x < at), axis=1) & 1).astype(bool)
+    return odd
+
+
 def _spots(rings, n=18):
     """Points spread evenly over a shape."""
     xs, ys = [p[0] for r in rings for p in r], [p[1] for r in rings for p in r]
     x0, y0, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
     all_ = [(x0 + (i + 0.5) / n * w, y0 + (j + 0.5) / n * h) for j in range(n) for i in range(n)]
-    return [p for p in all_ if _inside(rings, *p)]
+    return [p for p, on in zip(all_, _which(rings, all_)) if on]
 
 
 def rings(sset):
@@ -83,16 +99,18 @@ def rings(sset):
         r = outline(sset, s)
         if not r:
             continue
-        spots = _spots(r) if below else []
-        on = sum(any(_inside(b, *p) for b in below) for p in spots)
         role = s.get("role", "auto")                                  # said by a person or a scan, else worked out
-        thing = spots and on >= 0.6 * len(spots) if role == "auto" else role == "object"
+        thing = role == "object"
+        if role == "auto" and below:
+            spots = _spots(r)
+            on = sum(any(t) for t in zip(*(_which(b, spots) for b in below))) if spots else 0
+            thing = bool(spots) and on >= 0.6 * len(spots)
         out.append((s["id"], "thing" if thing else "wall", r))
         below.append(r)
     return out
 
 
-_SHAPE = ("id", "enabled", "shape", "corners", "mask", "cut", "warp", "source", "order", "role")
+_SHAPE = ("id", "enabled", "shape", "corners", "mask", "cut", "warp", "order", "role")      # not which part of the picture it shows: another picture leaves the outlines as they are
 
 
 def key_of(sset):
@@ -104,7 +122,7 @@ def from_key(key):
     from .surfaces import SurfaceSet
     output, surfaces = pickle.loads(key)                               # our own bytes, made a moment ago in this process
     sset = SurfaceSet(output)
-    sset.surfaces = [dict(s, opacity=1.0) for s in surfaces]             # the invisible ones are left out already
+    sset.surfaces = [dict(s, opacity=1.0, source=dict(mode="full", rect=[0.0, 0.0, 1.0, 1.0])) for s in surfaces]             # the invisible ones are left out already
     return sset
 
 
@@ -139,6 +157,12 @@ def _distance(shape, curves, k):
     i, j = y.astype(int), x.astype(int)
     fy, fx = (y - i)[:, None].astype(np.float32), (x - j)[None].astype(np.float32)
     return (best[i][:, j] * (1 - fy) * (1 - fx) + best[i][:, j + 1] * (1 - fy) * fx + best[i + 1][:, j] * fy * (1 - fx) + best[i + 1][:, j + 1] * fy * fx)
+
+
+def nowhere(sset):
+    """No outline anywhere: until the first distances are ready."""
+    import numpy as np
+    return Field(np.full((2, 2, 2), FAR, np.float32), tuple(sset.output), b"", (1, 1), tuple((s["id"], "thing" if s.get("role") in ("cloth", "object") else "wall") for s in sset.enabled()))
 
 
 def build(output, parts, key=b""):

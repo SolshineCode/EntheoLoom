@@ -36,13 +36,13 @@ Then start it with `.\entheoloom tablet`, or `.\entheoloom tablet --phone` to co
 
 ## What nobody knows yet
 
-Please try these on the tablet and write down what you saw. The speed test answers the first; the others need a person.
+Tested on 2026-12-25 (`6ea1dd8`, AC power, `1280x720` Mini-HDMI projector on *Extend*; full table in [docs/research/venue11_speed_test_2026_12_25.md](research/venue11_speed_test_2026_12_25.md)):
 
-1. Does it hold 30 pictures a second with 1, 4 and 12 mapped surfaces, and does it still after a minute, when it is warm?
-2. Does the picture reach the projector over Mini-HDMI, with Windows set to *Extend* (Windows key + P)?
-3. Can the corners be dragged well with a finger on the 10.8 inch screen? Is anything too small?
-4. Does a phone connect by the code, over the phone's own hotspot?
-5. Does Windows find the tablet's camera, and is the scan (experimental) any good in a dark room?
+1. **Holds 30 fps with 1, 4, 12 mapped surfaces, curved surfaces, and simple room look:** **Yes.** `entheoloom speed-test --no-questions` held `29.2–29.4 fps` (`0.0%` late across 33/34 stages; `0.4%` on `854x480` 3-loop cutout) up to **3 loops + 4 flat surfaces + simple room look** at both `854x480` (`16.8 ms` work, 34% spare) and `1280x720` (`20.9 ms` work with `960x540` surfaces, 23% spare). `1920x1080` was not measured (projector is `1280x720`).
+2. **Picture reaches the projector over Mini-HDMI on *Extend*:** **Yes.** (`DISPLAY1` `1280x720` + `DISPLAY2` `1280x720` Mini-HDMI).
+3. Can the corners be dragged well with a finger on the 10.8 inch screen? Is anything too small? *(Still needs hands-on check with `entheoloom tablet`.)*
+4. Does a phone connect by the code, over the phone's own hotspot? *(Still needs hands-on check.)*
+5. Does Windows find the tablet's camera, and is the scan (experimental) any good in a dark room? *(Not run yet; awaiting owner approval.)*
 6. Playing along with an Orba 2 or the microphone: [PLAY_ALONG.md](PLAY_ALONG.md) has its own list.
 
 ## For whoever improves it, a person or an AI agent

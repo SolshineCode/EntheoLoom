@@ -35,6 +35,7 @@ from .settings import Settings
 from . import senses as _senses
 from . import flightpilot as _flight
 from . import humanfly as _humanfly
+from . import drivers as _drivers
 from . import isf as _isf
 from . import anchor_desk as _anchor_desk
 from . import themedesk as _themedesk
@@ -42,6 +43,8 @@ from . import anchors as _anchors
 from . import morph as _morph_chain
 from . import looks as _lk
 from . import localmodel as _lm
+from . import changes as _changes
+from . import focuschart as _focus
 from . import obs as _obs
 from .roomsense import OFF_PACKET as _ROOM_OFF, ZERO_SIGNALS as _ROOM_ZERO
 from .showpilot import ShowPilot, layer_kind as _showpilot_layer_kind
@@ -69,7 +72,7 @@ MODEL_SIDECAR_MAX = 64 * 1024          # bytes of a model's <name>.json that are
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "focus_chart", "figures", "livehands", "check_picture"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 # automatic drivers: a protected clip plays to its end before their launches land (LONG_CLIPS_DESIGN.md). The demo
@@ -210,6 +213,7 @@ class Engine(TimelineMixin, LooksMixin):
         self._shows = set()
         self._fps, self._last_frame_t = 0.0, None
         self._plan = None
+        self._wall_may = None                             # (comp revision, whether a `blocks` transition may come)
         self._last_signals = {}
         self._structure = (0, "{}")
         self._live = {}
@@ -252,14 +256,26 @@ class Engine(TimelineMixin, LooksMixin):
         # Optional senses (stage.senses.Senses: voice, lyrics, the room through a camera). The app attaches one with
         # attach_senses; without it the room signals are 0 and the packet says so. The assistant cannot change them.
         self.senses = None
+        self.livehands = None                      # a stage.livehands.desk.LiveHands, attached by the app (attach_livehands); None in Lean Mode
         self.senses_config = _senses.clean(self.settings.get("senses"))
         # projection mapping (stage.mapping): the venue's surfaces, kept in mapping.json, never in a show
         from .mapping.outputs import MappingStore
         self.mapping = MappingStore(self.state_dir / "mapping.json", post=self._post_job,
                                     now=now, log=lambda m: self._err(0, "surf", m))
+        self.mapping.models_dir = self.models_dir
+        from .play.desk import Desk
+        self.figures = Desk(self, self.state_dir / "figures.json")       # figures that play with the room (stage.play)
+        from .scenes.desk import Desk as ScenesDesk
+        self.scenes = ScenesDesk(self, self.state_dir / "scenes")        # what is on the wall, kept by role, for any other room (stage.scenes)
+        self.mapping.room.room_file = self.state_dir / "room3d.json"      # the measured room, put there by `entheoloom rig room --use`
+        self.mapping.room.form_file = self.state_dir / "form.npz"        # the measured form of trunks and the like: `entheoloom rig form --use`
+        self._wall_look_rev = None
+        self.mapping.room.space_file = self.state_dir / "space.npz"      # the whole room, for the illusions: `entheoloom rig space --use`
+        self.mapping.seen.set_ = lambda v: self.submit(dict(cmd="batch", cmds=[dict(cmd="set", path=f"comp/{k}", value=round(x, 4), adjust="live") for k, x in v.items()]))
         self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
         self.outputs = OutputsControl(self.settings, self.mapping)
+        self.focus = self.mapping.focus = _focus.FocusChart()      # the chart to turn a projector's lens by: never saved, off at every start
         from .spout_out import SpoutControl                    # the picture as a Spout sender (off by default)
         self.spout_out = SpoutControl(self.settings)
         self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
@@ -275,6 +291,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.obs = None
         self._who = {}                             # queued command id -> (source, who) for the log (under _lock)
         self._sent = {}                            # ... -> the command as it was sent, when submit() rewrote it (slot_from_*)
+        self.changes = _changes.Changes()          # the last few changes and who made them, for the panel (stage.changes)
         self._obs_cp_by = None                     # who sent the last GO or co-pilot command while an idea was offered
         self.flight = _flight.FlightPilot()        # the Full show flies playing 3D models (stage.flightpilot)
         self.humanfly = _humanfly.HumanFly()       # a human flies the playing 3D model by hand (stage.humanfly)
@@ -313,6 +330,8 @@ class Engine(TimelineMixin, LooksMixin):
             t = self._now()
         except Exception:
             t = None
+        if isinstance(cmd, dict) and cmd.get("cmd") == "loopset" and "steps" not in cmd:
+            return self._submit_loopset(cmd, source, who)
         sent = cmd                                        # as it was sent: the session log writes this, not what it became
         if isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_library":
             cmd = self._resolve_library_cmd(cmd)
@@ -341,10 +360,9 @@ class Engine(TimelineMixin, LooksMixin):
                     self._obs_cmd(self.obs, cid, cmd, (source, who), "queue full: command dropped", None, None, sent)
             else:
                 self._q.append((cid, cmd, t))
-                # who sent it: for the session log, and for `anchors`, whose rules depend on the sender (stage.anchor_desk)
-                # with or without a log
-                if self.obs is not None or (isinstance(cmd, dict) and cmd.get("cmd") in ("anchors", "play")):
-                    self._who[cid] = (source, who)
+                # who sent it: for the live packet's `changes`, the session log, and for `anchors`, whose rules depend on
+                # the sender (stage.anchor_desk), with or without a log
+                self._who[cid] = (source, who)
                 if self.obs is not None:
                     if sent is not cmd:
                         self._sent[cid] = sent
@@ -359,6 +377,45 @@ class Engine(TimelineMixin, LooksMixin):
                 if source in AUTO_SOURCES:
                     self._auto_ids.add(cid)              # an automatic driver: protected clips play to their end first
         return cid
+
+    def _submit_loopset(self, c, source, who):
+        """Sender's thread: {cmd: loopset, id, column?, launch?} becomes the ordinary commands that put a set of loops into an empty column, each clip with its
+        mix and what it listens to (stage.loopsets), so each is checked, logged and undone like one sent by hand."""
+        from . import loopsets as LS
+        try:
+            d = LS.get(self.library_root, c.get("id"))
+            layers = [i for i, l in enumerate(self.comp.layers) if not l.fx_layer][:len(d["layers"])]
+            deck = self.comp.deck
+            col = c.get("column")
+            if col is None:
+                col = LS.free_column(self.comp, layers, deck)
+                if col is None:
+                    raise ValueError("no column is empty on these layers: say which one")
+            elif isinstance(col, bool) or not isinstance(col, int) or not 0 <= col < self.comp.decks[deck].columns:
+                raise ValueError("there is no such column")
+            steps = LS.commands(d, layers, col, deck, launch=c.get("launch", True) is True)
+        except (ValueError, IndexError, AttributeError) as ex:
+            return self.submit(dict(cmd="loopset", steps=0, error=str(ex)[:200]), source, who)
+        return [self.submit(s, source, who) for s in steps][-1]
+
+    def _cmd_loopset(self, cid, c, ts):
+        """Only reached when a set could not be put in place; what went well arrived as ordinary commands."""
+        raise ValueError(c.get("error") or "the set could not be loaded")
+
+    def room_look_now(self):
+        """The Room look as its controls stand, for harvesting: {room_...: number, model}, without the place it is seen from."""
+        from .mapping import room as R
+        d = {k: self.comp.bank.base(k) for k in R.NAMES if k not in R.PLACE}
+        return dict(d, model=self.mapping.room.model) if self.mapping.room.model else d
+
+    def list_loopsets(self):
+        """Any thread: the sets of loops in the library, with how many of their clips are missing. Never raises."""
+        from . import loopsets as LS
+        try:
+            lib = self._get_library()
+            return LS.listed(self.library_root, has=lambda i: lib.get(i) is not None)
+        except Exception:                                      # noqa: BLE001
+            return []
 
     def _resolve_library_cmd(self, c):
         """HTTP thread: look the clip up in the library and turn the command into a `slot_set` the render thread can
@@ -670,6 +727,9 @@ class Engine(TimelineMixin, LooksMixin):
                 kind, _, name = str(sid)[len(LIVE_PREFIX):].partition(":")
                 if kind == "camera" and name.isascii() and name.isdigit():
                     busy.append(int(name))
+            lh = self.livehands
+            if lh is not None and lh.on:                       # looking at it again would take it away from Live hands
+                busy.append(lh.camera.want or 0)
             # only a camera probe is serialised (it opens devices); a Spout-only listing never waits behind one (M19)
             with (self._sources_lock if cameras else contextlib.nullcontext()):
                 items = fn(busy_cameras=tuple(sorted(set(busy))), include_cameras=bool(cameras),
@@ -824,6 +884,8 @@ class Engine(TimelineMixin, LooksMixin):
             except Exception:
                 pass
         self.anchor_desk.close()
+        if self.livehands is not None:
+            self.livehands.close()
         if self._worker is not None:
             self.flush(2.0)
         try:
@@ -965,9 +1027,6 @@ class Engine(TimelineMixin, LooksMixin):
                         direction=dict(sp._direction) if (sp.ai and sp._direction) else None)
         if self.copilot.on or self._obs_cp is not None:
             self._obs_copilot(ob, None)
-        log = getattr(self.transport, "auto_log", None)
-        while log:
-            ob.emit("autopilot", _AUTOPILOT, **log.popleft())
         fn = self.recorder_timing
         if fn is not None or self._obs_rec is not None:
             try:
@@ -983,6 +1042,15 @@ class Engine(TimelineMixin, LooksMixin):
                     self._obs_rec_t0 = ob.now() - ago
                     ob.rec_started(name, ago=ago, fps=tm.get("fps"), source=tm.get("source"))
                 self._obs_rec = name
+
+    def _auto_log_frame(self, ob):
+        """The clip autopilot's launches: for the panel's `changes`, and for the session log when there is one."""
+        log = getattr(self.transport, "auto_log", None)
+        while log:
+            e = log.popleft()
+            self.changes.note("autopilot", None, dict(cmd="launch_cell", deck=e["deck"], layer=e["layer"], column=e["to"], unit="now"), True, self._now())
+            if ob is not None:
+                ob.emit("autopilot", _AUTOPILOT, **e)
 
     def _obs_copilot(self, ob, who):
         """What became of the co-pilot's idea: offered, taken, skipped, let go (it expired or was replaced), edited (the
@@ -1051,6 +1119,8 @@ class Engine(TimelineMixin, LooksMixin):
             try:
                 if ai and self._hf_held and self._hand_has(cmd):
                     raise ValueError("a human is flying this model by hand: its camera and pose are theirs until they let go")
+                if (ai or pilot) and isinstance(cmd, dict) and self._starts_mapping_scene(cmd) and self.picture.holds():
+                    raise ValueError(f"no new mapping scene now, {self.picture.holds()} A person can press Play anyway in the Mapping tab")
                 held = self._held_slot_edit(cmd) if auto else None
                 if held is not None:                     # it would remove a protected clip that plays: after its end
                     self._after_end.append(held + (cid, cmd, ts))
@@ -1062,6 +1132,8 @@ class Engine(TimelineMixin, LooksMixin):
                 self._err(cid, label if isinstance(label, str) else "?", failed, logged=True)
             self._cur_who = None
             self._guard("blackout", self._settle_blackout, cmd if failed is None else None)      # before the picture is planned
+            if who is not None and not isinstance(cmd, _Loaded):
+                self._guard("changes", self.changes.note, who[0], who[1], sent if isinstance(sent, dict) else cmd, failed is None, t)
             if name == "humanfly" and failed is None and _HF_KEYS_ONLY.issuperset(cmd):
                 pass                                     # held keys (many a second): `took` / `released` say it (stage.humanfly)
             elif ob is not None and not isinstance(cmd, _Loaded):   # the session log: what, who, and whether it was applied
@@ -1100,6 +1172,8 @@ class Engine(TimelineMixin, LooksMixin):
             except Exception as ex:
                 sig.update(_ROOM_ZERO)
                 self._err(0, "senses", ex)
+            lh = self.livehands
+            sig.update(lh.signals() if lh is not None else _HANDS_ZERO)
             sig.update(st.signals())
             try:
                 sig.update(self.play.signals())
@@ -1116,6 +1190,8 @@ class Engine(TimelineMixin, LooksMixin):
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
             self._guard("text", self._text_lyric)
+            self._guard("scenes", self.scenes.frame)
+            self._guard("figures", self.figures.frame, st, dt, sig)
             self.transport.pose_for = self.mapping.objcal.pose_for  # `projector` on a calibrated model (objects)
             self.transport.wrap_for = self.mapping.objcal.wrap_for  # `mapping` 4: what each face shows
             self._plan = self.transport.tick(dt, clk, sig)
@@ -1130,12 +1206,14 @@ class Engine(TimelineMixin, LooksMixin):
             self._guard("theme", self._theme_frame, st)
             self._guard("showpilot", self._showpilot_frame, st, sig)
             self._guard("humanfly", self._humanfly_frame, st)
+            self._guard("livehands", self._livehands_frame, dt)
             self._guard("anchors", self._anchors_frame)
             self._guard("flight", self._flight_frame, st)
             self._guard("local model", self._local_frame, self._now())
             self._guard("copilot", self._copilot_frame, st, sig)
             if ob is not None:
                 self._guard("obs", self._obs_frame, ob, st)
+            self._guard("autopilot", self._auto_log_frame, ob)
         try:                                             # the last word on the plan, after the Full show and the co-pilot:
             dark = self.safety_state()["blackout"]
             self.mapping.dark = dark                     # ...and the object calibration's crosshairs go dark with it
@@ -1144,10 +1222,67 @@ class Engine(TimelineMixin, LooksMixin):
         except Exception as ex:
             self._err(0, "frame", f"{type(ex).__name__}: {ex}")
         self._guard("room look", self._room_frame, dt, sig)
+        self._guard("figures", self._figures_out, dt, sig)
+        self._guard("fairies", self._fairy_frame, dt, sig)
         if self.lights is not None:
             self._guard("lights", self._lights_frame)
         self._guard("frame", self._frame_tail, t)        # publishing: a failure there costs a packet, never the picture
         return self._plan
+
+    def _figures_out(self, dt=0.0, sig=None):
+        """What of the grid is drawn over the mapped picture (stage.mapping.room_layers): the scenes that play now, with their layers. Master and blackout are the output pass's."""
+        from .mapping import room_layers as _over
+        from .mapping.touches import ANSWERS, Touch
+        room, layers = self.mapping.room, self._plan.get("layers", ())
+        if self.safety_state()["frozen"]:                                # what is laid over the picture stands with it, on every window
+            if self.transport.figures_wishes:
+                self.transport.figures_wishes = []
+                self._figures_next()
+            self.figures.publish()
+            return
+        got = _over.items(layers, lean=bool(room.lean))
+        who = _over.answers(got.items, {2: "blocks", 6: "neon"}.get(int(round(room.values["room_kind"]))) if room.on else None)
+        room.answers, out = who, []
+        for x in got.items:
+            if x.kind == "figures" and who is not None:                  # a look answers the touches with its own light: the figures' own marks go
+                show = x.source["show"]
+                for t in show.marks if x.much > 0.01 else ():
+                    if t.age == 0.0 and t.answer in ANSWERS:
+                        room.touches.touched(Touch(t.thing, t.x, t.y, t.how if t.how in ("knock", "drum", "land", "pluck", "brush") else "knock", t.much, t.who), t.answer)
+                x = x._replace(source=dict(x.source, show=show._replace(marks=())))
+            out.append(x)
+        out = self._drop_hands(out, layers)
+        if any(x.kind in _over.DRAWN for x in out) or room.cells is not None:
+            if room.cells is None:
+                from .mapping.room_cells import Cells
+                room.cells = Cells(room)
+            safe, sig = self.safety_state(), sig or {}
+            out = room.cells.frame(out, dt, dark=safe["blackout"], frozen=safe["frozen"], limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
+        room.over, room.left_out = tuple(out), got.left_out
+        kinds = {x.layer: x.kind for x in reversed(out)}
+        room.below = tuple((i, k, kinds.get(k, "look")) for i, k in sorted(_over.below(layers, {x.layer for x in out}).items()))
+        if self.transport.figures_wishes:
+            self.transport.figures_wishes = []
+            self._figures_next()
+        self.figures.publish()
+
+    def _figures_next(self):
+        """A figure breaks through: the next column that has clips comes, behind a wall of blocks. The layers of figures and titles stay (`ignore_column`)."""
+        d, playing = self.comp.deck, collections.Counter()
+        for i, layer in enumerate(self.comp.layers):
+            st = self.transport._layers.get(layer.uid)
+            if st is not None and st.cur is not None and st.cur.deck == d and not layer.ignore_column:
+                playing[st.cur.column] += 1
+        cells = {}
+        for (l, c), s in self.comp.decks[d].slots.items():
+            if not self.comp.layers[l].ignore_column and not self.comp.layers[l].fx_layer:
+                cells.setdefault(c, []).append(l)
+        now = playing.most_common(1)[0][0] if playing else -1
+        after = sorted(cells, key=lambda c: (c <= now, c))
+        if not after or after[0] == now:
+            return
+        for l in cells[after[0]]:
+            self._cmd_launch_cell(0, dict(cmd="launch_cell", deck=d, layer=l, column=after[0], unit="now", transition=dict(kind="blocks", beats=8)), None)
 
     def _guard(self, label, fn, *args):
         """Run one step of the frame; an exception becomes an error line (one per distinct message) and the frame goes on."""
@@ -1183,6 +1318,8 @@ class Engine(TimelineMixin, LooksMixin):
         try:
             self.mapping.tick(t)                         # mapping.json autosave and the editor's JSON
             self.automap.tick(t)                         # BLACKOUT ends a wall scan
+            self.picture.tick(self.mapping.window, self._performing(), bool(getattr(self.mapping, "dark", False)))      # the check at the start, where a person chose it
+            self.checks.tick()
         except Exception as ex:
             self._err(0, "surf", f"{type(ex).__name__}: {ex}")
         self._guard("blackout", self._settle_blackout)
@@ -1205,6 +1342,8 @@ class Engine(TimelineMixin, LooksMixin):
         else:
             if name == "slot_set" and isinstance(c.get("clip"), dict):
                 self._check_live_source(c["clip"].get("id"))
+            if name == "set" and c.get("path") == "comp/room_hands" and isinstance(c.get("value"), (int, float)) and c["value"] >= 0.5:
+                self._hands_alone(undo)
             if undo:
                 self.comp.apply(c)
             else:
@@ -1445,7 +1584,12 @@ class Engine(TimelineMixin, LooksMixin):
         self._points = PointsCache(self.models_dir)
         self.mapping.objcal.points_of = self._points_peek
         from .mapping.automap import AutoMap
-        self.automap = AutoMap(self.mapping, _scan_home(self.state_dir), busy=self._performing, log=lambda m: self._err(0, "automap", m))
+        self.automap = AutoMap(self.mapping, _scan_home(self.state_dir), busy=self._scan_waits, log=lambda m: self._err(0, "automap", m))
+        from .picturecheck import PictureCheck
+        self.picture = PictureCheck(self.automap, self.state_dir, kept=self.settings.get("picture_check"), keep=lambda d: self.settings.update(picture_check=d), now=self._now)
+        from .checks import Checks
+        self.checks = Checks(self.picture, self.state_dir, clips=lambda: dict(self.clip_paths), used=self._clips_in_show, recordings=self.state_dir / "recordings", record=self._checks_record,
+                             recording=self._recording, busy=self._performing, now=self._now)
         from .mapping.objscan import ScanBox
         self.objscan = ScanBox(self.state_dir / "objscan")     # a stripe scan to take points from (GET /api/objscan)
         cal = self.mapping.objcal
@@ -1502,8 +1646,20 @@ class Engine(TimelineMixin, LooksMixin):
             return "the Full show is running"
         if getattr(self.transport, "autopilot_on", False):
             return "the autopilot is on"
-        rec = self.recorder_state() if self.recorder_state is not None else None
-        return "a recording is running" if isinstance(rec, dict) and rec.get("active") else ""
+        return "a recording is running" if self._recording() else ""
+
+    def _recording(self):
+        """Is the recorder at work? A recorder that fails is not (its own part of the live packet says what is wrong)."""
+        try:
+            rec = self.recorder_state() if self.recorder_state is not None else None
+        except Exception:                                            # noqa: BLE001
+            return False
+        return isinstance(rec, dict) and bool(rec.get("active"))
+
+    def _scan_waits(self):
+        """What a wall scan must not interrupt, and the camera that Live hands has."""
+        lh = self.livehands
+        return self._performing() or ("Live hands uses a camera" if lh is not None and (lh.on or lh.camera.held is not None) else "")
 
     def _cmd_play(self, cid, c, ts):
         """Play along (stage.playalong): what a person plays, the microphone's permission, the ready scenes. A person's alone."""
@@ -1517,6 +1673,44 @@ class Engine(TimelineMixin, LooksMixin):
         """Automatic mapping from a webcam scan (stage.mapping.automap): only ever started by a person, never by an agent."""
         self.automap.command(c)
 
+    def _cmd_check_picture(self, cid, c, ts):
+        """{do?: run|aim|stop|fix|undo|ask|allow|auto|anyway|later, on?, camera?, during_show?}: a webcam looks whether the projector shows what it should, where it should
+        (stage.picturecheck says who may do what). The result is in the live packet, as words and numbers."""
+        who = self._cur_who
+        src = who[0] if isinstance(who, (tuple, list)) and who else None
+        self.picture.command(c, src if isinstance(src, str) else None)
+
+    def _cmd_checks(self, cid, c, ts):
+        """{do: run|record|stop, what?: picture|flicker|speed|sound|all, file?}: the checks before a show (stage.checks). For persons only."""
+        from .picturecheck import PERSON
+        who = self._cur_who
+        self.checks.command(c, (who[0] if isinstance(who, (tuple, list)) and who else None) in PERSON)
+
+    def _checks_record(self, c):
+        if self.recorder_command is None:
+            raise ValueError("recording is not available")
+        self.recorder_command(c)
+
+    def _clips_in_show(self):
+        return [s.clip_id for d in self.comp.decks for s in d.slots.values() if getattr(s, "clip_id", None)]
+
+    def _starts_mapping_scene(self, c):
+        """Would this command bring another look onto the mapped room? Asked of the pilots only, while the picture check is red."""
+        name = c.get("cmd")
+        if name == "room_go":
+            return True
+        if name in ("wall_look", "cue_look"):
+            return c.get("name") not in (None, "off")
+        if name == "set":
+            return c.get("path") in ("comp/room_on", "comp/room_kind") and c.get("value") != 0
+        if name in ("launch_column", "cue_column"):
+            try:
+                deck = c.get("deck")
+                return bool(self.comp.decks[self.comp.deck if deck is None else int(deck)].column_opts(int(c.get("column", 0))).get("room"))
+            except (IndexError, TypeError, ValueError, AttributeError):
+                return False
+        return False
+
     def automap_api(self):
         """Any thread: (revision, json text) for GET /api/automap."""
         return self.automap.api()
@@ -1526,6 +1720,10 @@ class Engine(TimelineMixin, LooksMixin):
         self.outputs.command(c)
 
     _cmd_output_remove = _cmd_output_set = _cmd_output_span = _cmd_output_place = _cmd_output_add
+
+    def _cmd_focus_chart(self, cid, c, ts):
+        """{on, output?, kind?}: the focus chart on one output or on all of them (stage.focuschart). Not an edit of the show."""
+        self.focus.command(c, len(self.outputs.config()))
 
     def _cmd_spout_out(self, cid, c, ts):
         """The Spout output: {enabled?, name?, picture?}, checked, saved and applied live (stage.spout_out)."""
@@ -1557,13 +1755,239 @@ class Engine(TimelineMixin, LooksMixin):
             raise ValueError("lights: not available here")
         self.lights.command(c)
 
+    def _cmd_mudra(self, cid, c, ts):
+        """What the hands on the wall hold (stage.mapping.mudras): one gesture, or several in turn."""
+        self.mapping.mudra_command(c)
+        if self.mapping.room.mudras.names and "names" in c and self.comp.bank.base("room_hands") < 0.5 and not (self.mapping.room.cells is not None and self.mapping.room.cells.hands()):
+            self._hands_alone()
+            self.comp.apply(dict(cmd="set", path="comp/room_hands", value=2.0))      # whoever asks for a gesture wants to see hands
+
+    def _hands_alone(self, undo=True):
+        """Hands that are about to be switched on stand alone: a 3D shape before or between them hides them. Whoever wants both switches the shape on afterwards. Done before the hands come, so that one undo
+        takes only the hands away and the next one brings the shape back."""
+        if self.comp.bank.base("room_hands") < 0.5 and self.comp.bank.base("room_shape") >= 0.5:
+            self.comp.apply(dict(cmd="set", path="comp/room_shape", value=0.0), undo=undo)
+
     def _room_frame(self, dt, sig):
         """What the look drawn on the mapped surfaces needs. It lies after the show's picture, so master, blackout, freeze and the flash
         limiter's calm reach it here and not through the picture."""
         safe = self.safety_state()
         self.mapping.limited = self.flash_limit_in_force()
-        self.mapping.room.frame(self._plan.get("room") or {}, dt, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
-                                limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0)
+        room, wall = self.mapping.room, self._plan.get("wall")
+        if wall is not None:
+            wall["room"] = self._wall_in_room(wall)
+        self.transport.wall_shows = self._wall_shows()
+        if self._wall_may is None or self._wall_may[0] != self.comp.revision:
+            self._wall_may = (self.comp.revision, self._wall_may_come())
+        room.soon = False if wall is None and not self._wall_may[1] else "room" if self._wall_in_room(dict(shows=False)) else "picture"
+        if self.transport.look_now is not None:
+            room.change(*self.transport.look_now)
+            self.transport.look_now = None
+        if self.transport.wall_done:                       # the wall that was there broke away: the look that drew it goes off with it
+            self.transport.wall_done, room.gone = False, True
+            self.comp.apply(dict(cmd="set", path="comp/room_on", value=0.0))
+        room.bar = (self._plan.get("beat") or 0.0) / 4.0
+        room.drop.clock(self._plan.get("beat"), self.transport.bar_len, self.transport.bpm)
+        room.frame(self._plan.get("room") or {}, dt, wall=wall, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
+                                limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
+        if room.due is not None:
+            self._put_on_look(room)
+        self._which_wall_look()
+        if room.drop.broke and room.drop.hands is not None and not room.drop.hands.get("sent"):      # the chosen hands are there already, unseen (_drop_hands): now they really play
+            room.drop.hands["sent"], at = True, self.comp.find_slot(room.drop.hands["uid"])
+            if at is not None:
+                self.transport.launch_cell(at[0], at[1], at[2], unit="now", transition=dict(kind="cut"))
+
+    def _cmd_drop(self, cid, c, ts):
+        """{unit?: bar 2bars 4bars 8bars phrase, on?}: the wall goes dark for the last two beats and bursts open on the next line, and hands come out on it (stage.mapping.drop). Again before that, or
+        with on false: taken back."""
+        room, unit, on = self.mapping.room, c.get("unit") or "bar", c.get("on")
+        waits = room.drop.left() is not None
+        if on is not None and not isinstance(on, bool):
+            raise ValueError("on is true or false")
+        if on is not None and on == waits:
+            return
+        if not waits:
+            if unit not in ("bar", "2bars", "4bars", "8bars", "phrase"):
+                raise ValueError("a drop lands on a bar, 2bars, 4bars, 8bars or a phrase")
+            if not self.tempo_state()["known"]:
+                raise ValueError("Drop: nobody knows yet where the bar is. Tap the tempo (TAP, then RESYNC on the one), or follow MIDI or Link")
+            hands = self._chosen_hands()
+            if hands is None and not room.on and not any(x.kind in ("neon", "blocks", "hands") for x in room.over):
+                raise ValueError("Drop: no look is on the wall. Switch the Room look on, or launch one of its clips")
+            room.drop.clock(self._plan.get("beat"), self.transport.bar_len, self.transport.bpm)
+            room.drop.press(self.transport._unit_len(unit), hands)
+        else:
+            room.drop.press()
+
+    def _chosen_hands(self):
+        """A cell with hands that is selected in the panel or cued, when none are out: dict(uid). They come out on a drop."""
+        room = self.mapping.room
+        if room.lean or room.cells is not None and room.cells.hands() or room.on and room.sweeps.hands.on:
+            return None
+        cells = [self._selection()[1]] + [[q.deck, i, q.column] for i, l in enumerate(self.comp.layers) for q in (self.transport._cued.get(l.uid),) if q is not None and q.deck is not None]
+        for at in cells:
+            s = self.comp.decks[at[0]].slots.get((at[1], at[2])) if at is not None else None
+            if s is not None and s.clip_id == "gen:room_hands":
+                return dict(uid=s.uid)
+        return None
+
+    def _drop_hands(self, out, layers):
+        """Adds the chosen hands to what lies over the wall, from the dark on: first unseen, while they find their place, then as they break through. Nothing is launched before the bar line."""
+        drop = self.mapping.room.drop
+        if drop.hands is None or drop.state not in ("dark", "open") or drop.t > 0.2 or any(x.uid == drop.hands["uid"] for x in out):
+            return out
+        at = self.comp.find_slot(drop.hands["uid"])
+        if at is None:
+            return out
+        from .mapping import room_layers as _over
+        i, s = at[1], at[3]
+        layer = next((l for l in layers if isinstance(l, dict) and l.get("layer") == i), {})
+        seen = drop.come is not None and drop.come[0] == "out" or drop.state == "open"
+        much = min(max(float(layer.get("opacity") or 0.0), 0.0), 1.0) if seen else 0.0031
+        x = _over.Item("hands", dict(clip_id=s.clip_id, uid=s.uid, gen=s.gen_values(0.0, {})), much, layer.get("blend") if layer.get("blend") in _over.BLENDS else "alpha", s.uid, i)
+        n = sum(y.layer <= i for y in out)
+        return [*out[:n], x, *out[n:]]
+
+    def _cmd_scene_pack(self, cid, c, ts):
+        """{op: save|put|back|rename|remove, ...}: room scenes (stage.scenes.desk)."""
+        self.scenes.command(c, self._cur_who)
+
+    def scenes_api(self):
+        """Any thread: (revision, json text) for `GET /api/scenes`."""
+        return self.scenes.text
+
+    def _cmd_figures(self, cid, c, ts):
+        """{op, ...}: the Figures tab's working scene (stage.play.desk)."""
+        self.figures.command(c, self._cur_who)
+
+    def _cmd_slot_figures(self, cid, c, ts):
+        """{deck, layer, column, scene}: a scene of figures into a cell. A cell that holds one gets the new one as a clip option, so NEXT works."""
+        at = {k: c[k] for k in ("deck", "layer", "column", "g", "target", "adjust") if k in c}
+        d, l, k = self.comp._cell(c)
+        s = d.slots.get((l, k))
+        if s is not None and s.clip_id == "gen:room_scene":
+            self.comp.apply(dict(at, cmd="slot_opts", figures=c.get("scene")))
+        elif s is None or not c.get("only_empty"):
+            self.comp.apply(dict(cmd="slot_figures", deck=c["deck"], layer=l, column=k, scene=c.get("scene")))
+        else:
+            raise ValueError("slot_figures: that cell is not empty")
+
+    def figures_api(self):
+        """Any thread: (revision, JSON) of what the render thread last made."""
+        self.figures.watch()
+        return self.figures.text
+
+    def _fairy_frame(self, dt, sig):
+        """The small ones that live behind the mapped things (stage.mapping.fairies). Drawn over the look, so what guards the picture reaches them here, too."""
+        fa, safe = self.mapping.fairies, self.safety_state()
+        fa.lean = self.mapping.room.lean
+        o, room, v = self.mapping.output(None), self.mapping.room, self.mapping.room.values
+        size, clock = tuple(o.size), self._clock_state
+        neon, hands = room.on and int(round(v["room_kind"])) == 6 and v["room_on"] > 0.5, room.sweeps.hands
+        tips = getattr(hands, "fingertips", None) if neon and hands.on else None
+        fa.frame(self._plan.get("fairy") or {}, dt, things=lambda: fa.things(room, o.set), choices={s["id"]: s["fairy"] for s in o.set.surfaces if s.get("fairy")}, sig=sig,
+                 space=lambda: room.space(size), output=size, neon=neon, tips=tips, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
+                 limiter=self.flash_limit_in_force(), beat=getattr(clock, "beat", None), bar=getattr(clock, "beats_per_bar", 4), phrase=getattr(clock, "phrase_beats", None), away=(v["room_seen"] * v["room_vx"], v["room_seen"] * v["room_vy"]))
+
+        if fa.on and room.on and not safe["frozen"]:                              # what one lands on may answer (stage.mapping.touches)
+            from .mapping.touches import Touch
+            known = fa.life.cover.things.all if fa.life.cover is not None else ()
+            for t in fa.life.touches:
+                if t.age == 0.0 and 0 < t.thing <= len(known):
+                    room.touches.touched(Touch(known[t.thing - 1].id, t.x / size[0], t.y / size[1], t.how, t.much, t.who))
+
+    def _cmd_fairy(self, cid, c, ts):
+        """One act of a fairy, {act, at?, to?, when?}: also while they are off; then one comes, does it, hides and is gone."""
+        self.mapping.fairies.ask(c.get("act"), c.get("at"), c.get("to"), c.get("when", "now"))
+
+    def _put_on_look(self, room):
+        """The look a launch brought along goes on now, at its darkest moment: like the launch itself it is no undo step."""
+        from .mapping import wall_looks as _wl
+        if "ready" in room.due:                                       # the whole of it: what the hands held goes, too
+            room.mudras.play([])
+        for k, v in _wl.whole(room.due).items():
+            if k == "model":
+                self.mapping.command(dict(cmd="surf", op="wall", model=v))
+            else:
+                self.comp.bank.set_base(k, v)
+                room.values[k] = v
+        self.comp.revision += 1
+        self._last_comp_rev, self._vdirty, self._values_stale = self.comp.revision, True, True      # values, not structure
+        room.gone = False
+        if room.wall is not None:
+            room.wall["looked"] = True
+
+    def _wall_may_come(self):
+        tr = [l.transition for l in self.comp.layers] + [s.transition for d in self.comp.decks for s in d.slots.values() if getattr(s, "transition", None)]
+        return any(t.get("kind") == "blocks" for t in tr) or any(o.get("room") for d in self.comp.decks for o in d.cols.values())
+
+    def _cmd_room_go(self, cid, c, ts):
+        """Another Room look, {look: {room_...: number, model?: name}, unit?, transition?}: without a transition behind the wall of blocks (8 beats)."""
+        from .mapping.room import clean_look
+        look = clean_look(c.get("look"))
+        if look is None:
+            raise ValueError("room_go: look is missing")
+        self.transport.launch_unit = self.launch_unit
+        self.transport.launch_look(look, c.get("unit"), c.get("transition"))
+
+    def _cmd_wall_look(self, cid, c, ts):
+        """A ready-made wall look, {name, unit?, transition?}: all of the Room look and its extra light together (stage.mapping.wall_looks). It comes by dimming unless another transition is named."""
+        from . import walltrans as _wt
+        from .mapping.wall_looks import check
+        name = check(c.get("name"))
+        self.transport.launch_unit = self.launch_unit
+        self.transport.launch_look(dict(ready=name), c.get("unit"), c["transition"] if c.get("transition") is not None else dict(_wt.LOOK))
+
+    def _cmd_cue_look(self, cid, c, ts):
+        """The same as a cue: it goes with the next GO. {name}; null takes it out."""
+        self.transport.cue_look(c.get("name"))
+
+    def _which_wall_look(self):
+        """The name of the ready look that is on; worked out only when a control has changed."""
+        if self._wall_look_rev != self.comp.revision:
+            from .mapping import room as _r, wall_looks as _wl
+            self._wall_look_rev = self.comp.revision
+            self.mapping.room.ready = _wl.which({k: self.comp.bank.base(k) for k in _r.NAMES})
+
+    def _cmd_hands_play(self, cid, c, ts):
+        """The drawn hands play with the real room (stage.mapping.handplay): {on?: bool, things?: [names or ids, [] for all], do?: an action now, at?: thing, when?, hand?}."""
+        room, want = self.mapping.room, {}
+        if not any(k in c for k in ("on", "things", "do")):
+            raise ValueError("hands_play needs on, things or do")
+        if "on" in c:
+            if not isinstance(c["on"], bool):
+                raise ValueError("on is true or false")
+            want = dict(room_play=1.0 if c["on"] else 0.0)
+            if c["on"]:
+                if self.comp.bank.base("room_on") <= 0.5:
+                    want["room_on"] = 1.0
+                if int(round(self.comp.bank.base("room_kind"))) not in (2, 6):
+                    want["room_kind"] = 6.0
+                if self.comp.bank.base("room_shape") >= 0.5:
+                    want["room_shape"] = 0.0                      # hands stand alone, as in _hands_alone
+        surfaces = self.mapping.output(None).set.enabled()
+        ids = room.play.meant(c["things"], surfaces) if "things" in c else None
+        if "do" in c and not c.get("on"):
+            room.play.ask(c["do"], c.get("at"), c.get("when") or "bar", c.get("hand"), surfaces=surfaces)
+        elif "do" in c:                                    # switched on with it: it waits until the hands are out
+            room.play.ask(c["do"], c.get("at"), c.get("when") or "bar", c.get("hand"), early=True, surfaces=surfaces)
+        if ids is not None:
+            self.mapping.play_with(ids)
+        for k in sorted(want, key=lambda k: k == "room_play"):              # the play itself last: the first undo takes it off again
+            self.comp.apply(dict(cmd="set", path="comp/" + k, value=want[k]))
+
+    def _wall_shows(self):
+        """Is the living wall on the projector now?"""
+        r = self.mapping.room
+        return r.on and not r.lean and not r.gone and r.values["room_on"] > 0.5 and int(r.values["room_kind"] + 0.5) == 2
+
+    def _wall_in_room(self, wall):
+        """Does the `blocks` transition run on the mapped walls (the room is measured, or the wall was there), or over the whole picture?"""
+        o, r = self.mapping.output(None), self.mapping.room
+        if r.lean:
+            return False
+        return wall["shows"] or (any(s["content"] == "main" and s.get("role") not in ("cloth", "object") for s in o.set.enabled()) and r.geometry(tuple(o.size)).measured)
 
     def _lights_frame(self):
         """What the lights follow besides the picture: references only, their own thread does the work."""
@@ -1789,7 +2213,7 @@ class Engine(TimelineMixin, LooksMixin):
 
     # ---- Full show (stage.showpilot)
     def _cmd_showpilot(self, cid, c, ts):
-        """{on, style?, scene_bars?, layers?, resume_after_bars?, ai?, resume?}: the Full show. Off at every start and after
+        """{on, style?, scene_bars?, layers?, resume_after_bars?, ai?, resume?, pause?}: the Full show. Off at every start and after
         a show load; never saved. Switching it off puts back the values it was varying that are still its own. While it is
         paused only `resume: true` (or a bare `on: true`) hands back: a setting change does not."""
         was = self.showpilot.on
@@ -2374,6 +2798,66 @@ class Engine(TimelineMixin, LooksMixin):
         if senses is not None:
             senses.apply(self.senses_config)
 
+    # ---- Live hands (stage.livehands): a person's own hands, seen by a camera, move the drawn ones
+    def attach_livehands(self, desk):
+        """The app's stage.livehands.desk.LiveHands (or None). The engine closes it."""
+        self.livehands = desk
+        if desk is not None:
+            self.mapping.room.sweeps.hands.live = desk.live
+            desk.busy = self._hands_busy
+
+    def _hands_busy(self):
+        """Why the hands' camera cannot be had now, or "": the wall scan needs it for itself."""
+        am = getattr(self, "automap", None)
+        return "the wall scan is using it" if am is not None and am.running else ""
+
+    def _cmd_livehands(self, cid, c, ts):
+        """{on?, camera?, mode?: free|follow|mudra, mirror?, follow?: both|left|right, smoothing?, reach?, push_casts?, forecast?, mudra?, trigger?: {gesture, hand?, do, ...}, record?: <name>|false,
+        play?: <name>|"", delete?, ask?}: only a person switches the camera on (stage.livehands.desk says who may do what). Off at every start; the rest is remembered."""
+        if self.livehands is None:
+            raise ValueError(_hands_missing(self.lean_active))
+        who = self._cur_who
+        src = who[0] if isinstance(who, (tuple, list)) and who else None
+        self.livehands.command(c, src if isinstance(src, str) else None)
+
+    def _livehands_frame(self, dt):
+        """Render thread, every frame: the drawn hands' goals, and what a gesture was set to do. That counts as the person's own doing."""
+        lh = self.livehands
+        if lh is None:
+            return
+        room = self.mapping.room
+        for hand, gesture, trigger in lh.frame(dt, room.values.get("room_hand_turn", 0.0), frozen=self.safety_state()["frozen"]):
+            figures = getattr(self, "figures", None)      # scenes of figures with rules ("when my hand shows ..."), where the program has them
+            if figures is not None:
+                self._guard("figures", figures.event, "gesture", gesture, hand)
+            if gesture == "push" and lh.c["push_casts"] or trigger is not None and trigger["do"] == "cast":
+                room.sweeps.cast()
+                for c in room.cells.hands() if room.cells is not None else ():
+                    c.sweeps.cast()
+            if trigger is not None and trigger["do"] != "cast":
+                for c in self._gesture_commands(trigger):
+                    self.submit(c, source="hands", who=dict(gesture=gesture, hand=hand))
+
+    def _gesture_commands(self, t):
+        """The commands of a trigger: a column is launched as its cells, so nothing that somebody else has cued goes with it."""
+        if t["do"] == "look":
+            return [dict(cmd="look_apply", id=t["look"], to=t["to"], adjust="live")]
+        comp = self.comp
+        if not comp.decks:
+            return []
+        di = min(max(int(getattr(comp, "deck", 0) or 0), 0), len(comp.decks) - 1)
+        cells = sorted((c, l) for (l, c) in comp.decks[di].slots if l < len(comp.layers) and not getattr(comp.layers[l], "ignore_column", False))
+        columns = sorted({c for c, _ in cells})
+        col = t.get("column")
+        if col is None:
+            if not columns:
+                return []
+            now = [v["cell"][1] for v in self.transport.state()["playing"].values() if v.get("cell") and v["cell"][0] == di]
+            at = max(set(now), key=now.count) if now else -1
+            col = next((c for c in columns if c > at), columns[0])
+        how = dict(transition=dict(kind=t["transition"])) if t.get("transition") else {}
+        return [dict(cmd="launch_cell", deck=di, layer=l, column=c, **how) for c, l in cells if c == col]
+
     def _senses_packets(self):
         """(room, lyrics, voice status) for the live packet; never raises."""
         sn = self.senses
@@ -2412,6 +2896,7 @@ class Engine(TimelineMixin, LooksMixin):
             except Exception as ex:
                 failed = f"{c.get('cmd')}: {ex}"
                 self._err(0, "copilot", failed, logged=self.obs is not None)
+            self._guard("changes", self.changes.note, "copilot", None, c, failed is None, self._now())
             if self.obs is not None:
                 self._obs_cmd(self.obs, 0, c, ("copilot", None), failed, None, None)
         if self.copilot.proposal is not None:
@@ -2851,6 +3336,7 @@ class Engine(TimelineMixin, LooksMixin):
             failed = ex if isinstance(ex, ValueError) else f"{type(ex).__name__}: {ex}"
             self._err(0, name if isinstance(name, str) else "?", failed, logged=self.obs is not None)
         self._cur_who = None
+        self._guard("changes", self.changes.note, "midi", None, cmd, failed is None, self._now())
         ob = self.obs
         if ob is not None:
             self._obs_cmd(ob, 0, cmd, _MIDI, failed, None, None)
@@ -3229,7 +3715,9 @@ class Engine(TimelineMixin, LooksMixin):
             vision=self.vision_state(),
             reactivity=dict(level=self.reactivity, section=self.reactor.section),
             room=room, lyrics=lyrics,
-            autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
+            picture=self.picture.packet(), checks=self.checks.packet(),
+            livehands=self.livehands.packet() if self.livehands is not None else _hands_without(self.lean_active),
+            autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))), changes=self.changes.packet(self._now()),
             obs=self.obs.brief() if self.obs is not None else None,
             output_check=self._output_check(),
             showpilot=self.showpilot.packet(),
@@ -3238,8 +3726,8 @@ class Engine(TimelineMixin, LooksMixin):
             theme=self.theme_desk.status(),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
-            mapping=dict(self.mapping.packet(), auto=self.automap.packet()),
-            outputs=self.outputs.packet(), osc=self._osc_packet(),
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), figures=self.figures.packet(), scenes=self.scenes.packet(),
+            outputs=self.outputs.packet(), osc=self._osc_packet(), focus_chart=self.focus.packet(),
             lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
             lean=self.lean_packet(), play=self.play.packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
@@ -3261,16 +3749,39 @@ _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["fairy"])         # one act of a fairy (stage.mapping.fairies)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["wall_look", "cue_look"])       # a ready-made wall look now, or with the next GO (stage.mapping.wall_looks)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["room_go", "hands_play"])       # another Room look, through a transition (stage.transport.launch_look)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["drop"])          # the wall goes dark and bursts open on a bar line (stage.mapping.drop)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["mudra"])         # what the hands on the wall hold (stage.mapping.mudras)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["focus_chart"])  # the chart to focus a projector by (stage.focuschart)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["figures", "slot_figures"])     # figures that play with the room (stage.play)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["scene_pack"])   # room scenes (stage.scenes)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["play"])         # Play along (stage.playalong)
-_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap"])      # mapping from a webcam scan (stage.mapping.automap)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["livehands"])    # a person's own hands move the drawn ones (stage.livehands)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap", "loopset"])      # mapping from a webcam scan (stage.mapping.automap)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["checks"])             # the checks before a show (stage.checks)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["check_picture"])      # is the picture where it belongs? (stage.picturecheck)
+
+
+_HANDS_ZERO = dict.fromkeys(_drivers.HAND_SOURCES, 0.0)
+
+
+def _hands_missing(lean):
+    return "Live hands needs the full program: Lean Mode leaves it out." if lean else "Live hands is not available in this run"
+
+
+def _hands_without(lean):
+    seen = dict(seen=False)                          # as stage.livehands.desk.without: written out here, so that a program without that folder works
+    return dict(available=False, on=False, status=_hands_missing(lean), hands=dict(left=dict(seen), right=dict(seen)), triggers=[], moves=[], recent=[], asked=None, person_has_hands=False, recording=None, check=None, checked=None, reference={})
 
 
 def _load_model(models_dir, model):

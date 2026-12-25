@@ -47,7 +47,7 @@ PRESETS: Dict[str, dict] = {
     "hd720": {"size": (1280, 720), "fps": 30, "codec": "auto", "beats": 8, "bpm": 120.0},
 }
 
-RECIPE_KINDS = ("model", "fly", "morph", "chapter")
+RECIPE_KINDS = ("model", "fly", "morph", "chapter", "scene")
 CAMERA_MOVES = ("orbit", "hero_tilt", "low_sweep", "wobble_spin", "top_down")
 FLY_MOVES = ("cruise", "banked", "weave", "barrel_roll")
 MORPH_MODES = ("roundtrip", "ab")
@@ -282,6 +282,8 @@ def _validate_params(kind: str, params: Any) -> None:
         mode = params.get("mode")
         if mode is not None and mode not in MORPH_MODES:
             raise ValueError(f"unknown mode {mode!r}, expected one of {MORPH_MODES}")
+    elif kind == "scene":
+        scene_of(params, 64)            # whether its own length is enough is asked when it is drawn
     elif kind == "chapter":
         norm_scenes = _normalize_chapter_scenes(params.get("scenes"))
         for sc in norm_scenes:
@@ -289,6 +291,24 @@ def _validate_params(kind: str, params: Any) -> None:
                 _validate_source_id(lyr["clip_id"], "clip_id")
                 if lyr.get("skin") is not None:
                     _validate_source_id(lyr["skin"], "skin")
+
+
+def scene_of(params: dict, beats=16, bpm=120.0):
+    """The stage.bake.scene.Scene a recipe of kind "scene" stands for. ValueError when it cannot be one."""
+    from .scene import Scene
+    known = ("scene", "room", "model", "colours", "layer", "calm", "facing", "glow", "way", "gesture", "edition", "values")
+    if set(params) - set(known):
+        raise ValueError(f"a scene does not know {sorted(set(params) - set(known))[0]!r}")
+    if params.get("model"):
+        _clean_model_name(params["model"])
+    values = params.get("values") or {}
+    if values:
+        from ..mapping.room import clean_look
+        values = clean_look(values)
+    if beats != int(beats) or int(beats) % 4:
+        raise ValueError("a scene lasts whole bars: 4, 8, 16, 32 beats and so on")
+    return Scene(params.get("scene"), room=params.get("room", "front"), model=params.get("model", ""), colours=_num(params.get("colours", 0.0), "colours", 0.0, 1.0),
+                 beats=int(beats), bpm=float(bpm), layer=params.get("layer", "whole"), calm=params.get("calm") is True, facing=params.get("facing") is True, glow=params.get("glow") is True, way=params.get("way", "front"), gesture=params.get("gesture", ""), values=values)
 
 
 def _preset_defaults(preset: str, size=None, fps=None, beats=None, bpm=None, codec=None):
@@ -414,6 +434,8 @@ class BakeRecipe:
         elif self.kind == "morph":
             _add_source(self.params.get("source_a"))
             _add_source(self.params.get("source_b"))
+        elif self.kind == "scene" and self.params.get("model"):
+            found.append(self.params["model"])
         elif self.kind == "chapter":
             for sc in self.params.get("scenes") or ():
                 for layer in sc.get("layers") or ():

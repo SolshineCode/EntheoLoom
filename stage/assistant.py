@@ -33,11 +33,13 @@ from . import looks as _lk
 from . import model as _md
 from . import params as _pm
 from . import assistant_backends as _be
+from .mapping import wall_looks as _wall_looks
 from . import assistant_context as _ctx
 from . import showpilot as _sp
 from . import themedesk as _td
 from . import copilot as _cp
 from . import text as _tx
+from .mapping import fairies as _fairies
 from .mapping import room as _room
 
 # ------------------------------------------------------------------ limits
@@ -56,9 +58,15 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
+_ROOM_PANEL = frozenset(("room_cloth_light", "room_rest_light", "room_sway", "room_plants", "room_across", "room_act", "room_big", "room_blink", "room_block", "room_colours", "room_count", "room_dash", "room_depth", "room_edge", "room_fine", "room_from",
+                         "room_front", "room_gap", "room_hand_apart", "room_hand_big", "room_hand_life", "room_hand_reach", "room_hand_skin", "room_hand_turn", "room_hand_y", "room_kind",
+                         "room_far", "room_lift", "room_near", "room_pass", "room_pass_bars", "room_light2", "room_light_x", "room_light_y", "room_metal", "room_mix", "room_pattern", "room_px", "room_py", "room_ripple", "room_rise_again",
+                         "room_rise_hold", "room_rise_s", "room_size", "room_stand", "room_sweep_at", "room_tint", "room_true", "room_turn", "room_vx", "room_vy", "room_vz", "room_walls",
+                         "room_watch", "room_wave", "room_width", "room_x", "room_y",
+                         *(c[0] for c in _room._play.CONTROLS)))      # hand play: the command hands_play says it all
 NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show (layers, effects, "
           "control values, tempo, sound levels, whether a voice is heard and, while a camera plays, the room's movement "
-          "numbers) and the words you type are sent to the AI service behind the chosen tool (Claude Code or Antigravity), "
+          "numbers and in words what your hands show) and the words you type are sent to the AI service behind the chosen tool (Claude Code or Antigravity), "
           "under your own login. Lyric lines are sent only if the senses setting share_lyrics is on (it is off unless you "
           "switch it on). Sound and camera pictures are never sent. Nothing is sent while it is off. With the tool "
           "\"Local model\" nothing is sent anywhere: the model runs on this computer (set it up with: entheoloom model). "
@@ -95,36 +103,41 @@ _NEVER_SHOW = "show files are never allowed for the assistant"
 COMMANDS = {
     # edits of the composition
     "set": _e("edit", "set a control's base value (a number, or true/false for switches)", "path value"),
-    "driver_add": _e("edit", "attach a driver so sound or the beat moves the control", "path spec"),
+    "driver_add": _e("edit", "attach a driver: sound or the beat moves it", "path spec"),
     "driver_update": _e("edit", "replace driver `index` of a control", "path index spec"),
     "driver_remove": _e("edit", "remove driver `index` of a control", "path index"),
     "slot_from_library": _e("edit", "put a library clip into a grid cell (clip_id from the LIBRARY list)", "deck layer column clip_id"),
-    "slot_from_source": _e("edit", "put a live video input (a Spout sender) into a grid cell; source_id must be one of the LIVE SOURCES listed in the state, nothing else", "deck layer column source_id"),
-    "slot_from_generator": _e("edit", "put a generator (a picture made with no file: a name from GENERATORS) into a grid cell; its controls are clip/<deck>/<layer>/<column>/gen/<ctl>", "deck layer column generator"),
+    "slot_from_source": _e("edit", "put a live video input (a Spout sender) into a grid cell; source_id must be one of the LIVE SOURCES listed in the state", "deck layer column source_id"),
+    "slot_from_generator": _e("edit", "put a generator (a name from GENERATORS) into a grid cell; its controls are clip/<deck>/<layer>/<column>/gen/<ctl>", "deck layer column generator"),
     "slot_from_model": _e("edit", "put a 3D model (a name from MODELS) into a grid cell; its gen/ controls: speed tilt size fill edges rim hue rainbow", "deck layer column model"),
     "slot_skin": _e("edit", "wrap a LIBRARY loop onto a cell's 3D model; no clip_id removes it", "deck layer column", "clip_id"),
     "slot_morph": _e("edit", "a 3D model cell re-forms into up to 4 more MODELS in turn (its morph controls say where and how); [] removes", "deck layer column", "models"),
     "slot_scene": _e("edit", "up to 3 more MODELS share a 3D model cell's space, drifting through each other; [] removes", "deck layer column", "models"),
+    "figures": _e("transport", "figures: op say, text \"on the drop a fairy waves\"", "op", "text rule"),
+    "slot_figures": _e("edit", "not used", "deck layer column scene", allow=False, why="scenes are made with figures op say"),
+    "scene_pack": _e("edit", "not used", "op", "id name main unit", allow=False, why="a person saves room scenes and puts them on"),
     "slot_text": _e("edit", "write a text cell's words (generator text); lyrics true shows heard ones", "deck layer column", "text font lyrics"),
     "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
     "text_hide": _e("transport", "take the text off", "", "unit"),
+    "mudra": _e("transport", "neon hands hold these in turn, `every` 0 1 2 4 8 16 bars; [] ends: gyan chin prana apana surya karana abhaya varada dhyana anjali dharmachakra. "
+                "Religious and cultural gestures: show them calmly and whole, never as flashing decoration", "names", "every"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
     "slot_clear": _e("edit", "empty a grid cell", "deck layer column"),
     "slot_opts": _e("edit", "a clip's sync, direction, name, onset actions, CLIP OPTIONS", "deck layer column", "sync direction name actions play launch_unit transition loop_in loop_out in_beats out_beats rate trigger autopilot protect"),
-    "layer_set": _e("edit", "a layer's blend, crossfader side, name, transition, bypass, solo, fx_layer (true = an effect layer that never plays clips)", "layer", "blend side name transition bypass solo fx_layer ignore_column fader_start autopilot stable"),
+    "layer_set": _e("edit", "a layer's blend, crossfader side, name, transition, bypass, solo, fx_layer", "layer", "blend side name transition bypass solo fx_layer ignore_column fader_start autopilot stable"),
     "layer_select": _e("edit", "set the layer's own selection (key) kind", "layer kind"),
-    "layer_add": _e("edit", "add a layer on top (fx_layer true makes it an effect layer)", "", "fx_layer"),
+    "layer_add": _e("edit", "add a layer on top (fx_layer true: an effect layer)", "", "fx_layer"),
     "layer_remove": _e("edit", "remove a layer and its clips", "layer"),
     "layer_move": _e("edit", "move a layer to another position", "layer to"),
     "column_add": _e("edit", "add a column to a deck", "deck"),
     "column_remove": _e("edit", "remove a column and its clips", "deck column"),
-    "column_set": _e("edit", "a column's launch_unit override (null follows the global unit); always LIVE", "deck column", "launch_unit", adjust=False),
+    "column_set": _e("edit", "a column's launch_unit (null: the global one) and room look ({room_..: v} or null); always LIVE", "deck column", "launch_unit room", adjust=False),
     "deck_add": _e("edit", "add a deck (a page of the grid)", "", "name"),
     "deck_select": _e("edit", "show another deck", "deck"),
     "deck_rename": _e("edit", "rename a deck", "deck name"),
-    "fx_add": _e("edit", "add an effect to a layer, a clip or the whole output (target is layer/<i>, clip/<deck>/<layer>/<column> or comp)", "target type"),
+    "fx_add": _e("edit", "add an effect (target: layer/<i>, clip/<deck>/<layer>/<column> or comp)", "target type"),
     "fx_remove": _e("edit", "remove effect `index`", "target index"),
     "fx_move": _e("edit", "move effect `index` to position `to`", "target index to"),
     "fx_set": _e("edit", "switch effect `index` on or off", "target index", "enabled"),
@@ -134,6 +147,12 @@ COMMANDS = {
     "cue_cell": _e("transport", "arm one cell in the preview", "deck layer column"),
     "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
+    "room_go": _e("transport", "new room look, {room_kind: 1}", "look", "unit transition"),
+    "wall_look": _e("transport", "ready wall: " + "|".join(_wall_looks.NAMES), "name", "unit transition"),
+    "cue_look": _e("transport", "the same with the next go", "name"),
+    "drop": _e("transport", "dark, then open; if asked", "", "unit", adjust=False),
+    "fairy": _e("transport", "act " + "|".join(_fairies.WISHES) + "; at, to: things (big leaf); when now|beat|bar|phrase", "act", "at to when"),
+    "hands_play": _e("transport", "TRIAL, if asked: touch things: knock stroke drum press pinch draw hold throw", "", "on things do at when hand"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
     "cancel": _e("transport", "drop the cue and anything waiting to launch"),
     "launch_cell": _e("transport", "launch one cell on the next `unit` boundary (no unit: the clip's, column's or global one); op down|up for gate clips", "deck layer column", "unit transition op"),
@@ -156,8 +175,13 @@ COMMANDS = {
     "theme": _e("transport", "a show on a stated theme; RULE: only when asked. op plan (theme, chapters 3-8) makes the storyboard, "
                 "then start; also stop skip hold reorder", "op", "theme chapters chapter_bars planner by on order",
                 adjust=False),
+    "loopset": _e("edit", "a set of loops into an empty column", "id", "column launch"),
     "humanfly": _e("transport", "the operator flies the playing 3D model by hand; RULE: only when asked. axes {x y z lx ly} -1..1 "
                    "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
+    "livehands": _e("transport", "drawn hands follow a person's, by camera; RULE: only when asked. mode free follow mudra; trigger {gesture, do: column next look cast none, "
+                    "column}", "", "ask mode mudra trigger record play on", adjust=False),
+    "checks": _e("transport", "not used", allow=False, why="checks before a show are started by a person, in Setup"),
+    "check_picture": _e("transport", "webcam: picture fits? do ask, run", "", "do", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
     "copilot_next": _e("transport", "another co-pilot idea now", adjust=False),
     "half": _e("clock", "halve the tempo"),
@@ -182,7 +206,7 @@ COMMANDS = {
     "tl_undo": _e("timeline", "undo the last timeline edit"), "tl_redo": _e("timeline", "redo the last timeline edit"),
     "tl_rec": _e("timeline", "arm recording", "on", allow=False, why="the assistant does not record arrangements"),
     "rec": _e("files", "record the output to a video file", "op", allow=False, why="the assistant does not start or stop recordings"),
-    "bake": _e("files", "offline scene baking and Lean Pack bundling", "op", allow=False, why="the assistant does not start offline bakes or pack builds"),
+    "bake": _e("files", "op harvest: a scene as a loop; takes minutes, only when asked", "op", "scene size bpm beats", adjust=False),
     "surf": _e("settings", "projection mapping: surfaces, edge blend and calibration aids", "op", allow=False,
                why="mapping belongs to the venue: the assistant never moves surfaces or switches calibration patterns"),
     "objcal": _e("settings", "calibrate a real object for a 3D model: crosshairs on the projector, the saved pose", "op", allow=False,
@@ -203,7 +227,7 @@ COMMANDS = {
     "freeze": _e("safety", "freeze the output picture", "op", allow=False, why="the assistant does not freeze the output"),
     "audio_input": _e("settings", "choose the sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
     "sidechain_input": _e("settings", "choose the sidechain sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
-    "isf_rescan": _e("settings", "read the ISF shader files in the library's isf folder again (after files were added)"),
+    "isf_rescan": _e("settings", "read the isf folder again"),
     "vision": _e("settings", "label a clip's key moments and read its tempo from them (op analyse, show, beatmap, restore_bpm, clear)", "op", "clip backend confirm_external keep_bpm points confirm bpm apply",
                  allow=False, why="vision events can send frames to an external service, so only the operator or an agent that confirms starts them"),
     "settings": _e("settings", "program settings such as the fallback clip and the launch unit", "", "fallback_clip launch_unit", allow=False, why="settings are never on the assistant's allowlist"),
@@ -214,6 +238,7 @@ COMMANDS = {
     "output_span": _e("settings", "span one wide picture over the projectors", "overlap", "outputs unit program_size", allow=False, why="settings are never on the assistant's allowlist"),
     "osc_settings": _e("settings", "OSC in and out settings", "", "in_enabled in_host in_port out_enabled out_host out_port out_rate", allow=False, why="settings are never on the assistant's allowlist"),
     "lights": _e("settings", "lighting fixtures over Art-Net or sACN: output, patch, their blackout", "op", "enabled protocol mode host bind rate master on id type", allow=False, why="the lights belong to the venue: only the operator patches or switches them"),
+    "focus_chart": _e("settings", "the chart to focus a projector's lens by, over the output", "on", "output kind", allow=False, why="it covers what the audience sees: only the operator puts it up"),
     "spout_out": _e("settings", "send the picture to other programs over Spout", "", "enabled name picture", allow=False, why="settings are never on the assistant's allowlist"),
     "slot_motion": _e("edit", "give a clip a motion (kind from MOTIONS; its controls are clip/.../motion/<ctl>)", "deck layer column kind"),
     # saved looks and sound presets: they only emit ordinary edits (each is checked below), never touch files
@@ -229,7 +254,7 @@ _SKIP_KEYS = ("g", "adjust")                       # gesture ids and client time
 _SKIP_PER_CMD = {"tap": ("t",)}
 
 # The LIVE / NEXT rule, shared by Do mode aimed at NEXT (below) and the MCP hub (stage.mcp_server.Hub.prepare).
-CUE_CMDS = frozenset({"cue_cell", "cue_column", "cue_only", "uncue", "select"})   # only the PREVIEW's cue, or what the panel shows
+CUE_CMDS = frozenset({"cue_cell", "cue_column", "cue_only", "uncue", "cue_look", "select"})   # only the PREVIEW's cue, or what the panel shows
 _LIVE_EDITS = frozenset({"deck_select", "deck_rename"})                          # edits the engine applies at once even when aimed at NEXT
 
 
@@ -315,6 +340,29 @@ def fly_needs_ask(c):
     return not (c.get("stop") is True and set(c) <= {"cmd", "stop", "g"})        # (`g`, a gesture id, changes nothing)
 
 
+_HANDS_WORDS = re.compile(r"\bhands\b(?![\s_-]on)|\bgestures?\b|\bmudras?\b|\b(?:my|left|right|each|one) hand\b|\bfists?\b|\bpalms?\b", re.I)
+
+
+def asks_for_hands(text):
+    """True when the operator's own words are about hands or gestures (the only time the assistant may change what they do)."""
+    return isinstance(text, str) and bool(_HANDS_WORDS.search(text))
+
+
+def hands_needs_ask(c):
+    """Is this a `livehands` command that needs the operator's ask? All of them, except asking for the camera."""
+    if isinstance(c, dict) and c.get("cmd") == "hands_play":                # on trial: only when the operator asks for it
+        return True
+    return isinstance(c, dict) and c.get("cmd") == "livehands" and not (c.get("ask") is True and set(c) <= {"cmd", "ask", "g"})
+
+
+_DROP_WORDS = re.compile(r"\bdrop\b|\bburst", re.I)
+
+
+def asks_for_drop(text):
+    """True when the operator's own words ask for a drop (the only time the assistant may press it)."""
+    return isinstance(text, str) and bool(_DROP_WORDS.search(text))
+
+
 def handlers():
     """Every command name the engine will dispatch: the model's `_c_*` handlers plus the engine's own."""
     names = {n[3:] for n in dir(_md.Composition) if n.startswith("_c_")}
@@ -331,12 +379,12 @@ def allowed_commands():
 
 # ------------------------------------------------------------------ meanings (for the manual)
 _MEAN = {
-    **{c[0]: c[5] for c in _room.CONTROLS},
+    **{c[0]: c[5] for c in _room.CONTROLS + _fairies.CONTROLS},
     "gen:text.repeat": "start again when done",
-    "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, 1 = normal, negative plays backwards",
-    "scrub": "playhead position through the clip (wraps)", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
-    "y": "position up, -1 bottom to 1 top", "rotate": "turn, one full turn = 0..1", "master": "overall brightness (not yours to change)",
-    "crossfade": "A/B crossfader, 0 = side a, 1 = side b", "amount": "strength", "radius": "size of the area", "threshold": "how bright before it counts",
+    "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, below 0 backwards",
+    "scrub": "playhead position", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
+    "y": "position up, -1 bottom to 1 top", "rotate": "one full turn = 0..1", "master": "overall brightness (not yours to change)",
+    "crossfade": "0 = side a, 1 = side b", "amount": "strength", "radius": "size of the area", "threshold": "how bright before it counts",
     "saturation": "colour strength, 1 = normal", "brightness": "1 = normal", "contrast": "1 = normal", "gamma": "mid-tone curve, 1 = normal",
     "folds": "number of mirror wedges", "angle": "direction, one full turn = 0..1", "zoom": "magnification", "mix": "how much of the effect is shown",
     "mode": "style, a whole number", "offset": "shift of the mirror line", "hue_drift": "colour change per frame", "width": "width of the band",
@@ -359,8 +407,8 @@ _MEAN = {
     "strobe.rate_beats": "beats between flashes", "edges.width": "line thickness", "tint.contrast": "contrast after recolouring",
     "sel:radial.x": "centre across", "sel:radial.y": "centre up", "sel:radial.radius": "ring or disc radius", "sel:radial.width": "ring width (2 = filled disc)",
     "sel:band.width": "stripe width", "sel:band.angle": "stripe angle, one full turn = 0..1", "sel:hue.width": "width of the colour band",
-    "motion.speed": "movement speed (crossings or laps per 4 beats); negative reverses", "motion.count": "how many copies, 1 to 32",
-    "motion.spread": "how far apart or off-axis the copies travel", "motion.bob": "gentle sideways drift", "motion.size": "size of each copy",
+    "motion.speed": "crossings or laps per 4 beats; negative reverses", "motion.count": "how many copies",
+    "motion.spread": "how far apart they travel", "motion.bob": "gentle sideways drift", "motion.size": "size of each copy",
     "motion.spin": "turn of each copy", "motion.seed": "random layout number", "motion.far_fade": "fade in from the distance",
     "motion.near_fade": "fade out as it fills the view", "motion.range": "how far it wanders", "motion.tilt": "tilt of the orbit",
     "motion.angle": "direction of travel, one full turn = 0..1", "motion.x": "centre or vanishing point across",
@@ -370,7 +418,7 @@ _MEAN = {
     "cells_x": "cells across", "cells_y": "cells down", "gen.duty": "share of each stripe that is lit", "checker": "checkerboard (0 or 1)",
     "gen.speed": "cycles per 4 beats, negative reverses", "gen.scale": "size of the pattern", "gen.mirror": "low bands in the middle (0 or 1)",
     "density": "how many", "twinkle": "how much they flicker", "gain": "strength", "hue_spread": "colour change across the bands",
-    "offset": "shift", "key_threshold": "luma key blends: brightness where the layer turns see-through", "key_soft": "luma key blends: softness of that edge",
+    "offset": "shift", "key_threshold": "luma key: brightness that turns see-through", "key_soft": "softness of that edge",
     "levels": "number of tones per colour", "level": "brightness where it switches", "hue": "colour, one turn = 0..1",
     "amp_x": "sideways wave size", "amp_y": "up/down wave size", "freq_x": "waves down the picture", "freq_y": "waves across",
     "phase": "slides the waves, one cycle = 0..1 (drive it with the beat)", "count_x": "copies across", "count_y": "copies down",
@@ -397,15 +445,15 @@ _MODEL_MEAN = {
     "scene_bounce": "share of meetings that bounce, 0 pass through", "scene_kick": "kick push", "scene_drift": "wander speed", "scene_glow": "light where they cross", "scene_phase": "dissolve in turn",
     "close": "0..1 camera down to the surface", "aim_x": "-1..1 spot across", "aim_y": "-1..1 spot up",
     "graze": "0..1 look along the surface", "glide": "0..1 camera smoothing time", "cruise": "-4..4 flies on by itself (rounds/32 beats)",
-    "orbit": "-1..1 camera round the aimed spot (wraps)",
-    "morph": "0..1 place on the morph chain (wraps)", "morph_speed": "-4..4 forms/4 beats", "morph_mode": "0..9 (see 3D morphs)",
+    "orbit": "-1..1 camera round the aimed spot",
+    "morph": "0..1 place on the morph chain", "morph_speed": "-4..4 forms/4 beats", "morph_mode": "0..9 (see 3D morphs)",
     "morph_snap": "0 even..1 holds, locks", "morph_flow": "liquid", "morph_lines": "guide lines", "morph_color": "colour drift",
     "morph_dive": "moves in", "morph_wave": "bass waves", "morph_shiver": "highs tremble",
     "morph_fluid": "smoke/mercury: how fluid", "morph_chrome": "mirror finish", "morph_anchor": "0/1 line faces up by their anchors",
     "projector": "0/1 stand at the projector: the model lands on the real object it was calibrated for (see OBJECTS; the camera controls then do nothing)",
     "fly_glide": "0..1 flying: smoothing time of lane, look, roll, fov, reach, along and fly_speed (0 at once)",
     "reach": "1..4 flying: how far lane +-1 goes, in corridor half widths (past 1: out of the corridor, into side chambers; it stops at walls)",
-    "along": "0..1 flying: place along the segment, added to the distance flown (wraps)",
+    "along": "0..1 flying: place along the segment, added to the distance flown",
 }
 _MEAN.update({f"model.{_k}": _v for _k, _v in _MODEL_MEAN.items()})
 for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):
@@ -427,13 +475,13 @@ _EFFECT_WHAT = {
 }
 _GEN_WHAT = {
     "solid": "one colour", "gradient": "two-colour linear gradient", "radial": "two-colour radial gradient", "noise": "moving fractal noise",
-    "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "ripples": "dark water, each of five rings with its own age, power and place", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
+    "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "ripples": "rings on dark water", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
     "starfield": "stars flying past", "spectrum": "the sound's bands as bars or a line",
     "text": "words (slot_text); align 0 left 1 centre 2 right; anim 0 none 1 ticker 2 scroll 3 typewriter 4 words on beat 5 one word 6 fade",
-    "ascend_portal": "crystalline fractal portal tunnel", "glass_torus": "3D iridescent glass sphere torus",
-    "hilbert_torus": "recursive Hilbert ribbon torus", "twirl_tunnel": "spiraling neon filament vortex tunnel",
-    "sacred_lotus": "blooming sacred-geometry lotus mandala", "hyper_cube": "3D nested glowing tesseract lattice",
-    "plasma_nebula": "domain-warped cosmic plasma nebula", "fractal_temple": "3D raymarched sacred fractal cathedral",
+    "ascend_portal": "crystal portal tunnel", "glass_torus": "iridescent glass torus",
+    "hilbert_torus": "Hilbert ribbon torus", "twirl_tunnel": "neon vortex tunnel",
+    "sacred_lotus": "blooming sacred-geometry lotus mandala", "hyper_cube": "glowing tesseract lattice",
+    "plasma_nebula": "cosmic plasma nebula", "fractal_temple": "sacred fractal cathedral",
 }
 _SEL_WHAT = {"all": "the whole picture (default)", "luma": "a brightness band", "hue": "a colour band", "radial": "a ring or disc",
              "band": "a stripe", "matte": "the brightness of another layer", "depth": "a slice of the clip's depth map (clips that have one)"}
@@ -469,20 +517,20 @@ def effect_meaning(kind):
 # top-level id with no dot is the id of an element in index.html. A dotted id names a part of that region; the panel
 # highlights it through an element with data-ui="<id>" (or, until it has one, the whole region before the dot).
 UI_MAP = {
-    "monitors": dict(label="Monitors", where="top left", what="the Output and Preview pictures, and the GO button with its countdown", find="Monitors"),
-    "monitors.go": dict(label="GO", where="top left, under the monitors", what="launches what is cued, on the Launch on boundary", find="aria-label': 'Go'"),
-    "grid": dict(label="Clip grid", where="top right", what="the clips: one row per layer, one column per scene; tap a cell to edit it, tap a column number to cue the column", find="Clip grid"),
+    "monitors": dict(label="Monitors", where="Stage tab, left", what="the Output and Preview pictures, and the GO button with its countdown", find="Monitors"),
+    "monitors.go": dict(label="GO", where="under the monitors", what="launches what is cued, on the Launch on boundary", find="aria-label': 'Go'"),
+    "grid": dict(label="Clip grid", where="Stage tab, top", what="the clips: one row per layer, one column per scene; tap a cell to edit it, tap a column number to cue the column", find="Clip grid"),
     "grid.column_head": dict(label="Column number", where="top of each grid column", what="cues that whole column in the preview", find="Cue column"),
     "grid.add_layer": dict(label="+ Layer", where="grid, top left corner", what="adds a layer", find="Add a layer"),
     "grid.add_column": dict(label="+", where="grid, end of the column numbers", what="adds a column", find="Add a column"),
     "grid.stop_layer": dict(label="X", where="grid, left of each row", what="stops that layer", find="Stop layer"),
-    "midbar": dict(label="Middle bar", where="between the grid and the panels", what="decks, tempo, launch settings, sound meters, crossfader, master, blackout, undo, show save/load", find="Deck, tempo and crossfader"),
-    "midbar.showpilot": dict(label="FULL SHOW", where="middle bar, after AUTOPILOT", what="the Full show: plays the set by itself", find="Full show"),
-    "midbar.copilot": dict(label="CO-PILOT", where="middle bar, beside AUTOPILOT and FULL SHOW", what="the co-pilot's settings", find="'Co-pilot'"),
-    "monitors.copilot": dict(label="Co-pilot suggests", where="bottom of the PREVIEW monitor", what="its idea: Take (GO), Skip, Next idea", find="Co-pilot suggests: "),
+    "midbar": dict(label="Middle bar", where="Stage tab, under the grid", what="decks, beat, launch settings, crossfader, sound meters", find="Deck, launch and crossfader"),
+    "midbar.showpilot": dict(label="FULL SHOW", where="AI lane under the grid, after AUTOPILOT", what="the Full show: plays the set by itself", find="Full show"),
+    "midbar.copilot": dict(label="CO-PILOT", where="AI lane under the grid, beside AUTOPILOT and FULL SHOW", what="the co-pilot's settings", find="'Co-pilot'"),
+    "monitors.copilot": dict(label="Co-pilot suggests", where="AI lane under the grid", what="its idea: Take (GO), Skip, Next idea", find="Co-pilot suggests: "),
     "midbar.decks": dict(label="Deck tabs", where="middle bar, left", what="pages of the grid; Edit renames, + adds a deck", find="Add a deck"),
-    "midbar.tempo": dict(label="BPM", where="middle bar", what="the tempo; tap it to type a value", find="Tempo, tap to type a value"),
-    "midbar.tap": dict(label="TAP", where="middle bar, next to BPM", what="tap along with the music to set the tempo", find="'TAP'"),
+    "midbar.tempo": dict(label="BPM", where="top bar, on every tab", what="the tempo; tap it to type a value", find="Tempo, tap to type a value"),
+    "midbar.tap": dict(label="TAP", where="top bar, next to BPM", what="tap along with the music to set the tempo", find="'TAP'"),
     "midbar.resync": dict(label="RESYNC", where="middle bar", what="makes this moment beat 1 of the phrase", find="RESYNC"),
     "midbar.nudge": dict(label="- and +", where="middle bar", what="hold to nudge the beat earlier or later", find="Nudge earlier"),
     "midbar.half_double": dict(label="half and 2x", where="middle bar", what="halve or double the tempo", find="Half tempo"),
@@ -490,11 +538,11 @@ UI_MAP = {
     "midbar.transition": dict(label="Transition", where="middle bar", what="the transition used by the next launch (or each layer's own)", find="clabel', text: 'Transition'"),
     "midbar.meters": dict(label="Sound meters", where="middle bar", what="level, low, mid, high and the kick/snare/hat dots", find="Sound meters"),
     "midbar.crossfader": dict(label="A / B", where="middle bar, faders", what="the crossfader between layers on side a and side b", find="comp/crossfade"),
-    "midbar.master": dict(label="Master", where="middle bar, faders", what="overall brightness of the output", find="comp/master"),
-    "midbar.blackout": dict(label="BLACKOUT", where="middle bar", what="cuts the output to black at once", find="BLACKOUT"),
-    "midbar.undo": dict(label="Undo / Redo", where="middle bar", what="steps back and forward through edits", find="'Undo'"),
-    "midbar.show": dict(label="Save / Load / New", where="middle bar, right", what="show files", find="btn('Save'"),
-    "layerpanel": dict(label="Layer panel", where="bottom left", what="the selected layer: name, blend, crossfader side, opacity, transition, selection, effects", find="Layer panel"),
+    "midbar.master": dict(label="Master", where="top bar, on every tab", what="overall brightness of the output", find="comp/master"),
+    "midbar.blackout": dict(label="BLACKOUT", where="top bar, right end, on every tab", what="cuts the output to black at once", find="BLACKOUT"),
+    "midbar.undo": dict(label="Undo / Redo", where="bottom line", what="steps back and forward through edits", find="'Undo'"),
+    "midbar.show": dict(label="Save / Load / New", where="bottom line, right", what="show files", find="btn('Save'"),
+    "layerpanel": dict(label="Layer panel", where="Stage tab, bottom", what="the selected layer: name, blend, crossfader side, opacity, transition, selection, effects", find="Layer panel"),
     "layerpanel.blend": dict(label="Blend", where="Layer panel", what="how the layer mixes with those below it", find="clabel', text: 'Blend'"),
     "layerpanel.opacity": dict(label="Opacity", where="Layer panel", what="how visible the layer is", find="label: 'Opacity'"),
     "layerpanel.transition": dict(label="Transition into this layer", where="Layer panel", what="the layer's own transition: style, length, softness, centre", find="TRANSITION INTO THIS LAYER"),
@@ -505,7 +553,7 @@ UI_MAP = {
     "clippanel.actions": dict(label="On a hit", where="Clip panel", what="jump, restart or reverse the clip on a kick, snare, hat, beat or bar", find="ON A HIT"),
     "clippanel.effects": dict(label="Clip effects", where="Clip panel, bottom", what="effects on this clip only", find="CLIP EFFECTS"),
     "control.sound": dict(label="Sound button", where="beside every control", what="opens the drivers: make the control follow the sound or the beat", find="Sound for"),
-    "browser": dict(label="Browser", where="bottom right", what="tabs: Library (loops), Effects, Sources", find="Browser"),
+    "browser": dict(label="Browser", where="bottom right", what="tabs: Library (loops), Effects, Sources, Looks; also large on the Library tab", find="Browser"),
     "browser.library": dict(label="Library tab", where="Browser", what="search loops, drag one onto a grid cell", find="'Library'"),
     "browser.effects": dict(label="Effects tab", where="Browser", what="add an effect to the selected layer or clip", find="'Effects'"),
     "browser.search": dict(label="Search loops", where="Library tab", what="find loops by name or tag", find="Search loops"),
@@ -757,6 +805,16 @@ def _fly_axes(v, cmd):
 FIELD_CHECKS["axes"] = _fly_axes
 
 
+def _things(v, cmd):
+    """`hands_play` things: names of real things, or surface ids (stage.mapping.handplay); the engine says which are not there."""
+    if not isinstance(v, list) or len(v) > 64 or any(isinstance(x, bool) or not isinstance(x, (int, str)) or isinstance(x, str) and not 1 <= len(x) <= 96 for x in v):
+        raise _Bad("things must be a list of names; [] means all of them")
+    return list(v)
+
+
+FIELD_CHECKS["things"] = _things
+
+
 def _clean_actions(v):
     try:
         return _md.clean_actions(v)
@@ -812,6 +870,22 @@ def _field_check(cmd, key, v):
             return _sp.clean_field(key, v)
         except ValueError as ex:
             raise _Bad(str(ex)) from None
+    if cmd == "check_picture":                           # only a person switches the webcam on and puts the picture back (stage.picturecheck)
+        from .picturecheck import AI_DO
+        if v not in AI_DO:
+            raise _Bad(f"check_picture: do is one of {', '.join(AI_DO)}; the rest is for the person, in the Mapping tab")
+        return v
+    if cmd == "livehands":                               # stage.livehands.desk knows its fields; what only a person may do is refused here already
+        if key == "on" and v is not False:
+            raise _Bad("only a person switches the hands' camera on, in the Hands tab: ask for it with ask true")
+        try:
+            from .livehands.desk import clean as _hands_clean
+        except ImportError:
+            raise _Bad("Live hands is not part of this program") from None
+        try:
+            return _hands_clean({key: v})[key]
+        except ValueError as ex:
+            raise _Bad(str(ex)) from None
     if cmd == "theme":
         if key == "op" and v == "set":
             raise _Bad("theme: a whole storyboard is set in the Theme sheet or with an agent's stage_theme tool")
@@ -856,6 +930,16 @@ def _field_check(cmd, key, v):
         if (not isinstance(v, list) or len(v) > _md.SCENE_MAX
                 or any(not isinstance(m, str) or len(m) > 64 or any(ord(ch) < 32 for ch in m) for m in v)):
             raise _Bad(f"models must be a list of at most {_md.SCENE_MAX} names from the MODELS list")
+        return v
+    if cmd == "mudra" and key in ("names", "every"):
+        from .mapping import mudras as _mu
+        if key == "every":
+            if isinstance(v, bool) or v not in _mu.EVERY:
+                raise _Bad(f"every is one of {', '.join(map(str, _mu.EVERY))} bars")
+            return int(v)
+        v = [v] if isinstance(v, str) else v
+        if not isinstance(v, list) or len(v) > 32 or any(not isinstance(n, str) or (n not in _mu.MUDRAS and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", n)) for n in v):
+            raise _Bad(f"names must be a list of gestures: {', '.join(_mu.MUDRAS)}")
         return v
     if cmd == "slot_from_source" and key == "source_id":
         if not isinstance(v, str) or not v.startswith("live:") or len(v) > 64 or any(ord(ch) < 32 for ch in v):
@@ -1096,7 +1180,13 @@ def _fmt_param(p, scope):
     m = meaning(p.name, scope)
     if p.name in _TERSE and f"{scope}.{p.name}" not in _MEAN and f"{scope.split(':')[0]}.{p.name}" not in _MEAN:
         m = ""                                          # explained once in the legend line
-    return f"{p.name} {_g(p.lo)}..{_g(p.hi)} (={_g(p.default)}{flags}){': ' + m if m else ''}"
+    start = (f"={_g(p.default)}{flags}" if p.default else flags.strip())      # a default of 0 is not written: the legend says so
+    return f"{p.name} {_g(p.lo)}..{_g(p.hi)}{f' ({start})' if start else ''}{': ' + m if m else ''}"
+
+
+def _unsaid(line):
+    """Without the ranges 0..1: "No range means 0..1" is said once, above the effects."""
+    return re.sub(r"(?<=[a-z]) 0\.\.1(?=$|[;:]| \()", "", line)
 
 
 def _fmt_group(items, scope_of, what_of, compact=False):
@@ -1106,6 +1196,7 @@ def _fmt_group(items, scope_of, what_of, compact=False):
     lines, seen, seen_names = [], set(), set()
     for k, v in items.items():
         bits, colours = [], []
+        same = {p.name: (p.lo, p.hi, p.default) for p in v["params"]}
         for p in v["params"]:
             if compact and p.name == "mix":
                 continue
@@ -1116,11 +1207,17 @@ def _fmt_group(items, scope_of, what_of, compact=False):
                     colours.append(key)
                     bits.append(f"{(m.group(1) + '_') if m.group(1) else ''}rgb{m.group(3)}")
                 continue
-            t = _fmt_param(p, scope_of(k))
+            t, n = _fmt_param(p, scope_of(k)), re.fullmatch(r"(.*?)(\d)", p.name)
+            if compact and n and not colours:                # numbered controls that are all alike: age1..5
+                alike = [q for q in same if q[:-1] == n[1] and q[-1:].isdigit()]
+                if len(alike) > 2 and len({same[q] for q in alike}) == 1:
+                    if p.name != alike[0]:
+                        continue
+                    t = t.replace(p.name, f"{alike[0]}..{alike[-1][-1]}", 1)
             if compact:
                 head, _, mean = t.partition(": ")
                 if p.lo == 0 and p.hi == 1:
-                    head = head.replace(" 0..1 (", " (", 1)
+                    head = head.replace(" 0..1", "", 1)
                 t = head if not mean or mean in seen or (len(mean) > 40 and p.name in seen_names) else f"{head}: {mean}"
                 seen_names.add(p.name)
                 seen.add(mean)
@@ -1158,17 +1255,17 @@ def build_manual():
     for n in sorted(h):
         e = COMMANDS.get(n)
         groups.setdefault(e["group"] if e else "other", []).append(n)
+    denied = []
     for g, names in groups.items():
-        add(f"{g}:")
-        denied = []
+        if any((COMMANDS.get(n) or {}).get("allow") for n in names):
+            add(f"{g}:")
         for n in names:
             e = COMMANDS.get(n)
             if e is None or not e["allow"]:
                 denied.append(n)
             else:
                 add(f"- {n}: {e['fields']}. {e['what']}")
-        if denied:
-            add(f"- not available to you: {', '.join(denied)}")
+    add(f"- not available to you: {', '.join(denied)}")
     add("Field types: deck, layer, column, index, to are whole numbers from 0 (deck < "
         f"{_md.MAX_DECKS}, layer < {_md.MAX_LAYERS}, column < {_md.MAX_COLUMNS}, effect index < {_md.MAX_EFFECTS}, driver index < "
         f"{_pm.MAX_DRIVERS}); value is a number (true/false for switches); unit is one of {', '.join(UNITS)}; "
@@ -1182,30 +1279,38 @@ def build_manual():
     add("layer/<i>/fx/<j>/<ctl>  control of effect j (from 0) on layer i")
     add("layer/<i>/fx/<j>/sel/<ctl>  that effect's selection controls")
     add("clip/<deck>/<layer>/<column>/<ctl>  a clip's controls; also .../fx/<j>/<ctl> and .../fx/<j>/sel/<ctl>")
-    add("A control is name lo..hi (=default flags): meaning. int = whole numbers, on/off = 0 or 1, wraps = past one end comes the other "
+    add("A control is name lo..hi (=default flags): meaning. No default = 0. int = whole numbers, on/off = 0 or 1, wraps = past one end comes the other "
         "(angles, hues: 0..1 is one turn). Without a meaning: amount = strength, mix = how much of the effect is shown, "
         "x, y = position (-1 left/bottom, 1 right/top), angle = direction, soft = edge softness, invert = swap in and out, "
         "size, width, radius = extent, count = copies, spread = how far apart, seed = layout, opacity = how visible.")
-    add("comp: " + "; ".join(_fmt_param(p, "comp") for p in _md.COMP_PARAMS if not p.name.startswith(("macro", "room_"))) + "; macro0..macro7 0..1 (=0): " + meaning("macro0"))
-    odd = [c for c in _room.CONTROLS if c[2] != 1.0 or c[1] < 0]
-    add("comp/room_on: lines (room_kind 1: eyes) on walls; room_" + " ".join(f"{c[0][5:]} {c[1]:g}..{c[2]:g}" for c in odd) + " "
-        + " ".join(c[0][5:] for c in _room.CONTROLS[1:] if c not in odd))
+    add("comp: " + "; ".join(_fmt_param(p, "comp") for p in _md.COMP_PARAMS if not p.name.startswith(("macro", "room_", "fairy_"))) + "; macro0..macro7 0..1 (=0): " + meaning("macro0"))
+    ranges = {}
+    for c in (c for c in _room.CONTROLS[1:] if c[0] not in _ROOM_PANEL):         # the rest is set by eye, in the panel
+        ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
+    ranges.pop("0..1", None)
+    add("Room look: comp/room_on, room_kind 0 lines 1 eyes 2 blocks 3 lamp 4 waves 5 crystals 6 neon 7 depth 8 shadows 9 hall 10 lamps, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
+        + ". Faces, hands look at the audience (room_seen). Unless asked, across, hand_turn 0, turn < 0.5. room_hands ends room_shape.")
+    add("Fairies: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")
     add("## EFFECTS (fx_add type=<name>; target layer/<i> or clip/<d>/<l>/<c>; at most "
         f"{_md.MAX_EFFECTS} per owner)")
-    add("Every effect also has mix (=1): how much of it is shown. A control with no range runs 0..1. rgb = three controls "
-        "r g b 0..1 (with a prefix or number: dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
+    add("Every effect also has mix (=1): how much. No range means 0..1. rgb = three controls "
+        "r g b 0..1 (dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
     L.extend(_fmt_group(_fx.EFFECTS, lambda k: k, effect_meaning, compact=True))
     gens = getattr(_fx, "GENERATORS", None)
     if isinstance(gens, dict) and "slot_from_generator" in h:
         add("")
-        add("## GENERATORS (slot_from_generator generator=<name> puts one in a cell like a clip; controls at "
-            "clip/<deck>/<layer>/<column>/gen/<ctl>; speed = cycles per 4 beats)")
+        add("## GENERATORS (slot_from_generator generator=<name> puts one in a cell; controls at "
+            "clip/<deck>/<layer>/<column>/gen/<ctl>; speed -8..8 = cycles per 4 beats, x y -1..1)")
+        at = len(L)
+        from .mapping.room_layers import LOOKS as _LOOKS
+        looks = [k for k in gens if "gen:" + k in _LOOKS]           # their controls are the Room look's: told there
+        gens = {k: v for k, v in gens.items() if k not in looks}
         scene_keys = [k for k, v in gens.items() if len(v["params"]) >= 12 and v["params"][0].name == "zoom" and not _fx.is_isf(k)]
         if len(scene_keys) > 1:
-            base_gens = {k: v for k, v in gens.items() if k not in scene_keys}
+            base_gens = {k: v for k, v in gens.items() if k not in scene_keys and k != "room_scene"}      # a cell of figures is made with the command `figures`; put in by hand it is empty
             L.extend(_fmt_group(base_gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
             first_line = _fmt_group({scene_keys[0]: gens[scene_keys[0]]}, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True)[0]
             _, _, shared_params = first_line.partition(". ")
@@ -1213,20 +1318,23 @@ def build_manual():
             add("scenes: " + "; ".join(f"{k} ({_GEN_WHAT.get(k, '')})" for k in scene_keys))
         else:
             L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
+        if looks:
+            add("room_X (" + " ".join(k[5:] for k in looks) + "): Room looks as clips; no room_")
+        L[at:] = [re.sub(r"\b(?:(speed) -8\.\.8|([xy]) -1\.\.1)", lambda m: m[1] or m[2], x).replace(": cycles per 4 beats, negative reverses", "").replace("0..3 (int): low bands in the middle (0 or 1)", "0..3 (int)") for x in L[at:]]      # said in the heading
     if "slot_from_model" in h:
         add("model looks 0..1: " + "; ".join(f"{k} {v}" for k, v in _MODEL_MEAN.items()))
-        add("own_colors 1 shows a model's file colours and its photo texture (museum scans); a skin replaces them")
+        add("own_colors 1 shows a model's file colours and its photo texture; a skin replaces them")
     mo = getattr(_fx, "MOTIONS", None)
     if isinstance(mo, dict) and "slot_motion" in h:
         add("")
-        add("## MOTIONS (slot_motion kind=<name> makes a clip travel through the picture; controls at clip/<deck>/<layer>/<column>/motion/<ctl>)")
+        add("## MOTIONS (slot_motion kind=<name> moves a clip; controls at clip/<deck>/<layer>/<column>/motion/<ctl>; speed -8..8, x y -1..1)")
         for k, v in mo.items():
-            add(f"- {k}: {v.get('label', '')}. " + "; ".join(_fmt_param(p, "x").split(":")[0] for p in v["params"]))
+            add(f"- {k}: {v.get('label', '')}. " + "; ".join(_unsaid(_fmt_param(p, "x").split(":")[0]).replace("speed -8..8", "speed").replace("x -1..1", "x").replace("y -1..1", "y") for p in v["params"]))
         names = {p.name for v in mo.values() for p in v["params"]}
         add("motion controls: " + "; ".join(f"{n} = {meaning(n, 'motion:x')}" for n in sorted(names) if meaning(n, "motion:x")))
     add("")
-    add("## SELECTIONS (limit an effect or key a layer to part of the picture: fx_select / layer_select kind=<name>; controls under .../sel/)")
-    L.extend(_fmt_group(_fx.SELECTIONS, lambda k: f"sel:{k}", lambda k: _SEL_WHAT.get(k, "")))
+    add("## SELECTIONS (for part of the picture: fx_select / layer_select kind=<name>; controls under .../sel/)")
+    L.extend(_unsaid(x) for x in _fmt_group(_fx.SELECTIONS, lambda k: f"sel:{k}", lambda k: _SEL_WHAT.get(k, "")))
     add("")
     if any(n.startswith("tl_") for n in h):
         add("## TIMELINE (an arrangement of the same layers against bars; tl_add kind=<kind> plus its fields)")
@@ -1244,7 +1352,8 @@ def build_manual():
     add("## BLENDS, TRANSITIONS, LAUNCH")
     add("blends (layer_set blend): " + ", ".join(_fx.BLENDS) + ". The first, add, is light on light.")
     add("transition kinds: " + ", ".join(_md.TRANSITIONS) + "; fields kind, beats 0..64, unit beats|seconds, seconds 0..60, soft 0..1, x and y -1..1 (centre).")
-    add("3D morphs (both clips 3D models, else a fade; 8 beats reads well): morph3d melt3d unfold3d evert3d blend the shapes; hollow3d (relief turns inside out), flat3d (a sheet of contour lines, then rises), pivot3d (two outlines, quarter turn), nest3d (made of small copies, the view goes in) change how it is read; smoke3d (comes apart into wisps on air currents that draw it into the next) and mercury3d (liquid metal: necks, drops, settles) are fluid. slot_morph: a chain of up to 4 more MODELS; morph or morph_speed travels it, morph_mode 0..9 in that order.")
+    add("blocks: a brick wall that breaks open on the next scene.")
+    add("3D morphs (both clips 3D models, else a fade; 8 beats): morph3d melt3d unfold3d evert3d blend the shapes; hollow3d (relief turns inside out), flat3d (contour lines, then rises), pivot3d (two outlines, quarter turn), nest3d (small copies, the view goes in); smoke3d (wisps on air currents) and mercury3d (liquid metal) are fluid. slot_morph: a chain of up to 4 more MODELS; morph or morph_speed travels it, morph_mode 0..9 in that order.")
     add("launch units (go, launch_cell, stop_layer): " + ", ".join(UNITS) + ". now is immediate; the others wait for the next boundary and the operator sees a countdown.")
     add("crossfader sides (layer_set side): " + ", ".join(_md.SIDES) + ". clip sync: " + ", ".join(_md.SYNCS) + ". direction: " + ", ".join(_md.DIRECTIONS) + ".")
     add("clip actions (slot_opts actions, up to " + str(_md.MAX_ACTIONS) + "): on " + ", ".join(_md.ACTION_ON) + "; do " + ", ".join(_md.ACTION_DO) +
@@ -1266,11 +1375,12 @@ def build_manual():
             spec = dict(_dr.default_spec(k))
         common = {"kind", "mode", "amount", "depth", "lo", "hi", "curve", "invert", "enabled"}
         own = [f for f in spec if f not in common]
-        extra = {"audio": " sources: " + ", ".join(_dr.AUDIO_SOURCES) + " (voice = singing or speech heard; room.* = movement seen by a camera source, 0 without one; play.* = an instrument a person plays)", "trigger": " sources: " + ", ".join(_dr.TRIGGER_SOURCES),
+        extra = {"audio": " sources: " + _row(_dr.AUDIO_SOURCES) + " (voice: heard; room.*: movement a camera source sees; play.*: a played instrument)", "trigger": " sources: " + _row(_dr.TRIGGER_SOURCES),
                  "lfo": " shapes: " + ", ".join(_dr.LFO_SHAPES), "macro": f" (dials 0..{_dr.MACROS - 1})",
                  "transition": " source layer|comp (column launch); shape ramp|peak; 0 when idle",
                  "breath": " a weighted follower for slow music: sources as audio; never twitches; drift keeps it moving in silence"}.get(k, "")
-        add(f"- {k}: " + "; ".join(f"{f} {_DRIVER_DOC.get(f, '')}".strip() for f in own) + "." + extra)
+        same = [f for f in own if f in ("gain", "floor", "attack_ms", "release_ms")] if k in ("eq_band", "sidechain", "breath") else []      # said once, at audio
+        add(f"- {k}: " + "; ".join(f"{f} {_DRIVER_DOC.get(f, '')}".strip() for f in own if f not in same) + (f"; {', '.join(same)} as audio" if same else "") + "." + extra)
     add("example: {\"cmd\":\"driver_add\",\"path\":\"layer/1/fx/0/amount\",\"spec\":{\"kind\":\"trigger\",\"source\":\"kick\",\"mode\":\"add\",\"amount\":0.6,\"decay_beats\":0.5}}")
     add("")
     add("## THE PANEL (ids you can put in highlight, or any control path above)")
@@ -1278,7 +1388,7 @@ def build_manual():
         add(f"- {uid} ({e['label']}, {e['where']}): {e['what']}")
     add("")
     add("## EXAMPLES")
-    add('Coach: {"mode":"coach","say":"The tempo is the big number in the middle bar.","steps":["Tap TAP in time with the music","Or tap the BPM number and type one"],"commands":[],"highlight":["midbar.tempo","midbar.tap"]}')
+    add('Coach: {"mode":"coach","say":"The tempo is the big number in the top bar.","steps":["Tap TAP in time with the music","Or tap the BPM number and type one"],"commands":[],"highlight":["midbar.tempo","midbar.tap"]}')
     add('Suggest: {"mode":"suggest","say":"Adds a glow on layer 2 that jumps on the kick.","steps":["Add the glow","Make its amount follow the kick"],"commands":[{"cmd":"fx_add","target":"layer/1","type":"glow"},{"cmd":"driver_add","path":"layer/1/fx/0/amount","spec":{"kind":"trigger","source":"kick","mode":"add","amount":0.5}}],"highlight":["layerpanel.effects"]}')
     return "\n".join(L) + "\n"
 
@@ -1336,6 +1446,35 @@ def _fx_text(owner_path, effects, values, drivers_out, detail):
     return " ".join(out) if out else "none"
 
 
+def _hands_line(live):
+    """HANDS: what a camera sees of a person's hands, in words (stage.livehands); [] while nothing of it is on."""
+    p = _as_dict(live.get("livehands"))
+    if not p.get("available") or not (p.get("on") or p.get("mudra") or p.get("playing") or p.get("triggers")):
+        return []
+    said = []
+    for s in ("left", "right"):
+        h = _as_dict(_as_dict(p.get("hands")).get(s))
+        if h.get("seen"):
+            said.append(f"{s} {h.get('gesture')}, height {_num(h.get('height'), 2)}, speed {_num(h.get('speed'), 2)}")
+    out = "HANDS camera " + ("on" if p.get("on") else "off") + f", mode {p.get('mode')}: " + ("; ".join(said) or "no hand seen")
+    if p.get("person_has_hands"):
+        out += ". A person's hands move the drawn ones now: leave mode, mudra and play alone"
+    out += "".join(f". {k} {p[k]}" for k in ("mudra", "playing") if p.get(k))
+    if p.get("triggers"):
+        out += ". Gestures: " + "; ".join(f"{t.get('gesture')} ({t.get('hand')}) {t.get('says')}" for t in p["triggers"] if isinstance(t, dict))
+    return [out + (f". Movements: {', '.join(p['moves'][:8])}" if p.get("moves") else "")]
+
+
+def _picture_line(live):
+    """PICTURE: the last picture check, in words (stage.picturecheck); [] while nothing was checked."""
+    p = _as_dict(live.get("picture"))
+    if not p.get("lights"):
+        return []
+    bad = [f"{x.get('title')}: {x.get('words')}" for x in p["lights"] if isinstance(x, dict) and x.get("state") in ("look", "stop")]
+    ago = p.get("ago") or 0
+    return [f"PICTURE checked {ago // 60} min ago: " + (" ".join(bad) if bad else "all is well.") + (" The pilots start no mapping scene until this is right." if p.get("holds") else "")]
+
+
 def _library_pick(sample, request, n=LIBRARY_LINES):
     clips = [c for c in (sample if isinstance(sample, list) else []) if isinstance(c, dict) and isinstance(c.get("id"), str)]
     words = [w for w in re.findall(r"[a-z0-9]+", str(request or "").lower()) if len(w) >= 3 and w not in
@@ -1351,6 +1490,41 @@ def _library_pick(sample, request, n=LIBRARY_LINES):
         ids = {c["id"] for c in picked}
         picked += [c for c in clips if c["id"] not in ids][:n - len(picked)]
     return picked
+
+
+def _ranges(names):
+    """["pad", "pad1", "pad2", "pad3"] -> ["pad", "pad1..3"]: each numbered name with its unbroken run, where the first of the run stands."""
+    names, out = list(names), []
+    for n in names:
+        m = re.fullmatch(r"(.*?)(\d+)", n)
+        if m is None:
+            out.append(n)
+            continue
+        k = int(m[2])
+        if f"{m[1]}{k - 1}" in names:
+            continue
+        last = k
+        while f"{m[1]}{last + 1}" in names:
+            last += 1
+        out += [n] if last == k else [n, f"{m[1]}{last}"] if last == k + 1 else [f"{m[1]}{k}..{last}"]
+    return out
+
+
+def _row(names):
+    """Many names in few letters: those that begin alike up to their . or _ (hand.left_x, hand.left_y) say it once: hand.left_ + x y.
+    Numbered ones are a range: pad1..8 (also where they take turns: age1, power1, age2, power2)."""
+    out, k = [], 0
+    names = _ranges(names)
+    while k < len(names):
+        head = re.match(r"[^.]*[._](?:[^.]*_)?", names[k])
+        n = k + 1
+        while head and n < len(names) and names[n].startswith(head[0]) and not re.search(r"[._]", names[n][len(head[0]):].replace("..", "")):
+            n += 1
+        if n - k < 3:
+            n = k + 1
+        out.append(names[k] if n == k + 1 else head[0] + " + " + " ".join(x[len(head[0]):] for x in names[k:n]))
+        k = n
+    return ", ".join(out)
 
 
 def _objects_line(live):
@@ -1404,7 +1578,12 @@ def summarise(structure_json, live_packet, library_sample, request=""):
         room = _as_dict(live.get("room"))
         if room.get("on") is True:
             lines.append("ROOM (camera) " + " ".join(f"{w} {_num(room.get(k, 0), 2)}" for k, w in (("motion", "movement"), ("crowd", "crowd"))))
+        lines.extend(_hands_line(live))
+        lines.extend(_picture_line(live))
         lines.extend(_objects_line(live))
+        fig = _as_dict(live.get("figures")).get("lines")
+        if isinstance(fig, list) and fig:
+            lines.append("FIGURES (figures op change with rule n and text, drop with rule n, say adds): " + " ".join(_short(x, 140) for x in fig if isinstance(x, str)))
         ly = _as_dict(live.get("lyrics"))
         heard = [_short(x, 80) for x in ly.get("lines", []) if isinstance(x, str) and x.strip()] if isinstance(ly.get("lines"), list) else []
         share = _as_dict(_as_dict(live.get("settings")).get("senses")).get("share_lyrics") is True
@@ -1788,6 +1967,9 @@ class Assistant:
         state = summarise(st, live, self._library_sample(), entry["text"])
         src = [f"{i} ({r.get('size', [0, 0])[0]}x{r.get('size', [0, 0])[1]}{'' if r.get('ok') else ', not usable yet'})"
                for i, r in list(self._live_sources().items())[:8]]
+        facing = _as_dict(live.get("mapping")).get("facing")
+        if isinstance(facing, str) and facing:
+            state += "\nFACING " + facing[:400]
         state += "\nLIVE SOURCES " +("; ".join(src) if src else "none")
         mods = [m["name"] for m in self._models()[:40]]
         if mods:
@@ -1884,6 +2066,10 @@ class Assistant:
                     raise _Bad("the Full show is switched on only when your request asks for it")
                 if fly_needs_ask(c) and not asks_for_fly(entry.get("text", "")):
                     raise _Bad("flying by hand is switched on, moved or set up only when your request asks for it")
+                if hands_needs_ask(c) and not asks_for_hands(entry.get("text", "")):
+                    raise _Bad("what the hands do is changed only when your request is about hands or gestures")
+                if c.get("cmd") == "drop" and c.get("on") is not False and not asks_for_drop(entry.get("text", "")):
+                    raise _Bad("the drop is pressed only when your request asks for it")
                 if c.get("cmd") == "copilot" and c.get("on") is True and not asks_for_copilot(entry.get("text", "")):
                     raise _Bad("the co-pilot is switched on only when your request asks for it")
                 if theme_needs_ask(c) and not asks_for_theme(entry.get("text", "")):
@@ -1941,6 +2127,9 @@ class Assistant:
         cmd = c["cmd"]
         if cmd in ("look_apply", "preset_apply"):
             return self._screen_look(c, scratch)
+        if cmd == "livehands" and (c.get("trigger") or {}).get("do") == "look":      # a gesture that applies a look: the look must pass as if it were applied now
+            t = c["trigger"]
+            return self._screen_look(dict(cmd="look_apply", id=t["look"], to=t["to"]), copy.deepcopy(scratch))
         if cmd == "slot_from_source":
             row = self._live_sources().get(c["source_id"])
             if row is None:

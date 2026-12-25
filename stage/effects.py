@@ -161,6 +161,13 @@ _TEXT = (_p("size", 0.02, 1, 0.16), _p("x", -1, 1, 0.0), _p("y", -1, 1, 0.0), _p
     _p("glow", 0, 1, 0.0), _p("glow_size", 0, 1, 0.5), _p("glow_r", 0, 1, 0.2), _p("glow_g", 0, 1, 0.6), _p("glow_b", 0, 1, 1.0),
     _p("shadow", 0, 1, 0.0), _p("shadow_soft", 0, 1, 0.4), _p("shadow_x", -1, 1, 0.3), _p("shadow_y", -1, 1, -0.4),
     _p("anim", 0, 6, 0, kind="int"), _p("speed", -8, 8, 1.0), _p("repeat", 0, 1, 0, kind="bool"))
+def _room_looks():
+    """The Room look's kinds as sources (stage.mapping.room_layers): drawn over the mapped picture by the output pass, not by the compositor."""
+    from .mapping import room_layers as _over
+    from .mapping.room import CONTROLS
+    return {"room_" + k: dict(label=_over.LABELS[k], params=tuple(_p(n, lo, hi, d, **(dict(kind="int") if whole else {})) for n, lo, hi, d, whole in _over.controls(k, CONTROLS))) for k in _over.DRAWN}
+
+
 GENERATORS = {
     "solid": dict(label="Solid colour", params=_RGB(1.0, 0.25, 0.55)),
     "gradient": dict(label="Linear gradient", params=(_p("angle", 0, 1, 0.0, wrap=True), _p("offset", -1, 1, 0.0),
@@ -200,6 +207,9 @@ GENERATORS = {
     "plasma_nebula": dict(label="Plasma Nebula", params=_SCENE_PARAMS(zoom=1.0, tilt=0.0, spin=0.05, twist=0.6, speed=0.35, detail=0.75, layers=6, color=0.72, kaleido=0, mirror=0, echo=0.28, shockwave=0.0, prism=0.18)),
     "fractal_temple": dict(label="Fractal Temple", params=_SCENE_PARAMS(zoom=1.1, tilt=0.12, spin=0.0, twist=0.22, speed=0.45, detail=0.7, layers=6, color=0.04, kaleido=0, mirror=1, echo=0.2, shockwave=0.0, prism=0.24)),
     "text": dict(label="Text", params=_TEXT),
+    # figures that play with the mapped room (stage.play): the scene itself is the cell's option `figures`
+    "room_scene": dict(label="Figures in the room", params=(_p("size", 0.3, 3, 1.0), _p("light", 0, 1, 1.0))),
+    **_room_looks(),
 }
 
 # Curated factory presets for procedural scenes (name -> list of {id, label, values}). "model" holds the 3D scene looks

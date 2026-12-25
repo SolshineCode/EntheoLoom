@@ -15,6 +15,8 @@ goes through `parse_answer` and the same screening as any other back end's; this
 The Assistant builds it aimed at NEXT for a local model whatever the request was aimed at (Assistant._new_entry)."""
 import json
 
+from .mapping import wall_looks as _looks
+
 MAX_LAYERS = 6                # layers written out (playing ones first)
 MAX_READY = 4                 # clips that could be started, written out
 MAX_FX = 4                    # effects already there, written out
@@ -119,6 +121,12 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
         out.append(f"- layer {i}: {text}" + (f"; effects: {fx}" if fx else ""))
     if not playing:
         out.append("- nothing is playing")
+    facing = (live.get("mapping") or {}).get("facing") if isinstance(live, dict) and isinstance(live.get("mapping"), dict) else None
+    if isinstance(facing, str) and facing:
+        out.append(f"- in the room: {facing[:300]}. Faces and hands stay towards the audience")
+    look = (live.get("mapping") or {}).get("wall_look") if isinstance(live, dict) and isinstance(live.get("mapping"), dict) else None
+    if look in _looks.LOOKS and look != "off":
+        out.append(f"- on the wall: the look {_looks.LOOKS[look].label}")
     if isinstance(bpm, (int, float)) and not isinstance(bpm, bool):
         out.append(f"- tempo {round(float(bpm)):d}")
     if mode == "coach":
@@ -139,6 +147,11 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
         lines.append((label, c, hint))
         return c
 
+    mapped = live.get("mapping") if isinstance(live.get("mapping"), dict) else {}
+    looks = any(isinstance(o, dict) and o.get("surfaces") for o in mapped.get("outputs") or [])      # a mapped room: the ready-made looks (stage.mapping.wall_looks), first, or a small model does not find them
+    if looks:
+        for name, look in _looks.LOOKS.items():
+            offer(f"wall look {look.label}", dict(cmd="cue_look" if nxt else "wall_look", name=name), look.hint)
     on = [i for i in sorted(playing) if (i, playing[i]) in slots and i < len(layers)][:MAX_LAYERS]
     names = {i: f"layer {i} ({_what(slots[(i, playing[i])])})" for i in on}
     for i in on:
@@ -217,6 +230,8 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
         out.append("Your commands go to the PREVIEW. Nothing on the output changes until the operator presses GO: you cannot launch, stop or change the tempo here.")
     elif mode == "suggest":
         out.append("Nothing happens until the operator presses Apply.")
+    if looks:
+        out.append("What the whole wall shows, a mood, a picture, patterns, eyes, hands or a place: that is one wall look and nothing else. Loops and effects only when the request names them.")
     width = min(max((len(l) for l, _, _ in lines), default=0), 46)
     if lines_only:
         return "\n".join(f"{(label + ':').ljust(width + 1)} {_j(c)}" + (f"   ({hint})" if hint else "") for label, c, hint in lines) + "\n"
@@ -233,6 +248,9 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
     if op:
         ex.append((f"Make {op[0].split('of ', 1)[-1]} barely visible.", "Dimmed.", [dict(op[1], value=0.15)]))
     ex.append(("Lovely, leave it as it is.", "Holding.", []))
+    eye = find(lambda c: c.get("cmd") in ("cue_look", "wall_look") and c.get("name") == "eye")
+    if eye:
+        ex.append(("Let me see the eye.", "The eye is ready." if nxt else "Here is the eye.", [eye[1]]))
     fxl = find(lambda c: c.get("cmd") == "fx_add")
     if fxl:
         ex.append((f"Give {fxl[0].split('to ', 1)[-1]} a glow.", "Glow on.", [dict(fxl[1], type="glow")]))

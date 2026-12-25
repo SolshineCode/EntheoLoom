@@ -87,6 +87,7 @@ def test_it_is_worked_out_beside_the_show_and_only_when_the_shape_changed(monkey
     while time.time() < end and (got is None or f._busy):
         got = f.ready() or got
         time.sleep(0.01)
+    got = f.ready() or got                                                  # (the last one may come between the look and the question whether it is done)
     assert got.key == N.key_of(s) and len(made) <= 2, "one at a time, and the newest last"
     st.command(dict(cmd="surf", op="set", id=1, opacity=0.5))
     f.want(s)
@@ -133,3 +134,13 @@ def test_every_eye_is_whole_on_its_own_surface_and_clear_of_what_lies_on_it():
                     assert not np.any((np.abs(q) < 1) & (np.abs(cy + side * b * (1 - t * t) - y) < B * (1 - q * q) - 1)), "no eye lies on another"
             boxes.append((cx, cy, a, b))
         assert [s[2] for s in spots] == sorted((s[2] for s in spots), reverse=True)
+
+
+def test_many_points_at_once_give_the_same_answer_as_one_by_one():
+    import random
+    from stage.mapping import nearfield as N
+    rnd = random.Random(3)
+    for _ in range(120):
+        rings = [[(rnd.uniform(0, 100), rnd.uniform(0, 100)) for _ in range(rnd.randint(3, 40))] for _ in range(rnd.randint(1, 3))]
+        pts = [(rnd.uniform(-5, 105), rnd.uniform(-5, 105)) for _ in range(40)] + [rings[0][0]]
+        assert list(N._which(rings, pts)) == [N._inside(rings, *p) for p in pts]

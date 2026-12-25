@@ -76,8 +76,7 @@ def test_manual_size(manual):
     # 2026-12-13: the 3D model fly-through controls need ~1 KB more; 34 KB (the wording stays whole, it is not cut to fit)
     # 2026-12-14: the `humanfly` line (flying by hand) is 218 bytes; 35.5 KB
     # 2026-12-21: the text layers (three commands and the text cell's controls) are 0.9 KB; 37 KB
-    # 2026-12-25: what a person plays (play.*, 42 sources and triggers) and the generator ripples are 1 KB; 38.5 KB
-    assert 3000 < len(manual.encode("utf-8")) < 38_500        # 35 KB after the 3D morphs (34.6 KB); 31 KB until the scenes and the torus flight (31.4 KB)
+    assert 3000 < len(manual.encode("utf-8")) < 37_300        # 37.1 KB with live hands, hand play, fairies and figures together; 35 KB after the 3D morphs (34.6 KB); 31 KB until the scenes and the torus flight (31.4 KB)
 
 
 def test_manual_keeps_its_full_wording(manual):
@@ -122,8 +121,11 @@ def test_manual_covers_vocabularies(manual):
         assert u in manual
     for k in dr.KINDS:
         assert k in manual
+    said = {head + end for head, ends in re.findall(r"([\w.]+) \+ ([\w ]+)", manual) for end in ends.split()}       # "hand.left_ + x y": hand.left_x, hand.left_y
+    said |= {head + end for head, ends in re.findall(r"([\w.]+) \+ ([\w .]+)", manual) for end in ends.split()}
+    said |= {f"{stem}{i}" for s in said | set(re.findall(r"[\w.]+", manual)) for stem, a, b in re.findall(r"^(.*?)(\d+)\.\.(\d+)$", s) for i in range(int(a), int(b) + 1)}   # pad1..8
     for s in dr.AUDIO_SOURCES + dr.TRIGGER_SOURCES + dr.LFO_SHAPES + dr.MODES + dr.CURVES:
-        assert s in manual, s
+        assert s in manual or s in said, s
     for g in md.SYNCS + md.DIRECTIONS + md.SIDES + md.ACTION_ON + md.ACTION_DO:
         assert g in manual, g
 
@@ -885,7 +887,7 @@ def test_prompt_has_manual_state_request_and_only_the_last_six_exchanges(rig):
     assert "request number 0 please" not in p
     assert p.count("request number") == 7                                # six earlier exchanges plus the new request
     assert "clip-" in p                                                 # library sample
-    assert len(p) < 24_000 + 6_000 + 10_500                              # the manual grew by the text layers (test_manual_size)
+    assert len(p) < 24_000 + 6_000 + 9_000                              # the manual grew by the text layers (test_manual_size)
 
 
 def test_the_request_is_fenced_as_data(rig):
@@ -1453,7 +1455,7 @@ def test_slot_from_source_is_on_the_allowlist_and_takes_only_its_four_fields():
 def test_the_manual_lists_slot_from_source_and_says_the_id_must_be_one_of_the_live_sources():
     m = sa.build_manual()
     assert "slot_from_source" in m and "LIVE SOURCES" in m
-    assert len(m) < 38_500                     # the same limit as test_manual_size (30 KB, 31 KB after the co-pilot, 32 KB after the scenes, 34 KB after the fly-through)
+    assert len(m) < 37_300                     # the same limit as test_manual_size (30 KB, 31 KB after the co-pilot, 32 KB after the scenes, 34 KB after the fly-through)
 
 
 def test_a_live_source_the_engine_lists_can_be_put_in_a_cell_by_the_assistant(rig):

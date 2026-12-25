@@ -19,6 +19,7 @@ import numpy as np
 from .readback import Readback
 
 WIDTH, QUALITY, RATE = 480, 70, 8.0
+MORE = dict(figures=(800, 78, 20.0))      # name -> its own width, quality and rate: a picture somebody works in
 WATCH_S = 3.0                   # thumbnails are made only while someone asked for one in the last WATCH_S seconds
 
 
@@ -52,7 +53,7 @@ class Monitor:
         return {k: s["size"] for k, s in self._small.items()}
 
     def _target(self, name, w, h):
-        size = fit(w, h, self.width)
+        size = fit(w, h, MORE[name][0] if name in MORE else self.width)
         s = self._small.get(name)
         if s is not None and s["size"] == size:
             return s
@@ -94,7 +95,7 @@ class Monitor:
         t = self.now()
         if t - self._asked.get(name, -1e9) > WATCH_S:  # nobody is looking: reading the GPU back would only cost frames
             return
-        if not force and t - self._last.get(name, -1e9) < self.period:
+        if not force and t - self._last.get(name, -1e9) < (1.0 / MORE[name][2] if name in MORE else self.period):
             return
         self._last[name] = t
         s = self._target(name, w, h)

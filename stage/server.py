@@ -43,6 +43,7 @@ log = logging.getLogger("stage.server")
 IMPORT_MAX = 2 * 1024 ** 3             # bytes: the biggest video the import route takes
 IMPORT_READ_TIMEOUT = 30.0             # seconds without progress before an upload is dropped (not a total)
 UPLOAD_CHUNK = 1024 * 1024
+SCENE_TAKE, SCENE_SEND = 1024 ** 3 + 1024 ** 2, 256 * 1024 ** 2      # bytes: the largest room scene taken in, and given to a browser
 IMPORT_HEADROOM = 1024 ** 3            # free space wanted beyond three times the file
 REQUEST_TIMEOUT = 10.0                 # seconds a connection may sit idle or stall mid-request
 MAX_CONNECTIONS = 32
@@ -60,10 +61,10 @@ def meta_extra():
     return dict(play_modes=list(_md.PLAYS), transition_units=list(_md.TRANSITION_UNITS), triggers=list(_md.TRIGGERS),
                 trigger_ops=["down", "up"], rate=[_md.RATE_MIN, _md.RATE_MAX])
 STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-                ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
+                ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp",
                 ".woff2": "font/woff2", ".json": "application/json; charset=utf-8"}
 _CLIP_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
-_MONITOR = re.compile(r"(output|preview)\.jpg\Z")
+_MONITOR = re.compile(r"(output|preview|figures)\.jpg\Z")
 _JSON = "application/json; charset=utf-8"
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
        "media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -742,7 +743,7 @@ class StageServer:
 
         try:
             jid = self.importer.begin(filename, one("name"), one("tags") or "", one("beats"), one("bpm"), one("closure"),
-                                      one("origin"), one("credit"), one("vision_events"), one("confirm_external"), one("keep_bpm"))
+                                      one("origin"), one("credit"), one("vision_events"), one("confirm_external"), one("keep_bpm"), one("neon"))
         except _imp.QueueFull as ex:
             raise _Reply(429, str(ex)) from None
         except ValueError as ex:
@@ -812,7 +813,15 @@ class StageServer:
 
     def r_starter_start(self, h, q, body):
         try:
-            self._starter_job().start()
+            c = json.loads(body.decode("utf-8")) if body else {}
+        except (UnicodeDecodeError, ValueError):
+            raise _Reply(400, "not JSON") from None
+        c = c if isinstance(c, dict) else {}
+        groups, base = c.get("groups", []), c.get("base", True)
+        if not isinstance(groups, list) or len(groups) > 16 or not all(isinstance(g, str) and len(g) <= 96 for g in groups) or not isinstance(base, bool):
+            raise _Reply(400, "groups must be a list of names, base true or false")
+        try:
+            self._starter_job().start(groups, base)
         except _sj.Busy as ex:
             raise _Reply(409, str(ex)) from None
         return self._json(dict(ok=True))
@@ -999,6 +1008,8 @@ class StageServer:
 
     def monitor(self, name):
         m = _MONITOR.match(name)
+        if name == "figures.jpg" and getattr(self.engine, "figures", None) is not None:
+            self.engine.figures.watch()                                # somebody looks: the working scene goes on playing
         fn = getattr(self.engine, "monitor_jpeg", None)
         if m is None or fn is None:
             raise _Reply(404, "not found")
@@ -1079,6 +1090,84 @@ class StageServer:
     def _recording_routes(self):
         return {"/api/recordings": ("GET", self.r_recordings)}
 
+    # ---- figures that play with the room (stage.play.desk): the working scene, the room's things, what there is to choose from
+    def r_scenes(self, h, q, body):
+        fn = getattr(self.engine, "scenes_api", None)
+        if fn is None:
+            raise _Reply(404, "room scenes are not available")
+        rev, text = fn()
+        if q.get("rev", [""])[0] == rev:
+            return self._json({"unchanged": True})
+        return 200, "application/json; charset=utf-8", text.encode("utf-8"), {"Cache-Control": "no-store"}
+
+    def _scenes(self, h):
+        desk = getattr(self.engine, "scenes", None)
+        if desk is None:
+            raise _Reply(404, "room scenes are not available")
+        if h.headers.get("X-Agent") or h.headers.get("X-Stage-Client") != "panel":
+            raise _Reply(403, "a room scene may be private: its pictures and files are for the person, in the panel")
+        return desk
+
+    def r_scenes_file(self, h, q, body):
+        """?id=<scene>: the file that was made of it (`scene_pack` op export), which refuses while anything in it is private."""
+        f = self._scenes(h).archive(q.get("id", [None])[0])
+        if f is None:
+            raise _Reply(404, "there is no file of this room scene: make one first")
+        if f.stat().st_size > SCENE_SEND:
+            raise _Reply(413, f"larger than {SCENE_SEND // 1024 ** 2} MB: take it from the folder scenes/out where Stage keeps its state")
+        return 200, "application/octet-stream", f.read_bytes(), {"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{f.name}"'}
+
+    def r_scenes_import(self, h, q, body):
+        """The body: a room scene that somebody gave (stage.scenes.files). It goes into the list, private; nothing goes to the wall."""
+        desk = self._scenes(h)
+        raw = (h.headers.get("Content-Length") or "").strip()
+        if not raw.isdigit():
+            raise _Reply(411, "a Content-Length is required")
+        size = int(raw)
+        if size > SCENE_TAKE:
+            raise _Reply(413, f"the file is larger than {SCENE_TAKE // 1024 ** 3} GB")
+        folder = Path(desk.folder) / "in"
+        folder.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(folder).free < 2 * size + IMPORT_HEADROOM:
+            raise _Reply(507, "not enough free disk space for this file")
+        h.server.unwatch(h.connection)                    # a big upload takes a while: only a stall ends it
+        h.connection.settimeout(self.import_timeout)
+        path, left = folder / (secrets.token_hex(8) + ".tmp"), size
+        try:
+            with open(path, "wb") as f:
+                while left > 0:
+                    chunk = h.rfile.read(min(UPLOAD_CHUNK, left))
+                    if not chunk:
+                        raise ConnectionError("client closed during the upload")
+                    f.write(chunk)
+                    left -= len(chunk)
+            h._unread = False
+            name = desk.take(path)
+        except ValueError as ex:
+            raise _Reply(422, str(ex)[:300]) from None
+        finally:
+            path.unlink(missing_ok=True)
+        self.start_rescan()
+        return self._json(dict(ok=True, name=name))
+
+    def r_scenes_picture(self, h, q, body):
+        """?id=<scene>: the small picture it was saved with. Without: how the scene that is looked at would look in this room."""
+        desk = self._scenes(h)
+        i = q.get("id", [None])[0]
+        data = desk.picture(i)
+        if not data:
+            raise _Reply(404, "not found")
+        return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
+
+    def r_figures(self, h, q, body):
+        fn = getattr(self.engine, "figures_api", None)
+        if fn is None:
+            raise _Reply(404, "figures are not available")
+        rev, text = fn()
+        if q.get("rev", [""])[0] == rev:
+            return self._json({"unchanged": True})
+        return 200, "application/json; charset=utf-8", text.encode("utf-8"), {"Cache-Control": "no-store"}
+
     # ---- MIDI mapping view (stage.midi): bindings, profiles and targets for the panel
     def r_midi(self, h, q, body):
         fn = getattr(self.engine, "midi_api", None)
@@ -1087,8 +1176,9 @@ class StageServer:
         return self._json(fn())
 
     def _midi_routes(self):
-        return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap), "/api/play": ("GET", self.r_play),
+        return {"/api/midi": ("GET", self.r_midi), "/api/figures": ("GET", self.r_figures), "/api/scenes": ("GET", self.r_scenes), "/api/scenes/picture.jpg": ("GET", self.r_scenes_picture), "/api/scenes/file": ("GET", self.r_scenes_file), "/api/scenes/import": ("POST", self.r_scenes_import), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap), "/api/play": ("GET", self.r_play), "/api/check_picture.jpg": ("GET", self.r_check_picture),
                 "/api/automap/photo.jpg": ("GET", self.r_automap_photo), "/api/automap/view": ("POST", self.r_automap_view),
+                "/api/room/seen": ("GET", self.r_room_seen), "/api/room/seen/photo": ("POST", self.r_room_seen_photo),
                 "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}
 
     def r_play(self, h, q, body):
@@ -1111,7 +1201,7 @@ class StageServer:
     def r_automap_photo(self, h, q, body):
         box = getattr(self.engine, "automap", None)
         i = q.get("i", ["0"])[0]
-        which = -1 if i == "room" else int(i) if i.isascii() and i.isdigit() and len(i) < 3 else 0      # room: the picture of several scans
+        which = -1 if i == "room" else -2 if i == "unseen" else int(i) if i.isascii() and i.isdigit() and len(i) < 3 else 0      # room: the picture of several scans
         data = box.photo(which) if box is not None else None
         if not data:
             raise _Reply(404, "no scan yet")
@@ -1120,15 +1210,20 @@ class StageServer:
     def r_automap_view(self, h, q, body):
         """A photo of the still pattern from another place: the file itself as the body. It is opened in memory, only its pixels are
         kept, and what it shows is worked out in the background (stage.mapping.automap.AutoMap.add_photo)."""
+        box = getattr(self.engine, "automap", None)
+        if box is None:
+            raise _Reply(404, "automatic mapping is not available")
+        self._take_photo(h, box)
+        return self._json(dict(ok=True))
+
+    def _take_photo(self, h, box):
+        """The body of an upload, kept in memory only, to `box.add_photo`."""
         raw = (h.headers.get("Content-Length") or "").strip()
         if not raw.isdigit():
             raise _Reply(411, "a Content-Length is required")
         size = int(raw)
         if size > PHOTO_MAX:
             raise _Reply(413, f"the photo is larger than {PHOTO_MAX // 1024 ** 2} MB")
-        box = getattr(self.engine, "automap", None)
-        if box is None:
-            raise _Reply(404, "automatic mapping is not available")
         h.server.unwatch(h.connection)                    # a phone's upload over Wi-Fi takes a while: only a stall ends it
         h.connection.settimeout(self.import_timeout)
         parts, left = [], size
@@ -1145,7 +1240,58 @@ class StageServer:
             raise _Reply(503, "this needs the package opencv-python, which is not installed") from None
         except ValueError as ex:
             raise _Reply(422, str(ex)[:300]) from None
+
+    def r_room_seen(self, h, q, body):
+        """GET: where "Seen from: a phone photo" stands (stage.mapping.seen). POST: the photo itself."""
+        box = getattr(getattr(self.engine, "mapping", None), "seen", None)
+        if box is None:
+            raise _Reply(404, "there is no projection mapping")
+        return self._json(box.api())
+
+    def r_room_seen_photo(self, h, q, body):
+        self._take_photo(h, self.engine.mapping.seen)
         return self._json(dict(ok=True))
+
+    # ---- Live hands (stage.livehands). The packet is in /api/live; these are the cameras to choose from, and the live view. The view, points and picture, is for a browser on this
+    # computer only: not for a phone or another computer, and not for an AI agent
+    def _hands(self, h):
+        desk = getattr(self.engine, "livehands", None)
+        if desk is None:
+            raise _Reply(404, "Live hands is not available in this run")
+        if h.headers.get("X-Agent") or h.headers.get("X-Stage-Client") != "panel":
+            raise _Reply(403, "the hands' camera belongs to the person, in the panel: an agent reads the words in stage_hands")
+        if str(h.client_address[0]) not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            raise _Reply(403, "the camera picture stays on the computer that runs Stage")
+        return desk
+
+    def r_hands_cameras(self, h, q, body):
+        self._hands(h)
+        from .livehands.camera import names
+        return self._json(dict(cameras=[dict(number=i, name=n[:120]) for i, n in names()]))      # opens none
+
+    def r_hands_view(self, h, q, body):
+        status, ctype, data, _ = self._json(self._hands(h).view())
+        return status, ctype, data, {"Cache-Control": "no-store"}
+
+    def r_hands_picture(self, h, q, body):
+        data = self._hands(h).picture()
+        if not data:
+            raise _Reply(404, "no picture")
+        return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
+
+    # ---- Picture check (stage.picturecheck). Its words are in /api/live; these are its two pictures, for a browser on this computer only
+    def r_check_picture(self, h, q, body):
+        desk = getattr(self.engine, "picture", None)
+        if desk is None:
+            raise _Reply(404, "the picture check is not available in this run")
+        if h.headers.get("X-Agent") or h.headers.get("X-Stage-Client") != "panel":
+            raise _Reply(403, "pictures of the room are for the person, in the panel: an agent reads the words in stage_check")
+        if str(h.client_address[0]) not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            raise _Reply(403, "the webcam's picture stays on the computer that runs Stage")
+        data = desk.image("webcam" if q.get("what", ["map"])[0] == "webcam" else "map")
+        if not data:
+            raise _Reply(404, "no picture")
+        return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
 
     # ---- projection mapping (stage.mapping): the full surface set for the Mapping tab, with its own revision
     def r_mapping(self, h, q, body):
@@ -1198,6 +1344,12 @@ class StageServer:
         if not callable(fn):
             raise _Reply(404, "live sources are not available")
         return self._json(dict(sources=fn(cameras=q.get("cameras", [""])[0] == "1")))
+
+    def r_loopsets(self, h, q, body):
+        """Sets of loops that belong together (stage.loopsets), and the scenes that can be harvested into them (stage.bake.harvest)."""
+        fn = getattr(self.engine, "list_loopsets", None)
+        from .bake.harvest import SCENES
+        return self._json(dict(sets=fn() if callable(fn) else [], scenes=[dict(id=k, title=s["title"], beats=s["beats"], tags=list(s["tags"])) for k, s in SCENES.items()]))
 
     def r_models(self, h, q, body):
         """The 3D model clips in the library's models folder (`.glb` files), for the Sources tab."""
@@ -1341,7 +1493,7 @@ class StageServer:
     def _source_routes(self):
         return {"/api/anchors": ("GET", self.r_anchors), "/api/anchor_view": ("GET", self.r_anchor_view),
                 "/api/anchor_pick": ("GET", self.r_anchor_pick),
-                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models), "/api/fonts": ("GET", self.r_fonts), "/api/isf": ("GET", self.r_isf),
+                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models), "/api/loopsets": ("GET", self.r_loopsets), "/api/fonts": ("GET", self.r_fonts), "/api/isf": ("GET", self.r_isf),
                 "/api/model_points": ("GET", self.r_model_points), "/api/objscan": ("GET", self.r_objscan),
                 "/api/objscan/photo.jpg": ("GET", self.r_objscan_photo), "/api/objscan/lookup": ("GET", self.r_objscan_lookup)}
 
@@ -1401,7 +1553,7 @@ class StageServer:
                 "/api/pairing/rotate": ("POST", self.r_pairing_rotate)}
 
     def routes(self):
-        return {**self._obs_routes(), **self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), **self._pairing_routes(), "/api/meta": ("GET", self.r_meta), "/api/lean": ("GET", self.r_lean), "/api/structure": ("GET", self.r_structure),
+        return {**self._obs_routes(), **self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), **self._pairing_routes(), "/api/livehands/cameras": ("GET", self.r_hands_cameras), "/api/livehands/view": ("GET", self.r_hands_view), "/api/livehands/picture": ("GET", self.r_hands_picture), "/api/meta": ("GET", self.r_meta), "/api/lean": ("GET", self.r_lean), "/api/structure": ("GET", self.r_structure),
                 "/api/live": ("GET", self.r_live), "/api/timeline": ("GET", self.r_timeline), "/api/cmd": ("POST", self.r_cmd),
                 "/api/library": ("GET", self.r_library), "/api/tags": ("GET", self.r_tags),
                 "/api/library/rescan": ("POST", self.r_rescan), "/api/library/status": ("GET", self.r_status),
@@ -1569,7 +1721,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._error(404, "not found", close=method == "POST")          # its body is not read: a plain close would reset the connection
             if method != route[0]:
                 return self._error(405, "method not allowed", {"Allow": route[0]}, close=method == "POST")
-            streamed = path in ("/api/library/import", "/api/automap/view")
+            streamed = path in ("/api/library/import", "/api/automap/view", "/api/room/seen/photo", "/api/scenes/import")
             self._unread = streamed                      # an upload's body is still on the wire when we refuse it
             body = self._read_body() if method == "POST" and not streamed else b""
             status, ctype, data, extra = route[1](self, query, body)

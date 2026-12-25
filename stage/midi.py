@@ -26,8 +26,9 @@ Target names (the text a binding holds):
   continuous: any control path the model accepts (`layer/2/opacity`, `comp/master`, `clip/0/1/2/fx/0/amount`),
               the relative paths `selected_layer/...` and `selected_clip/...` (they follow the selection),
               and `macro:<0-7>` (the same as `comp/macro<n>`);
-  actions:    go cancel tap resync nudge+ nudge- blackout undo redo rec adjust_toggle deck_next deck_prev copilot_skip copilot_next
+  actions:    go cancel drop tap resync nudge+ nudge- blackout undo redo rec adjust_toggle deck_next deck_prev copilot_skip copilot_next
               cue_column:<n> launch_cell:<layer>:<column> stop_layer:<n> select_layer:<n> deck:<n> grid_pad:<n>
+              wall_look:<name> (eye mandala mandala_hands sanctuary off: stage.mapping.wall_looks)
               (`grid_pad:<n>` is the n-th cell of the current deck, row by row; the generic default uses it).
 """
 import json
@@ -630,14 +631,16 @@ class Pickup:
 # ================================================================== targets
 _IDX = r"(?:0|[1-9][0-9]{0,2})"
 _REST = r"(?:fx/" + _IDX + r"/)?(?:(?:sel|motion|gen)/)?[a-z][a-z0-9_]{0,31}"
+from .mapping import wall_looks as _wall_looks      # names only, nothing heavy
+
 _PATHS = (re.compile(r"comp/[a-z][a-z0-9_]{0,31}"), re.compile(r"layer/" + _IDX + r"/" + _REST),
           re.compile(r"clip/" + _IDX + "/" + _IDX + "/" + _IDX + "/" + _REST),
           re.compile(r"selected_layer/" + _REST), re.compile(r"selected_clip/" + _REST))
 _N = r"(?:0|[1-9][0-9]?)"
 _ACTIONS = ("go", "cancel", "tap", "resync", "nudge+", "nudge-", "blackout", "undo", "redo", "rec", "adjust_toggle",
-            "deck_next", "deck_prev", "copilot_skip", "copilot_next")
+            "deck_next", "deck_prev", "copilot_skip", "copilot_next", "drop")
 _ACTION_RES = (re.compile(r"cue_column:" + _N), re.compile(r"launch_cell:" + _N + ":" + _N), re.compile(r"stop_layer:" + _N),
-               re.compile(r"select_layer:" + _N), re.compile(r"deck:" + _N), re.compile(r"grid_pad:(?:0|[1-9][0-9]{0,2})"))
+               re.compile(r"select_layer:" + _N), re.compile(r"deck:" + _N), re.compile(r"figures_key:[0-9]"), re.compile("wall_look:(?:" + "|".join(_wall_looks.NAMES) + ")"), re.compile(r"grid_pad:(?:0|[1-9][0-9]{0,2})"))
 _MACRO = re.compile(r"macro:[0-7]")
 
 
@@ -661,6 +664,11 @@ def target_label(t):
         return "Master"
     if t == "comp/crossfade":
         return "Crossfader"
+    if t.startswith("comp/fairy_"):
+        from .mapping.fairies import CONTROLS
+        name = next((c[4] for c in CONTROLS if "comp/" + c[0] == t), None)
+        if name:
+            return name if t == "comp/fairy_on" else f"Fairies: {name.lower()}"
     if t.startswith("comp/room_"):
         from .mapping.room import CONTROLS
         name = next((c[4] for c in CONTROLS if "comp/" + c[0] == t), None)
@@ -678,6 +686,10 @@ def target_label(t):
     m = re.fullmatch(r"launch_cell:(\d+):(\d+)", t)
     if m:
         return f"Clip: layer {int(m.group(1)) + 1}, column {int(m.group(2)) + 1}"
+    if t.startswith("wall_look:"):
+        return "Wall look: " + _wall_looks.LOOKS[t[10:]].label if t[10:] in _wall_looks.LOOKS else t
+    if t.startswith("figures_key:"):                 # a rule of a scene of figures that waits for this key (stage.play.moments)
+        return f"Figures: key {t[-1]}"
     return {"go": "GO", "cancel": "CANCEL", "tap": "TAP", "blackout": "BLACKOUT", "copilot_skip": "Co-pilot: skip",
             "copilot_next": "Co-pilot: next idea"}.get(t, t)
 
@@ -1257,7 +1269,7 @@ class EngineHost:
         deck = comp.deck
         st = e.transport.state()
         view = dict(deck=deck, cells={}, cued_cols=set(), playing_layers=set(), selected=e._selection()[0],
-                    rec=self.rec(), blackout=self.blackout(), beat_phase=float(e.clock.state().beat_phase))
+                    rec=self.rec(), blackout=self.blackout(), wall_look=e.mapping.room.ready, beat_phase=float(e.clock.state().beat_phase))
         cells = view["cells"]
         for key in comp.decks[deck].slots:
             cells[key] = "filled"
@@ -1626,13 +1638,15 @@ class MidiControl:
             return None
         if target == "go":
             return self._emit(emit, dict(cmd="go", **u))
-        if target in ("cancel", "tap", "resync", "undo", "redo", "copilot_skip", "copilot_next"):
+        if target in ("cancel", "tap", "resync", "undo", "redo", "copilot_skip", "copilot_next", "drop"):
             return self._emit(emit, dict(cmd=target))
         if target == "rec":
             return self._emit(emit, dict(cmd="rec", op="toggle"))
         if target in ("deck_next", "deck_prev"):
             cnt = h.deck_count()
             return self._emit(emit, dict(cmd="deck_select", deck=(h.deck() + (1 if target == "deck_next" else -1)) % cnt))
+        if name == "wall_look":
+            return self._emit(emit, dict(cmd="wall_look", name=rest, **{k: v for k, v in u.items() if k == "unit"}))
         if name == "cue_column" and n and n[0] < h.deck_columns():
             return self._emit(emit, dict(cmd="cue_column", deck=h.deck(), column=n[0]))
         if name == "launch_cell" and len(n) == 2 and n[0] < h.layer_count() and n[1] < h.deck_columns():
@@ -1646,6 +1660,8 @@ class MidiControl:
             return self._emit(emit, dict(cmd="stop_layer", layer=n[0], **u))
         elif name == "select_layer" and n and n[0] < h.layer_count():
             return self._emit(emit, dict(cmd="select", layer=n[0]))
+        elif name == "figures_key" and args:
+            return self._emit(emit, dict(cmd="figures", op="key", key=args[0]))
         elif name == "deck" and n and n[0] < h.deck_count():
             return self._emit(emit, dict(cmd="deck_select", deck=n[0]))
         else:
@@ -1759,6 +1775,8 @@ class MidiControl:
             else:
                 return None
             return view["cells"].get((l, c), "empty")
+        if name == "wall_look":
+            return "on" if view.get("wall_look") == rest else "off"
         if name == "cue_column" and n:
             return "cued" if n[0] in view["cued_cols"] else "off"
         if name == "select_layer" and n:
@@ -2023,7 +2041,7 @@ class MidiControl:
                         global_bindings=[dict(b, id=binding_id(dict(b, port="any"))) for b in self.store.globals],
                         targets=dict(actions=list(_ACTIONS), action_forms=["cue_column:<n>", "launch_cell:<layer>:<column>",
                                                                            "stop_layer:<n>", "select_layer:<n>", "deck:<n>",
-                                                                           "macro:<0-7>", "grid_pad:<n>"],
+                                                                           "macro:<0-7>", "grid_pad:<n>", "figures_key:<0-9>", "wall_look:<name>"],
                                      paths=["comp/<control>", "layer/<i>/<control>", "clip/<d>/<l>/<c>/<control>",
                                             "selected_layer/<control>", "selected_clip/<control>",
                                             "selected_layer/fx/<j>/<control>", "selected_clip/fx/<j>/<control>"]),

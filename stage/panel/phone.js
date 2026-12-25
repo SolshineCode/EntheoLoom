@@ -16,6 +16,8 @@ import { starterManifest, startStarter, sizeText } from './browser.js';
 import { openTouchMap, initTouchMap } from './touchmap.js';
 import { wallPhotoCard } from './mapping_photo.js';
 import { playCard } from './play_along.js';
+import { focusRow } from './focus_chart.js';
+import { whoChip } from './ai_view.js';
 import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
 let active = false;
@@ -57,7 +59,7 @@ export function setPhoneMode(on_, updateUrl = false) {
   if (updateUrl) setUrlPhoneParam(active);
   if (active && rootEl) {
     if (!built) {
-      buildPhoneUi(rootEl);
+      rootEl.prepend(buildPhoneUi(rootEl));          // BLACKOUT, FREEZE and who plays, before everything else
       built = true;
     } else if (repaintPhone) {
       repaintPhone();
@@ -158,8 +160,11 @@ function buildPhoneUi(root) {
     'aria-label': 'Switch to desktop panel',
     title: 'Switch to the full desktop layout (?phone=0)',
   });
+  const figuresBtn = btn('Figures', () => { window.location.hash = '#figures'; setPhoneMode(false, true); }, 'phone-mode-btn', {
+    'aria-label': 'Open the Figures tab', title: 'Figures that play with the room: opens that tab of the full panel, which also fits a phone',
+  });
   const topBar = h('header', { class: 'phone-top', 'data-ui': 'phone.status' },
-    connDot, h('div', { class: 'phone-stat-main' }, statLine, statSub), desktopBtn);
+    connDot, h('div', { class: 'phone-stat-main' }, statLine, statSub), figuresBtn, desktopBtn);
 
   const leanSummary = h('span');
   const leanDetails = h('span', { class: 'phone-lean-details', hidden: true });
@@ -197,9 +202,11 @@ function buildPhoneUi(root) {
     h('div', { class: 'phone-master-head' }, h('span', { text: 'Master' }), masterVal),
     masterIn);
 
-  const panicCard = h('section', { class: 'phone-card', 'aria-label': 'Safety and master' },
-    h('div', { class: 'phone-panic-row' }, blackBtn, freezeBtn),
-    masterWrap);
+  // BLACKOUT, FREEZE and who plays: at the top of the window at every moment, also when the page is scrolled and under a question (safe_top.js)
+  const who = whoChip(null);
+  on('live', who.paint);
+  const panicBar = h('section', { class: 'phone-panic', 'aria-label': 'Always there: blackout, freeze and who plays' }, h('div', { class: 'phone-panic-row' }, blackBtn, freezeBtn), who.el);
+  const panicCard = h('section', { class: 'phone-card', 'aria-label': 'Master' }, masterWrap);
 
   const wallPhoto = wallPhotoCard();          // hidden unless automatic mapping has its still pattern on the wall
 
@@ -536,6 +543,7 @@ function buildPhoneUi(root) {
   const sysAcc = h('details', { class: 'phone-acc' },
     h('summary', { text: 'Status, Telemetry & Pairing' }),
     h('div', { class: 'phone-acc-body' },
+      focusRow('phone'),                            // held in the hand while standing at the lens
       statusDetail,
       leanGateBox,
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Telemetry rate (slower when hidden)' }), rateSel.el),
@@ -831,4 +839,5 @@ function buildPhoneUi(root) {
   on('live', paintLive);
   on('conn', paintConn);
   repaintPhone();
+  return panicBar;
 }

@@ -26,8 +26,10 @@ from . import drivers as _dr
 from . import effects as _fx
 from . import playscenes as _playscenes
 from . import text as _text
+from .play import desk as _figures
 from .clock import LAUNCH_UNITS
-from .mapping.room import CONTROLS as ROOM_CONTROLS
+from .mapping.fairies import CONTROLS as FAIRY_CONTROLS
+from .mapping.room import CONTROLS as ROOM_CONTROLS, clean_look as _clean_room_look
 from .params import Param, ParamBank
 
 FORMAT, VERSION = "stage-comp", 1
@@ -44,9 +46,10 @@ KINDS = ("loop", "long")        # a clip's kind: a beat loop, or a long clip (a 
 # iris: opens from the centre outward. aperture: the same, soft and fading in. dive: the view flies into the old
 # picture while the new one opens from the centre. morph: the old picture bends into the new one.
 TRANSITIONS = ("cut", "fade", "iris", "aperture", "dive", "morph", "soup", "morph3d", "melt3d", "unfold3d", "evert3d",
-               "hollow3d", "flat3d", "pivot3d", "nest3d", "smoke3d", "mercury3d")
-# The last four (stage.morph.KINDS) re-form one 3D model into the next when both clips are 3D models (DESIGN.md "3D morphs");
+               "hollow3d", "flat3d", "pivot3d", "nest3d", "smoke3d", "mercury3d", "blocks")
+# Those that end in 3d (stage.morph.KINDS) re-form one 3D model into the next when both clips are 3D models (DESIGN.md "3D morphs");
 # between anything else they are a fade.
+# blocks (stage.walltrans): a wall of blocks covers the old scene block by block and breaks open on the next one.
 TRANSITION_UNITS = ("beats", "seconds")
 ACTION_ON = ("kick", "snare", "hat", "onset", "beat", "bar")
 ACTION_DO = ("jump", "restart", "reverse", "random")  # jump: move the playhead `beats`; random: to a random beat
@@ -61,7 +64,7 @@ CLIP_PARAMS = (Param("speed", -4, 4, 1.0), Param("scrub", 0, 1, 0.0, wrap=True),
                Param("scale", 0.1, 4, 1.0), Param("x", -1, 1, 0.0), Param("y", -1, 1, 0.0),
                Param("rotate", 0, 1, 0.0, wrap=True))
 COMP_PARAMS = (Param("master", 0, 1, 1.0), Param("crossfade", 0, 1, 0.0)) + tuple(Param(f"macro{i}", 0, 1, 0.0) for i in range(8)) \
-    + tuple(Param(c[0], c[1], c[2], c[3]) for c in ROOM_CONTROLS)          # the look that flows round the mapped shapes (stage.mapping.room)
+    + tuple(Param(c[0], c[1], c[2], c[3]) for c in ROOM_CONTROLS + FAIRY_CONTROLS)          # the look that flows round the mapped shapes (stage.mapping.room), and who lives behind them (stage.mapping.fairies)
 
 
 def _bank(params):
@@ -71,7 +74,7 @@ def _bank(params):
 def _perf_path(path):
     """A performance value (master, crossfader, macros): a plain `set` of it is never an undo step. The composition's
     effect controls (comp/fx/...) and its room look (comp/room_...) are ordinary edits."""
-    return path.startswith("comp/") and not path.startswith(("comp/fx/", "comp/room_"))
+    return path.startswith("comp/") and not path.startswith(("comp/fx/", "comp/room_", "comp/fairy_"))
 
 
 _INDEX = re.compile(r"[0-9]{1,3}\Z")        # one spelling per number in a control path (ASCII digits only)
@@ -161,10 +164,11 @@ def clean_transition(raw):
     kind = _choice(raw.get("kind"), TRANSITIONS, "transition")
     # unit "beats" (default: the length follows the tempo) or "seconds" (tempo independent, as Arena measures it).
     # Both lengths are kept so switching the unit back and forth loses nothing.
-    return dict(kind=kind, beats=_num(raw.get("beats", 0), 0, 64, "transition beats"),
+    more = dict(back=_bool(raw.get("back", False), "transition back")) if kind == "blocks" else {}      # played the other way round
+    return dict(more, kind=kind, beats=_num(raw.get("beats", 0), 0, 64, "transition beats"),
                 unit=_choice(raw.get("unit", "beats"), TRANSITION_UNITS, "transition unit"),
                 seconds=_num(raw.get("seconds", 1.0), 0, 60, "transition seconds"),
-                soft=_num(raw.get("soft", {"aperture": 0.35, "soup": 0.3}.get(kind, 0.05)), 0, 1, "transition softness"),
+                soft=_num(raw.get("soft", {"aperture": 0.35, "soup": 0.3, "blocks": 0.35}.get(kind, 0.05)), 0, 1, "transition softness"),
                 x=_num(raw.get("x", 0.0), -1, 1, "transition centre x"), y=_num(raw.get("y", 0.0), -1, 1, "transition centre y"))
 
 
@@ -299,11 +303,11 @@ def _clean_protect(v, slot=None):
 
 
 SLOT_OPTS = dict(play="loop", launch_unit=None, transition=None, loop_in=0.0, loop_out=1.0, rate=1.0, trigger="normal",
-                 autopilot=None, skin=None, scene=None, morph=None, protect=None, text=None)
+                 autopilot=None, skin=None, scene=None, morph=None, protect=None, text=None, figures=None)
 _SLOT_CLEAN = dict(play=_clean_play, launch_unit=_clean_unit, transition=_clean_slot_transition,
                    loop_in=_clean_point("loop_in"), loop_out=_clean_point("loop_out"), rate=_clean_rate,
                    trigger=_clean_trigger, autopilot=_clean_slot_autopilot, skin=_clean_skin, scene=_clean_scene, morph=_clean_morph,
-                   protect=_clean_protect, text=_text.clean_slot)
+                   protect=_clean_protect, text=_text.clean_slot, figures=_figures.clean_slot)
 # Options of a layer (Arena's Ignore Column Trigger and Fader Start). Set with `layer_set`; NEXT stages them with the
 # rest of the layer's settings. ignore_column: a column launch skips this layer. fader_start: raising the layer's
 # opacity from 0 restarts its clip.
@@ -332,8 +336,8 @@ LAYER_OPTS = dict(ignore_column=False, fader_start=False, autopilot=dict(AUTOPIL
 _LAYER_CLEAN = dict(ignore_column=lambda v: _bool(v, "ignore_column"), fader_start=lambda v: _bool(v, "fader_start"),
                     autopilot=clean_autopilot, stable=lambda v: _bool(v, "stable"))
 # Options of a grid column, per deck (Arena's column beat snap). Set with `column_set {deck, column, ...}`.
-COLUMN_OPTS = dict(launch_unit=None)
-_COLUMN_CLEAN = dict(launch_unit=_clean_unit)
+COLUMN_OPTS = dict(launch_unit=None, room=None)                  # room: the Room look this column brings along (stage.mapping.room.clean_look)
+_COLUMN_CLEAN = dict(launch_unit=_clean_unit, room=_clean_room_look)
 
 
 class Selection:
@@ -676,6 +680,9 @@ def _mirror_owner(live, pend):
             _mirror_bank(o.bank, pe.bank)
             if o.selection.kind == pe.selection.kind:
                 _mirror_bank(o.selection.bank, pe.selection.bank)
+
+
+SCENE_DECK, SCENE_LAYER = "Room scenes", "Room scene"       # where stage.scenes puts its clips
 
 
 class Composition:
@@ -1302,11 +1309,14 @@ class Composition:
             d.cols.pop(scope[2], None)
             d.set_column_opts(scope[2], snap)
         else:
-            self._restore(snap)
+            self._restore(snap, room=kind == "scene")
 
-    def _restore(self, snap):
+    def _restore(self, snap, room=False):
+        """room: the Room look and the fairies go back too."""
         other = Composition.from_json(snap)
         for n in self.bank.params:                                    # master, crossfader, macros: what is live now stays
+            if room and n.startswith(("room_", "fairy_")):
+                self.bank.set_base(n, other.bank.base(n))
             other.bank.set_base(n, self.bank.base(n))
         same = all(self.bank.drivers(n) == other.bank.drivers(n) for n in self.bank.params)
         if not same:
@@ -1530,6 +1540,29 @@ class Composition:
             d.slots[(i, col)] = slot
         return self.deck, i, col
 
+    def _c_slot_figures(self, c):
+        """{scene, deck?, layer?, column?}: a scene of figures (stage.play) into that cell, or into a free one of the layer "Figures", which is made on top the
+        first time. ONE undo step. Returns (deck, layer, column)."""
+        slot = ClipSlot(_fx.gen_clip(_figures.GEN))
+        slot.figures = _figures.clean_slot(c.get("scene"), slot)
+        slot.name = _name(slot.figures["name"])
+        if c.get("deck") is not None:
+            d, i, col = self._cell(c)
+        else:
+            d = self.decks[self.deck]
+            i = next((i for i in range(len(self.layers) - 1, -1, -1) if self.layers[i].name == _figures.LAYER_NAME and not self.layers[i].fx_layer), None)
+            col = next((k for k in range(d.columns) if i is None or (i, k) not in d.slots), None)
+            if i is None and len(self.layers) >= MAX_LAYERS:
+                raise ValueError(f"figures: a scene needs a layer of its own and there are {MAX_LAYERS} already; remove one, or keep the scene in a cell")
+            if col is None:
+                raise ValueError("figures: the Figures layer has no free cell in this deck; clear one")
+            if i is None:                                # everything is checked: from here on nothing fails
+                i = self._c_layer_add({})
+                self.layers[i].name, self.layers[i].blend, self.layers[i].ignore_column = _figures.LAYER_NAME, "alpha", True
+        slot.uid = self._alloc_slot_uid()
+        d.slots[(i, col)] = slot
+        return self.decks.index(d), i, col
+
     def _c_layer_remove(self, c):
         i = self._layer_i(c.get("layer"))
         if len(self.layers) == 1:
@@ -1562,7 +1595,7 @@ class Composition:
         d.columns -= 1
 
     def _c_column_set(self, c):
-        """Options of one column: {deck, column, launch_unit?: <unit> | null}. Unknown fields are refused."""
+        """Options of one column: {deck, column, launch_unit?: <unit> | null, room?: <room look> | null}. Unknown fields are refused."""
         d = self._deck(c.get("deck"))
         col = _int(c.get("column"), 0, d.columns - 1, "column")
         bad = [k for k in c if k not in ("cmd", "deck", "column", "g", "adjust", "target") and k not in COLUMN_OPTS]
@@ -1578,6 +1611,75 @@ class Composition:
             raise ValueError(f"at most {MAX_DECKS} decks")
         self.decks.append(Deck(_name(c.get("name"), f"Deck {len(self.decks) + 1}"), self.decks[0].columns))
         return len(self.decks) - 1
+
+    # room scenes (stage.scenes): methods, no commands. Only their desk calls them, which keeps the way back first
+    def _as_one_step(self, fn):
+        """fn() as ONE undo step that takes the Room look and the fairies back too."""
+        before = self._snap(("scene",))
+        out = fn()
+        self.revision += 1
+        self._undo.append((("scene",), before))
+        del self._undo[:-UNDO_DEPTH]
+        self._merge = None
+        self._redo.clear()
+        return out
+
+    def scene_put(self, c):
+        return self._as_one_step(lambda: self._scene_put(c))
+
+    def scene_back(self, comp):
+        """The whole grid as it was, but for master, crossfader and macros."""
+        if not isinstance(comp, dict):
+            raise ValueError("there is nothing to go back to")
+        self._as_one_step(lambda: self._restore(comp, room=True))
+
+    def _scene_put(self, c):
+        """{layers: [{layer, slot}], room: {control: json}} of a clean pack: into a column of the deck "Room scenes", on layers of its own on top, made the first time. ONE undo step; nothing that is
+        in the grid already is replaced. Returns (deck, column, [layer, ...])."""
+        new = [(Layer.from_json(l["layer"], SCENE_LAYER), ClipSlot.from_json(l["slot"])) for l in c.get("layers") or ()]
+        rows = [next((i for i, l in enumerate(self.layers) if l.name == f"{SCENE_LAYER} {k + 1}" and not l.fx_layer), None) for k in range(len(new))]
+        if len(self.layers) + rows.count(None) > MAX_LAYERS:
+            raise ValueError(f"this scene needs {rows.count(None)} more layers, and there is room for {MAX_LAYERS} in all")
+        d = next((i for i, k in enumerate(self.decks) if k.name == SCENE_DECK), None)
+        if d is None and len(self.decks) >= MAX_DECKS:
+            raise ValueError(f"at most {MAX_DECKS} decks")
+        if d is None:
+            self.decks.append(Deck(SCENE_DECK, self.decks[0].columns))
+            d = len(self.decks) - 1
+        for k, (layer, _) in enumerate(new):
+            layer.name = f"{SCENE_LAYER} {k + 1}"
+            if rows[k] is None:
+                layer.uid = max(l.uid for l in self.layers) + 1
+                self.layers.append(layer)
+                rows[k] = len(self.layers) - 1
+            else:
+                layer.uid = self.layers[rows[k]].uid
+                self.layers[rows[k]] = layer
+        deck, mine = self.decks[d], [i for i, l in enumerate(self.layers) if l.name.startswith(SCENE_LAYER + " ")]
+        bare = lambda s: None if s is None else dict(s.to_json(), uid=0)
+        want = {r: bare(s) for r, (_, s) in zip(rows, new)}
+        cols = range(deck.columns)
+        col = next((k for k in cols if any(r in want for r in mine) and all(bare(deck.slots.get((r, k))) == want.get(r) for r in mine)), None)      # the same scene once more
+        if col is None:
+            col = next((k for k in cols if not any((r, k) in deck.slots for r in range(len(self.layers)))), None)
+        if col is None:                                                  # full: the one that was filled first makes room
+            col = min(cols, key=lambda k: min((s.uid for (r, kk), s in deck.slots.items() if kk == k), default=0))
+        if any(bare(deck.slots.get((r, col))) != want.get(r) for r in mine):
+            for r in range(len(self.layers)):
+                deck.slots.pop((r, col), None)
+            for r, (_, s) in zip(rows, new):
+                s.uid = self._alloc_slot_uid()
+                deck.slots[(r, col)] = s
+        room = _bank(COMP_PARAMS)
+        room.load_json(c.get("room"))
+        for n in self.bank.params:
+            if n.startswith(("room_", "fairy_")):                        # what the pack does not name is as it is by itself: off
+                self.bank.set_base(n, room.base(n))
+                for i in range(len(self.bank.drivers(n)) - 1, -1, -1):
+                    self.bank.remove_driver(n, i)
+                for spec in room.drivers(n):
+                    self.bank.add_driver(n, spec)
+        return d, col, rows
 
     def _c_deck_select(self, c):
         self.deck = _int(c.get("deck"), 0, len(self.decks) - 1, "deck")

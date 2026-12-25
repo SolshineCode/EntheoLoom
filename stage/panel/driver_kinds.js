@@ -22,6 +22,9 @@ const SRC_WORDS = {
   voice: 'Voice (singing or speech)', voice_start: 'Singing starts',
   'room.motion': 'Room: movement', 'room.crowd': 'Room: crowd energy', 'room.x': 'Room: movement left-right', 'room.y': 'Room: movement up-down',
   'room.sway': 'Room: sway with the beat', 'room.hands': 'Room: hands up',
+  'hand.seen': 'My hands: seen',
+  ...Object.fromEntries(['left', 'right'].flatMap((s) => [['x', 'left-right'], ['y', 'height'], ['open', 'how open'], ['pinch', 'thumb to index finger'], ['speed', 'speed'], ['near', 'towards the camera']]
+    .map(([k, l]) => ['hand.' + s + '_' + k, 'My ' + s + ' hand: ' + l]))),
 };
 // play.*: what somebody plays on the Play along card (stage/player.py). The numbered ones keep their number.
 const PLAY_WORDS = {
@@ -43,9 +46,12 @@ const SRC_HELP = {
   'room.y': 'Up-down: where the movement is in the camera picture. The middle of the range is the centre of the picture.',
   'room.sway': 'Sway: rises when the movement in the room repeats in time with the tempo.',
   'room.hands': 'Hands up: the share of raised hands the pose model sees. Switch on Raised hands in Setup, Senses.',
+  'hand.seen': 'My hands: full while the hands\' camera sees at least one of your hands.',
 };
 const isRoom = (s) => typeof s === 'string' && s.startsWith('room.');
 const roomOn = () => !!(S.live && S.live.room && S.live.room.on);
+const isHand = (s) => typeof s === 'string' && s.startsWith('hand.');
+const handsOn = () => !!(S.live && S.live.livehands && S.live.livehands.on);
 const ROOM_HINT = 'Room (camera) sources show here while a camera plays. In the Sources tab press Look for cameras, put the camera in a cell and launch it. '
   + 'Stage reads only movement from the picture: no frame is kept or sent anywhere.';
 
@@ -186,10 +192,10 @@ function eqSpectrumEditor(spec, commit) {
 // a camera source feeds the room sensing (live.room.on), or when this driver already follows the room. Under it one line of help.
 export function sourceFields(label, tip, sources, spec, dflt, commit, redraw) {
   const cur = spec.source || dflt;
-  const groups = [['Sound', []], ['Voice', []], ['Room (camera)', []]];
-  const showRoom = roomOn() || isRoom(cur);
+  const groups = [['Sound', []], ['Voice', []], ['Room (camera)', []], ['My hands (camera)', []]];
+  const showRoom = roomOn() || isRoom(cur), showHands = handsOn() || isHand(cur);
   for (const v of sources) {
-    if (isRoom(v)) { if (showRoom) groups[2][1].push(v); } else groups[v === 'voice' ? 1 : 0][1].push(v);
+    if (isHand(v)) { if (showHands) groups[3][1].push(v); } else if (isRoom(v)) { if (showRoom) groups[2][1].push(v); } else groups[v === 'voice' ? 1 : 0][1].push(v);
   }
   const el = h('select', { class: 'sel ', 'aria-label': label, title: tip },
     groups.filter((g) => g[1].length).map(([name, vals]) => h('optgroup', { label: name }, vals.map((v) => h('option', { value: v, text: srcWords(v) })))));
@@ -200,6 +206,7 @@ export function sourceFields(label, tip, sources, spec, dflt, commit, redraw) {
   let help = SRC_HELP[cur] || '';
   if (cur === 'voice' && st && (st.state === 'unavailable' || st.state === 'disabled')) help += ' Not running: ' + st.detail + '.';
   if (isRoom(cur) && !roomOn()) help += ' No camera is playing, so it reads 0 for now.';
+  if (isHand(cur) && !handsOn()) help += ' The hands\' camera is off, so it reads 0 for now.';
   if (help) out.push(h('p', { class: 'drv-help', 'data-ui': 'drv.source_help', text: help }));
   if (!showRoom && sources.some(isRoom)) out.push(h('p', { class: 'drv-help', 'data-ui': 'drv.room_hint', text: ROOM_HINT }));
   return out;
