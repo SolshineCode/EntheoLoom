@@ -419,6 +419,21 @@ def _get(url, timeout):
         return json.loads(r.read())
 
 
+def chosen_model(state_dir=None):
+    """The model the person chose with `entheoloom model --use NAME` (the `local_model` setting in the state folder,
+    default: this program's own), else DEFAULT_MODEL. Never raises."""
+    try:
+        from pathlib import Path
+
+        from entheoloom import paths
+
+        from .settings import Settings
+        state = Path(state_dir) if state_dir is not None else paths.state()
+        return Settings(state / "settings.json", log=lambda m: None).get("local_model") or DEFAULT_MODEL
+    except Exception:
+        return DEFAULT_MODEL
+
+
 def local_models(url=OLLAMA_URL, get=_get, timeout=3.0):
     """The names of the models Ollama has on this computer. OSError when Ollama does not answer."""
     parts = urllib.parse.urlsplit(url)

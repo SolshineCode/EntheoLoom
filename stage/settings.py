@@ -17,6 +17,8 @@
     spout_out      {enabled, name, picture}   the output as a Spout sender (stage.spout_out); off unless switched on
     lean_map       {size, ladder} | null       Lean Mode with mapping (stage.lean.mapping_out); null = automatic
     output_check   true | false | null        the background frozen / black output warning (stage.quality); null = on
+    local_model    an Ollama model name | null   the local model that is asked when none is named (`entheoloom model --use
+                                              NAME`): the co-pilot, the Assistant, the demo pilot; null = the default
 
 Reading is tolerant: a missing file gives the defaults, an unreadable or odd file gives the defaults and is kept
 beside the original as `settings.json.bad` (so a bad hand edit is never lost), and one bad value drops only that key.
@@ -185,6 +187,17 @@ def _spout_out(v):
     return clean_settings(v)
 
 
+_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:-]{0,199}\Z")
+
+
+def _model(v):
+    if v is None:
+        return None
+    if not isinstance(v, str) or not _MODEL.match(v) or "//" in v:
+        raise ValueError("local_model must be an Ollama model name (letters, digits and . _ / : -) or null")
+    return v
+
+
 def _switch(name):
     def check(v):
         if v is None:
@@ -196,7 +209,7 @@ def _switch(name):
 
 
 CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), output_check=_switch("output_check"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag, flash_limit_auto=_switch("flash_limit_auto"), tempo_match=_tempo_match, reactivity=_reactivity,
-             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean, lean_map=_lean_map, lights=_lights, spout_out=_spout_out, livehands=_livehands, picture_check=_picture_check)
+             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean, lean_map=_lean_map, lights=_lights, spout_out=_spout_out, livehands=_livehands, picture_check=_picture_check, local_model=_model)
 
 
 class Settings:

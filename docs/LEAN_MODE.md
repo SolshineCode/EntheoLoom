@@ -142,6 +142,9 @@ What this single command does:
 | `entheoloom bake decimate IN.glb OUT.glb` | Pure-NumPy `.glb` mesh decimation + Pillow embedded texture resize (keeping skin UVs). |
 | `entheoloom pack --out DIR [options]` | Alias for `entheoloom lean-pack`: bundle clips, decimated models, shows, and credits with manifest + SHA-256 checksums. |
 | `entheoloom bake verify-pack DIR` | Verify every file size, path safety, SHA-256 digest, and budget in a Lean Pack. |
+| `entheoloom lean-pack verify DIR` | The same check under the other name. |
+| `entheoloom lean status [--preset NAME] [--library DIR] [--json]` | Look only: the saved Lean setting, the preset's limits, every feature as ON, DEGRADED or OFF with the reason, and each clip and 3D model as `live-ok`, `baked-only` or unavailable. |
+| `entheoloom lean check [--preset NAME] [--library DIR \| --pack DIR] [--json]` | The same as a yes or no: it exits 1 when something must be baked first or a pack is damaged. Run it on a pack before you travel. |
 
 ---
 

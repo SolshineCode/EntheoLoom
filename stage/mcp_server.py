@@ -298,13 +298,16 @@ class Hub:
             out += [n for n in names if n not in out]
         return [self.stages[n] for n in out]
 
+    def _open(self, req):
+        return urllib.request.urlopen(req, timeout=self.timeout_s)
+
     def _http(self, s, path, body=None, raw=False):
         req = urllib.request.Request(s.url + path, method="GET" if body is None else "POST",
                                      data=None if body is None else json.dumps(body).encode("utf-8"),
                                      headers={"X-Token": s.token, "Content-Type": "application/json", "X-Agent": "mcp",
                                               "X-Agent-Info": json.dumps(self._info(s))})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
+            with self._open(req) as r:
                 data = r.read()
                 ctype = r.headers.get("Content-Type", "")
         except urllib.error.HTTPError as ex:
