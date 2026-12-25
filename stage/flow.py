@@ -228,6 +228,9 @@ PIECES_MAX = 80                  # rows of pieces at most (a cheaper tier has fe
 DROP_S = 1.0                     # a drop bobs in the water for so long: that makes a train of two or three wide rings, to be read from across a room
 
 
+DROP_GAP_S = 0.16                # drops that follow sooner than this fall into the same ring
+
+
 def drop_push(age):
     return -215.0 * math.sin(math.tau * 2.3 * age + 0.5) * math.exp(-age / 0.32)
 
@@ -241,7 +244,7 @@ def wave_loss(settle):
     return 0.35 + 5.0 * settle * settle
 
 
-def ripples_rest(settle):                # (longer than the 3 s after which the long exposure of `ripples` ends)
+def ripples_rest(settle):
     """Seconds after the last push until no ring can be seen any more."""
     return min(1.5 + 14.0 / wave_loss(settle), 20.0)
 

@@ -278,7 +278,7 @@ class Flow:
         if advance:
             to = _fl.wildness(inst.hits.tired, vals["stream"], vals["stir"])
             if inst.kind == "ripples":                        # a fine picture swims to and fro under every ring: moving water is always a little soft
-                to = max(1.6 * to, 0.9 * math.exp(-inst.rest / 0.9) if inst.rest < 3.0 else 0.0, 1.6 * max(vals["stream"], vals["stir"]))
+                to = max(1.6 * to, max(0.92 * math.exp(-0.3 * inst.rest * _fl.wave_loss(vals["settle"])) - 0.02, 0.0), 1.6 * max(vals["stream"], vals["stir"]))
             elif inst.kind == "apart":                        # splinters flicker sooner than ink does
                 to = _fl.wildness(1.7 * inst.hits.tired, vals["stream"], vals["stir"])
             inst.wild += (to - inst.wild) * (1.0 - math.exp(-dt / (0.1 if to > inst.wild else 0.25)))
@@ -320,7 +320,11 @@ class Flow:
             before = inst.hits.count
             evs = inst.hits.step(vals["hit"], vals["strength"], pos, dt, hue=vals["where"])
             if inst.hits.count > before:
-                inst.drops.append([pos, min(evs[-1].size, 1.0), 0.0])
+                size, last = min(evs[-1].size, 1.0), inst.drops[-1] if inst.drops else None
+                if last is not None and last[2] < _fl.DROP_GAP_S:
+                    last[1] = min(last[1] + 0.3 * size, 1.0)      # a roll: more would only be noise on the water, and flicker
+                else:
+                    inst.drops.append([pos, size, 0.0])
             busy = bool(evs) or vals["stream"] > 0.0 or vals["stir"] > 0.0
             inst.rest = 0.0 if busy else inst.rest + dt
             if inst.rest > (_fl.ripples_rest(vals["settle"]) if kind == "ripples" else _fl.apart_rest(vals["settle"])):
@@ -374,7 +378,7 @@ class Flow:
             m = len(ev)
             ev += [(0.0, 0.0, 0.0, 1.0)] * (_fl.MAX_EVENTS - m)
             dip = 30.0 * vals["stream"] * math.sin(math.tau * 1.3 * inst.time) * step * step
-            self.run("wave", b.fbo["W1"], (b.tex["W0"],), asp=asp, grid=g, k2=k2, keep=keep, dip=dip, n_ev=m, ev=ev,
+            self.run("wave", b.fbo["W1"], (b.tex["W0"],), asp=asp, grid=g, k2=k2, keep=keep, shore=math.exp(-14.0 * step), dip=dip, n_ev=m, ev=ev,
                      jet=(pos[0], pos[1], 0.0, 0.0))
             b.swap("W0", "W1")
         self.run("slope", b.fbo["N"], (b.tex["W0"],), grid=g, between=between)

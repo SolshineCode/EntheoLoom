@@ -493,6 +493,7 @@ vec3 generate(vec2 q) {
 WAVE = FLOW + EVENTS + """
 uniform sampler2D src;
 uniform vec2 grid;
+uniform float shore;                                 // what a step keeps right at the edge: rings run out of the picture, they do not come back
 uniform float k2, keep, dip;                         // (speed * step / cell) squared; what a step keeps; the stream's dipping
 void main() {
     vec2 h = 1.0 / grid;
@@ -511,7 +512,8 @@ void main() {
         float r = length(q - jet.xy) / 0.06;
         y += dip * (1.0 - r * r) * exp(-r * r);
     }
-    y = clamp(y, -1.5, 1.5);
+    float rim = 2.0 * min(min(uv.x, 1.0 - uv.x) * asp, min(uv.y, 1.0 - uv.y));
+    y = clamp(y * mix(shore, 1.0, smoothstep(0.0, 0.25, rim)), -1.5, 1.5);
     frag = vec4(isnan(y) ? 0.0 : y, c.x, 0.0, 1.0);
 }
 """
