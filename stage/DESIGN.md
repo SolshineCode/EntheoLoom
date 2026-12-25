@@ -1279,6 +1279,9 @@ Sanctuary opens in the same surface. (The great eye and the cloth's thicker neon
 `assistant.CUE_CMDS`, like `cue_column`. `wall_look` is not: `next_refusal` holds it back from whoever may only prepare. That is how the small local model reaches a look: when a surface is mapped, its text has one line a look, each a whole `cue_look` command, and the operator presses GO. While the picture check is red,
 pilots and agents may neither start nor cue a look, except `off`.
 
+*How well the small model does it* (`tools/eval/lookbench.py`; LFM3-VL 2B on the processor, Stage's own text, back end and check, the looks in three orders): 31 of 45 right on requests that were written down before the words were worked on, 34 of 36 on those they were worked on with. "Leave it" 9 of 9, ordinary
+requests about a layer 6 of 6, hands 5 of 6, Sanctuary 5 of 6, Eye and Mandala 3 of 6 each. Weak: "take the look away" 0 of 6, it does nothing instead. About half a minute for an answer on a busy laptop. A wrong answer is a wrong cue, or an edit in NEXT: nothing is seen before GO.
+
 *Their numbers.* Eye and Sanctuary are as they were found by eye on a real wall by day, a dark cloth with sun behind it. The mandala is not: there it was tried with strength 2, `room_lift` 1 and four times the light, and its lines were white. In drawings `room_lift` turned out to be what whitens; with 0, strength 1
 and 2.5 the lines keep their colour. Not yet judged on a wall.
 

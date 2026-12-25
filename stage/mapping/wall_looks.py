@@ -53,14 +53,16 @@ def whole(look):
     return {**values(look["ready"]), **{k: v for k, v in look.items() if k != "ready"}}
 
 
-def which(v):
-    """The name of the look these numbers are, "off" when none is shown, "" for one that a person made."""
-    if not v.get("room_on", 0.0) > 0.002:
+_SURE = {}                     # name -> its numbers, those that tell the looks apart first
+
+
+def which(get):
+    """The name of the look that is on, "off" when none is shown, "" for one that a person made. get(control) gives its number; asked for as few as decide it, for this runs while a fader is dragged."""
+    if not get("room_on") > 0.002:
         return "off"
-    for n in NAMES[:-1]:
-        if all(abs(v.get(k, 0.0) - x) < 1e-6 for k, x in values(n).items()):
-            return n
-    return ""
+    if not _SURE:
+        _SURE.update({n: sorted(values(n).items(), key=lambda q: q[0] not in ("room_kind", "room_hands", "room_strength")) for n in NAMES[:-1]})
+    return next((n for n, sure in _SURE.items() if all(abs(get(k) - x) < 1e-6 for k, x in sure)), "")
 
 
 def is_cloth(surface):

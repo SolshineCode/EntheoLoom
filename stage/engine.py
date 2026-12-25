@@ -1947,9 +1947,9 @@ class Engine(TimelineMixin, LooksMixin):
     def _which_wall_look(self):
         """The name of the ready look that is on; worked out only when a control has changed."""
         if self._wall_look_rev != self.comp.revision:
-            from .mapping import room as _r, wall_looks as _wl
+            from .mapping import wall_looks as _wl
             self._wall_look_rev = self.comp.revision
-            self.mapping.room.ready = _wl.which({k: self.comp.bank.base(k) for k in _r.NAMES})
+            self.mapping.room.ready = _wl.which(self.comp.bank.base)
 
     def _cmd_hands_play(self, cid, c, ts):
         """The drawn hands play with the real room (stage.mapping.handplay): {on?: bool, things?: [names or ids, [] for all], do?: an action now, at?: thing, when?, hand?}."""
