@@ -27,6 +27,7 @@ SLOW, SLOW_BY = (6, 7), 0.8            # a note that swells in is judged over 70
 LAG = (2, 3)                           # a rise is measured against the louder of the frames this many steps back
 OPEN_DB, SHUT_DB = 7.0, 4.0            # over the background: something sounds / it has ended
 RANGE_DB = 24.0                        # the loudest playing lately stands at least this far over the background
+GONE_S = 0.5
 SETTLE_S = 0.04                        # how hard a hit was is known a little after the hit
 PITCH_N, PITCH_EVERY, DOWN = 768, 2, 4       # 64 ms at 12 kHz, every 21 ms
 PITCH_LO, PITCH_HI, CLEAR = 38.0, 2200.0, 0.72
@@ -68,6 +69,7 @@ class SoundFollower:
             self._top, self._level, self._held, self._bright = -60.0, 0.0, False, 0.0
             self._note, self._note0, self._bend = None, None, 0.5
             self._hits, self._hard, self._settle = [], 0.0, 0.0
+            self._fed = float(self._now())
             self.cost_s, self.heard_s = 0.0, 0.0         # what the analysis took, for how much sound
 
     # ---- what the capture calls
@@ -87,7 +89,7 @@ class SoundFollower:
             x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
         x = np.clip(x, -8.0, 8.0)                        # a broken driver's giant number must not stay in the averages
         with self._lock:
-            t = float(self._now())
+            t = self._fed = float(self._now())
             pend = np.concatenate((self._pend, x)) if self._pend.size else x
             k, n = 0, len(pend)
             while n - k >= HOP:
@@ -104,6 +106,8 @@ class SoundFollower:
         """([(when, how hard)] since the last call, what is heard now)."""
         with self._lock:
             hits, self._hits = self._hits, []
+            if self._now() - self._fed > GONE_S:             # nothing arrives any more: the input was pulled out, or is starting again
+                self._level, self._held = 0.0, False
             return hits, dict(level=self._level, held=self._held, note=self._note, bright=self._bright, bend=self._bend, hard=self._hard)
 
     # ---------------------------------------------------------------- one step of 10.7 ms

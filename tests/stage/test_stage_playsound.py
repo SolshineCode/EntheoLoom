@@ -106,3 +106,15 @@ def test_the_permit_is_off_at_first_and_ends_ten_minutes_after_the_last_playing(
     p.forbid()
     with pytest.raises(ValueError):
         p.check()
+
+
+def test_a_microphone_that_is_pulled_out_leaves_no_note_hanging():
+    clock, p, f = [0.0], pl.Player(), None
+    for f in follower(scene([(1, 72, 0.9)], 1.4), clock):
+        if p.sound is None:
+            p.use("sound", 0.0, f)
+        s = p.step(clock[0])
+    assert s["play.held"] == 1.0
+    clock[0] += 1.0                                      # no more blocks arrive
+    s = p.step(clock[0])
+    assert s["play.held"] == 0.0 and s["play.level"] == 0.0
