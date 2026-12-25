@@ -50,14 +50,14 @@ What it can and cannot hear, measured on made-up notes with a room's noise and e
 | Plucked notes, 4 a second, clear of the noise | 1 % | 12 ms |
 | Bells, 4 a second, clear of the noise | 4 % | 11 ms |
 | Bass notes, 4 a second, clear of the noise | 13 % | 16 ms |
-| Notes that swell in slowly, 4 a second | 11 % or more | 45 ms |
+| Notes that swell in slowly, 4 a second | 11 % dry, 20 % with echo | 40 ms |
 | Plucked notes, 4 a second, only just above the noise (8 dB) | 10 % | 16 ms |
 | Bass or swelling notes, only just above the noise | about half | |
 | Plucked notes, 8 a second | 16 % | 15 ms |
 | Anything, 12 a second | half: fast hits melt together | |
 
 Over all 28 cases, hard ones included, it missed a third of 2897 notes. Mostly soft notes in the ringing of loud ones are missed. It also heard
-58 hits that were not there in about nine minutes of playing, mostly a bass note counted twice, and one in a minute of the empty room. The pitch
+58 hits that were not there in about nine minutes of playing, mostly a bass or swelling note counted twice, and one in a minute of the empty room. The pitch
 is right for four of five plucked notes at four a second. It is made for one note at a time: chords confuse it.
 
 The times count from the start of the note until it is found. The sound card, the drawing and the projector come on top; that whole way has not
