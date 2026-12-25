@@ -357,7 +357,11 @@ void main() {                                         // a gaussian of nine texe
 HOLD = """
 uniform sampler2D aux3;                              // the last picture, as it was shown
 uniform float hold;
-vec4 exposed(vec4 now, vec2 t) { return hold > 0.0 ? mix(now, to_enc(texture(aux3, t)), hold) : now; }
+vec4 exposed(vec4 now, vec2 t) {
+    if (hold <= 0.0) return now;
+    float light = luma(to_enc(textureLod(aux3, t, 6.0)).rgb);                          // how bright it is round here: fine lines on black stay crisp
+    return mix(now, to_enc(textureLod(aux3, t, 0.0)), hold * smoothstep(0.12, 0.32, light));
+}
 """
 
 COPY = """
