@@ -3765,6 +3765,9 @@ over LAN, while leaving standard mode unchanged when Lean Mode is OFF:
 - `stage/pairing.py`, `stage/panel/phone*.js`, `stage/panel/fly.js`: headless flags (`--headless`, `--qr-overlay`),
   pure-Python QR pairing, LAN URL & token rotation (`/api/pairing*`), and mobile-first phone panel displaying the
   `lean` block and capability gate from `/api/live` and `/api/lean`. See [`docs/LEAN_PHONE.md`](../docs/LEAN_PHONE.md).
+- The engine's commands for loops drawn from scenes: `loopset` `{id, column?, launch?}` puts a set of loops (`stage/loopsets.py`, `GET /api/loopsets`) into an
+  empty column, as ordinary commands that are each checked, logged and undone; `bake` `{op: "harvest", scene, size?, bpm?, beats?}` or `{op: "cancel"}` draws a
+  captured scene, or with scene `look` the Room look as it is set, into the library beside the show (`stage/bake/job.py`). Refused in Lean Mode.
 - `stage/bake/` (`recipe.py`, `runner.py`, `queue.py`, `library_entry.py`, `decimate.py`, `pack.py`, `cli.py`):
   offline scene baking through `stage.render.Compositor` + `loopkit.encode.LoopWriter`, restart-safe budgeted queue,
   `.glb` decimation delegating to `stage.lean.budgets`, and checksummed Lean Pack bundler (`entheoloom bake`,
