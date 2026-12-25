@@ -30,13 +30,15 @@ if not exist "%PY%" (
   goto failed
 )
 :packages
+rem a first start that was cut off leaves an environment without pip: put it back
+"%PY%" -m pip --version >nul 2>&1 || "%PY%" -m ensurepip --upgrade >nul
 echo [2/4] Looking at the packages. The first time this downloads some hundred megabytes...
 "%PY%" -m pip install --disable-pip-version-check -q -r requirements.txt
 if errorlevel 1 (
   echo Some packages could not be installed. Is there internet, and is the disk full?
   goto failed
 )
-call entheoloom.cmd version
+call "%~dp0entheoloom.cmd" version
 
 set "BAD="
 if not defined TESTS goto speed
@@ -50,7 +52,7 @@ if defined BAD echo Some tests failed. That is worth knowing: the whole text is 
 :speed
 if not defined SPEED goto done
 echo [4/4] The speed test, about ten minutes. Plug in the charger and the projector, then leave the tablet alone.
-call entheoloom.cmd speed-test
+call "%~dp0entheoloom.cmd" speed-test
 if errorlevel 1 set "BAD=1"
 
 :done
