@@ -391,6 +391,7 @@ class Compositor:
         self._render_scale = 1.0
         self._output_size = None
         self._preview_enabled = True
+        self._prefetch_sig = None
         self._monitor_enabled = True
         self._max_layers = MAX_LAYERS
         self._max_effects = MAX_EFFECTS
@@ -520,6 +521,36 @@ class Compositor:
             self._skip("plan_not_dict")
         self.final_output = None
         self._render(p, p.get("layers"), target, "output", self._master(p), dt)
+
+    def prefetch_cued(self, plan):
+        """Ask the clip cache for the cued (PREVIEW) clips when the preview is off.
+
+        Lean Mode draws no preview, so nothing would ask for the cued clips until GO and every layer stayed empty for
+        the seconds a clip takes to decode on a small machine. This only calls `cache.want` (no drawing, no GL), and
+        only when the set of cued clips changes. It does nothing when the preview is on (it asks for them itself), so
+        standard mode is unchanged. Returns how many clips it asked for."""
+        if self._preview_enabled or self.resolve_path is None:
+            return 0
+        layers = plan.get("preview") if isinstance(plan, dict) else None
+        sig = self._preview_sig(layers)
+        if sig == getattr(self, "_prefetch_sig", None):
+            return 0
+        self._prefetch_sig = sig
+        asked, seen = 0, set()
+        for ids in sig or ():
+            for cid in ids or ():
+                if cid is None or cid in seen:
+                    continue
+                seen.add(cid)
+                try:
+                    path = self.resolve_path(cid)
+                except Exception:
+                    path = None
+                if not path or not self._clip_ok_for_lean(cid, path=path):
+                    continue
+                self.cache.want(cid, path)
+                asked += 1
+        return asked
 
     def render_preview(self, plan, target, dt=None):
         """Draw plan["preview"] (the cued clips) into target. The master fader is not applied to the preview. With a

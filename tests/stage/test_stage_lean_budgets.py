@@ -375,3 +375,47 @@ def test_compositor_degraded_transition_crossfades_and_bypasses_dive_zoom():
     c._degraded_transitions = {}
     zc, zf, bright = c._dive_transform({"kind": "dive_out", "progress": 0.5, "x": 0.2, "y": -0.3, "soft": 0.05, "fade": 1.0}, fs)
     assert zc == (0.2, -0.3) and zf > 1.0 and bright < 1.0
+
+
+def _prefetch_compositor(preview_enabled, wanted):
+    from collections import Counter
+    from stage.lean import gate as lg
+    from stage.render.compositor import Compositor
+
+    class _FakeCache:
+        def want(self, cid, path):
+            wanted.append((cid, path))
+
+    prof = lp.get_preset("venue11")
+    c = Compositor.__new__(Compositor)
+    c._lean_profile = prof
+    c._lean_gate = lg.CapabilityGate(prof)
+    c._clip_allowed = {}
+    c._notes = Counter()
+    c.cache = _FakeCache()
+    c._preview_enabled = preview_enabled
+    c.resolve_path = lambda cid: None if cid.startswith("model:") else f"/lib/{cid}.mov"
+    return c
+
+
+def _cued(*layers):
+    return {"preview": [{"draws": [{"clip_id": cid} for cid in ids]} for ids in layers]}
+
+
+def test_lean_prefetches_cued_clips_before_go_only_when_the_preview_is_off_and_only_on_a_change():
+    wanted = []
+    c = _prefetch_compositor(False, wanted)
+    plan = _cued(["a"], ["b", "model:cube"], ["a"])
+    assert c.prefetch_cued(plan) == 2                      # a and b (once each); the model has no library path
+    assert wanted == [("a", "/lib/a.mov"), ("b", "/lib/b.mov")]
+    assert c.prefetch_cued(plan) == 0 and len(wanted) == 2  # same cue: nothing asked again, every frame is cheap
+    assert c.prefetch_cued(_cued(["c"])) == 1 and wanted[-1] == ("c", "/lib/c.mov")
+    assert c.prefetch_cued({"preview": []}) == 0 and c.prefetch_cued({}) == 0 and c.prefetch_cued(None) == 0
+
+
+def test_standard_mode_with_a_preview_never_prefetches_and_a_clip_over_the_lean_budget_is_not_asked_for():
+    wanted = []
+    assert _prefetch_compositor(True, wanted).prefetch_cued(_cued(["a"])) == 0 and wanted == []
+    c = _prefetch_compositor(False, wanted)
+    c._clip_allowed["big"] = False                         # the gate already refused it: baked-only, never loaded live
+    assert c.prefetch_cued(_cued(["big", "ok"])) == 1 and wanted == [("ok", "/lib/ok.mov")]

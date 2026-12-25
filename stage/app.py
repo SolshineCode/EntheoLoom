@@ -643,6 +643,11 @@ class GlfwPipeline:
             return
         self.comp.render_preview(plan, self.preview_fbo)
 
+    def prefetch_cued(self, plan):
+        """Lean Mode (no preview): load the cued clips before GO (see Compositor.prefetch_cued)."""
+        fn = getattr(self.comp, "prefetch_cued", None)
+        return fn(plan) if fn is not None else 0
+
     def monitor_jpeg(self, name):
         return self.comp.monitor_jpeg(name)
 
@@ -1375,6 +1380,10 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
                     pipeline.render_preview(plan)
                 except Exception as ex:
                     warn("draw preview", ex)
+            else:
+                prefetch = getattr(pipeline, "prefetch_cued", None)      # Lean Mode: cued clips load before GO
+                if prefetch is not None:
+                    _quiet(lambda: prefetch(plan), warn, "prefetch")
             mark("preview")
             help_ = getattr(window, "help", None)
             draw_help = getattr(pipeline, "draw_help", None)
