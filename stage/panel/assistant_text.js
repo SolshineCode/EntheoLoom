@@ -134,6 +134,8 @@ const TABLE = {
   showpilot: (c) => (c.on === true ? 'Start the Full show' + (c.style ? ' (' + c.style + ')' : '') + (c.scene_bars ? ', a new scene every ' + num(c.scene_bars) + ' bars' : '') : 'Stop the Full show'),
   column_set: (c) => 'Make column ' + n1(c.column) + ' of deck ' + n1(c.deck) + (has(c, 'launch_unit') ? ' launch' + unitWords(c.launch_unit) : has(c, 'room') ? (c.room ? ' bring a Room look along' : ' leave the Room look as it is') : ' follow the launch unit of the whole show'),
   fairy: (c) => ({ peek: 'A fairy looks out', cross: 'A fairy flies across', wave: 'A fairy waves', land: 'A fairy sits down', sleep: 'A fairy falls asleep', caught: 'A fairy is caught peeking', chase: 'Two fairies chase each other', hands: 'Two fairies take hands', whisper: 'Two fairies whisper', whirl: 'The fairies whirl', hide: 'The fairies hide' }[c.act] || 'A fairy does something') + (c.at ? ' at ' + q(c.at) : '') + (c.to ? ', then ' + q(c.to) : ''),
+  loopset: (c) => 'Put the set of loops ' + q(c.id) + ' into ' + (c.column === undefined || c.column === null ? 'an empty column' : 'column ' + (Number(c.column) + 1)) + (c.launch === false ? '' : ' and start it'),
+  bake: (c) => (c.op === 'cancel' ? 'Stop the harvest' : 'Harvest ' + (c.scene === 'look' ? 'the Room look' : 'the scene ' + q(c.scene)) + ' as a loop (takes minutes of the graphics card)'),
   room_go: () => 'Change the Room look, through a transition',
   wall_look: (c) => 'Wall look: ' + wallLookName(c.name),
   cue_look: (c) => (c.name ? 'Cue the wall look ' + wallLookName(c.name) + ' for the next GO' : 'Take the wall look out of the cue'),

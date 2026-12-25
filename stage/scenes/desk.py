@@ -73,7 +73,7 @@ class Desk:
 
     def _about(self):
         """Seconds that what is being got ready will take, roughly; None when nothing is."""
-        return round(self.took or 8) if self.busy == FITTING else None
+        return max(round(self.took or 8), 1) if self.busy == FITTING else None
 
     def packet(self):
         return dict(rev=self.text[0], on=self.on[1] if self.on else None, back=len(self.before), busy=self.busy, says=self.says[:6])

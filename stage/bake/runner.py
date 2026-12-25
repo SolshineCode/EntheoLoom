@@ -207,7 +207,7 @@ def render_scene(library_root, models_dir=None, keep=None, seconds=None):
             for i, f in enumerate(draw(rec, size, fps, frames, have), have):
                 np.save(at / "part.npy", f if f.shape[2] == 4 and rec.alpha else np.ascontiguousarray(f[..., :3]))      # (in one go: a view would be written bit by bit)
                 (at / "part.npy").replace(path(i))
-                if time.monotonic() > end and i + 1 < frames:
+                if time.monotonic() >= end and i + 1 < frames:
                     raise Unfinished(f"{i + 1} of {frames} pictures")
             if seconds is not None and end - time.monotonic() < 0.7 * seconds:      # packing them into the film takes a while too: that begins with the next call
                 raise Unfinished(f"all {frames} pictures, not packed yet")
