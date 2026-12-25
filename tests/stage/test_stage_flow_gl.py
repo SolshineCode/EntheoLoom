@@ -250,6 +250,42 @@ def test_rapid_changes_of_the_pieces_do_no_harm(show):
         s.frame(under(s, "apart", hit=float(i % 5 == 0), pieces=[0, 1, 2, 24, 80][i // 3 % 5], stir=1.0))
 
 
+def swings(pictures, fps):
+    """How often in the worst second a quarter of the picture turns brighter or darker by a tenth of full light within 0.2 s. Every point keeps
+    its own last high and low, so no rate of flicker can hide."""
+    b, k = np.array(pictures), int(0.2 * fps)
+    low, high, way, at, now, recent = b[0].copy(), b[0].copy(), np.zeros(b[0].shape, int), [], 0, []
+    for i, x in enumerate(b):
+        low, high = np.minimum(low, x), np.maximum(high, x)
+        up = (way != 1) & (x > low + 0.1)
+        down = (way != -1) & (x < high - 0.1) & ~up
+        way[up], way[down], high[up], low[down] = 1, -1, x[up], x[down]
+        recent = [r for r in recent if r[0] > i - k] + [(i, up, down)]
+        for d, who in ((1, 1), (-1, 2)):
+            if now != d and np.any([r[who] for r in recent], 0).mean() > 0.25:
+                now, recent = d, []
+                at.append(i)
+                break
+    return max((sum(a <= e < a + fps for e in at) for a in at), default=0)
+
+
+def test_the_swing_counter_sees_a_strobe():
+    for hz in (2, 5, 10):
+        assert abs(swings([np.full((9, 16), float((i * hz * 2 // 60) % 2)) for i in range(120)], 60) - 2 * hz) <= 1
+
+
+@pytest.mark.parametrize("name,extra", [("liquid", {}), ("liquid", dict(symmetry=6)), ("smoke", {}), ("ripples", {}), ("apart", {}), ("apart", dict(pieces=0))])
+@pytest.mark.parametrize("much", [dict(strength=1.0), dict(strength=1.0, stream=1.0, stir=1.0, thickness=1.0)])
+def test_fast_drumming_does_not_flash_without_the_limiter(show, name, extra, much):
+    s = show()
+    seen = []
+    for i in range(150):
+        v = dict(hit=float(np.exp(-(i % 6) / 7.2)), where=[0.5, 0.2, 0.8, 0.35, 0.65, 0.9, 0.1, 0.55][i // 6 % 8], **much, **extra)
+        out = s.frame(s.draw(name, v) if name in ("liquid", "smoke") else s.draw("liquid", dict(symmetry=6, stir=0.0), effects=[(name, v)]))
+        seen.append((out ** 2.2).mean(-1))
+    assert swings(seen, 60) <= 3
+
+
 # ------------------------------------------------------------------------------------------------ Lean Mode and missing parts
 def test_lean_runs_the_small_fields(show):
     s = show(size=(854, 480), lean=lp.get_preset("venue11"))

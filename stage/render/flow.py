@@ -62,6 +62,7 @@ class Instance:
         self.kind, self.tier, self.buf, self.key = kind, tier, None, None
         self.hits, self.time, self.gov, self.wall, self.seen = _fl.Hits(), 0.0, None, None, 0.0
         self.finger = None
+        self.wild, self.last, self.shown = 0.0, None, False          # how much is going on; the last picture shown, kept only then
         self.rest, self.cells, self.clock = 0.0, None, None          # how long nothing has happened; the pieces; the water's steps
         self.drops, self.rain_t, self.rain_n = [], 0.0, 0             # [place, size, age] of what fell into it
 
@@ -72,9 +73,12 @@ class Instance:
         return _fl.place(*self.finger, asp), self.finger[0]
 
     def nbytes(self):
-        return self.buf.nbytes if self.buf is not None else 0
+        return sum(b.nbytes for b in (self.buf, self.last) if b is not None)
 
     def release(self):
+        if self.last is not None:
+            self.last.release()
+            self.last, self.shown = None, False
         if self.buf is not None:
             self.buf.release()
             self.buf = None
@@ -186,7 +190,7 @@ class Flow:
             b.add(n + "1", s, c, fine)
         b.add("B", _cells(270, asp), 4, dt)
         inst.buf, inst.key = b, key
-        self.run("base", b.fbo["B"], (), asp=asp, sym=sym, seed=0.0, kind=0.0 if inst.kind == "liquid" else 1.0)
+        self.run("base", b.fbo["B"], (), asp=asp, sym=sym, seed=0.0, low=1.0 if self.dtype is not None else 0.5, kind=0.0 if inst.kind == "liquid" else 1.0)
         for n in ("V0", "P0", "D0", "L0"):
             src = old.tex[n] if old is not None else b.tex["B"] if n == "D0" else None
             if src is not None:
@@ -253,11 +257,11 @@ class Flow:
                 inst.time += step
                 few = 1.0 / (1.0 + 0.08 * sym)                    # a mandala shows every hit many times: each is smaller, or it would flicker
                 ev = self._pack(evs, 1.0 / n, near=0.17 * few, more=0.20 * few)
-                ev.update(jet=(pos[0], pos[1], 14.0 * stream * math.cos(ang), 14.0 * stream * math.sin(ang)),
+                ev.update(jet=(pos[0], pos[1], 12.0 * stream * math.cos(ang), 12.0 * stream * math.sin(ang)),
                           jet_width=0.13 * few, jet_hue=_hue(slid, 2.0 * math.sin(0.3 * inst.time)))
                 self._solve(inst, asp, sym, step, ev, drag=0.30 + 2.6 * settle * settle, confine=(7.0 if smoke else 3.0) * (0.05 + vals["stir"] + 0.4 * awake),
                             stir=0.015 + 1.0 * vals["stir"] ** 1.5 / (1.0 + 0.3 * inst.hits.tired), buoy=0.10 + 0.20 * awake if smoke else 0.0)
-                self.run("ink_" + kind, b.fbo["D1"], (b.tex["D0"], b.tex["V0"], b.tex["B"]), asp=asp, sym=sym, dt=step,
+                self.run("ink_" + kind, b.fbo["D1"], (b.tex["D0"], b.tex["V0"], b.tex["B"]), asp=asp, sym=sym, dt=step, time=inst.time,
                          size=tuple(float(x) for x in b.tex["D0"].size), rest=0.05 + 0.5 * settle * settle, stream_ink=stream,
                          grid=tuple(float(x) for x in b.tex["V0"].size),
                          sharp=float(_fl.TIERS[inst.tier].sharp), **ev)
@@ -265,6 +269,33 @@ class Flow:
             if n:
                 self._light(inst, asp)
         return b.tex["D0"], b.tex["L0"], b.tex["V0"], dict(ink_size=tuple(float(x) for x in b.tex["D0"].size), cheap=1.0 if inst.tier >= 3 else 0.0)
+
+    # ---- the long exposure
+    def hold(self, inst, vals, dt, advance=True):
+        """How much of the last picture stays in this one (0 while it is played calmly)."""
+        if inst.kind == "smoke":                              # soft as it is: it never came near the limit
+            return 0.0
+        if advance:
+            to = _fl.wildness(inst.hits.tired, vals["stream"], vals["stir"])
+            inst.wild += (to - inst.wild) * (1.0 - math.exp(-dt / 0.25))
+            if to <= 0.0 and inst.wild < 0.02:
+                inst.wild = 0.0
+        if inst.wild <= 0.0:
+            inst.shown = False
+            return 0.0
+        return math.exp(-dt / (_fl.HOLD_S * inst.wild)) if inst.shown else 0.0
+
+    def keep(self, inst, fbo, size, dtype):
+        """Keep the picture just drawn for the next one's long exposure."""
+        if inst.wild <= 0.0:
+            return
+        if inst.last is None or inst.last.tex["last"].size != tuple(size):
+            if inst.last is not None:
+                inst.last.release()
+            inst.last = Buffers(self.ctx, self.created)
+            inst.last.add("last", tuple(size), 4, dtype)
+        self.ctx.copy_framebuffer(inst.last.fbo["last"], fbo)
+        inst.shown = True
 
     # ---- ripples and apart: they bend the picture under them
     def bend(self, st, kind, vals, src, scratch, size, dt, now, advance=True):
@@ -298,7 +329,7 @@ class Flow:
             return None
         if kind == "ripples":
             return inst.buf.tex["N"], dict(grid=tuple(float(x) for x in inst.buf.tex["N"].size), rich=0.0 if self.lean else 1.0,
-                                             calm=1.0 / (1.0 + 1.1 * inst.hits.tired + 0.7 * (vals["stream"] + vals["stir"])))
+                                             calm=1.0 / (1.0 + 1.3 * inst.hits.tired + 1.0 * (vals["stream"] + vals["stir"])))
         if inst.cells is None:
             return inst.buf.tex["C0"], dict(melting=1.0, grid=tuple(float(x) for x in inst.buf.tex["C0"].size))
         self._shards(inst, vals, src, scratch[0], size, asp)
@@ -330,7 +361,7 @@ class Flow:
         for k in range(n):
             inst.time += step
             inst.drops = [d for d in inst.drops if d[2] < _fl.DROP_S][-_fl.MAX_EVENTS:]
-            ev = [(p[0], p[1], s * _fl.drop_push(age) * step * step, 0.07 + 0.05 * s) for p, s, age in inst.drops]
+            ev = [(p[0], p[1], s * _fl.drop_push(age) * step * step, 0.12 + 0.06 * s) for p, s, age in inst.drops]
             for d in inst.drops:
                 d[2] += step
             m = len(ev)
@@ -371,6 +402,8 @@ class Flow:
         for _ in range(n):
             inst.time += step
             ev = self._pack(evs, (1.0 + 1.6 * melt) / n, near=0.35, more=0.65)
+            if not melt:                                          # pieces get going over a fifth of a second, not all in one blow
+                ev["ev"] = [(x, y, 0.25 * z + 0.75 * p[3], w) for (x, y, z, w), p in zip(ev["ev"], ev["evp"])]
             ev["evp"] = [(a, p, h, 0.35 * s) for a, p, h, s in ev["evp"]]
             ev.update(jet=(pos[0], pos[1], jet * math.cos(ang), jet * math.sin(ang)))
             self._solve(inst, asp, 0.0, step, ev, drag=_fl.apart_drag(vals["settle"]), confine=2.0, stir=1.6 * vals["stir"], buoy=0.0)

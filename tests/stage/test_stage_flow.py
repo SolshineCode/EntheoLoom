@@ -80,6 +80,12 @@ def test_events_never_pile_up():
         assert len(h.step(1.0 if i % 2 else 0.0, 1.0, (0, 0), 0.001)) <= fl.MAX_EVENTS
 
 
+def test_calm_playing_is_never_smeared_and_wild_playing_is():
+    assert fl.wildness(0.0, 0.0, 0.0) == fl.wildness(0.7, 0.0, 0.05) == 0.0          # one hard hit
+    assert fl.wildness(0.0, 0.5, 0.3) == 0.0                                         # a held note
+    assert fl.wildness(1.4, 0.0, 0.0) > 0.4 and fl.wildness(1.5, 1.0, 1.0) == 1.0
+
+
 def test_place_goes_from_low_left_to_high_right_and_stays_in_the_picture():
     a = 16 / 9
     assert fl.place(0.5, 0, 0, a) == pytest.approx((0, 0), abs=1e-6)

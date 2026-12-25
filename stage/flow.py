@@ -124,6 +124,15 @@ def fold(p, n):
     return r * math.cos(a), r * math.sin(a)
 
 
+def wildness(tired, stream, stir):
+    """0..1: how much is going on. A few hits a second are 0; ten a second, or everything at once, come near 1."""
+    x = min(max((tired + 0.55 * stream + 0.55 * stir - 0.75) / 0.9, 0.0), 1.0)
+    return x * x * (3.0 - 2.0 * x)
+
+
+HOLD_S = 0.09                    # the longest exposure (stage.render.flow_glsl HOLD)
+
+
 def steps(dt):
     """(how many steps, how long each) for a frame of `dt` seconds. A stall is not replayed: the flow just waits."""
     dt = min(max(_num(dt), 0.0), MAX_DT * MAX_STEPS)
@@ -213,11 +222,11 @@ WAVE_SPEED = 1.1                 # the rings run this far a second (half picture
 PIECES_MAX = 80                  # rows of pieces at most (a cheaper tier has fewer)
 
 
-DROP_S = 0.9                     # a drop bobs in the water for so long: that makes a train of rings, not one
+DROP_S = 1.0                     # a drop bobs in the water for so long: that makes a train of two or three wide rings, to be read from across a room
 
 
 def drop_push(age):
-    return -420.0 * math.sin(math.tau * 4.5 * age + 0.6) * math.exp(-age / 0.24)
+    return -230.0 * math.sin(math.tau * 2.6 * age + 0.5) * math.exp(-age / 0.32)
 
 
 def wave_step(rows):
@@ -226,12 +235,12 @@ def wave_step(rows):
 
 
 def wave_loss(settle):
-    return 0.7 + 5.0 * settle * settle
+    return 0.35 + 5.0 * settle * settle
 
 
 def ripples_rest(settle):
     """Seconds after the last push until no ring can be seen any more."""
-    return min(1.0 + 11.0 / wave_loss(settle), 14.0)
+    return min(1.5 + 14.0 / wave_loss(settle), 20.0)
 
 
 def apart_pull(settle):

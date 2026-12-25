@@ -93,7 +93,7 @@ void main() {
         v += dt * buoy * m * (sym < 1.5 ? vec2(0.0, 1.0) : q / max(length(q), 0.05));
     }
     float s = length(v);
-    v *= min(1.0, 1.8 / max(s, 1.0e-4));
+    v *= min(1.0, 1.4 / max(s, 1.0e-4));
     if (any(isnan(v)) || any(isinf(v))) v = vec2(0.0);
     frag = vec4(v, 0.0, 1.0);
 }
@@ -200,7 +200,7 @@ float snoise2(vec2 v) {
 # the resting picture: slow folds of noise, the same for everyone with the same seed. Made once. The flow drifts back to it, so a quiet
 # scene is never empty.
 BASE = FLOW + SIMPLEX + NEON + """
-uniform float seed, kind;
+uniform float seed, kind, low;                       // low: less than 1 when the picture can hold nothing above 1
 float fbm(vec2 p, int n) {
     float s = 0.0, a = 0.55;
     for (int i = 0; i < n; i++) { s += a * (0.5 + 0.5 * snoise2(p)); p = rot(0.7) * p * 1.9 + 11.3; a *= 0.42; }
@@ -215,7 +215,7 @@ void main() {
     vec2 w2 = vec2(fbm(p + 0.6 * w + 4.1, 2), fbm(p + 0.6 * w + 17.0, 2)) * 2.0 - 1.0;
     float a = fbm(p * 1.2 + 0.9 * w2, 2), b = fbm(p * 0.8 - 0.8 * w2 + 30.0, 2);
     if (kind < 0.5) {
-        frag = vec4(a * 1.9 + n * 0.85 * r, b * 1.5 + 0.3 + n * (0.5 - 0.6 * r), 0.30 + 0.5 * smoothstep(0.3, 0.7, b), 0.0);
+        frag = vec4(low * (a * 1.9 + n * 0.85 * r), low * (b * 1.5 + 0.3 + n * (0.5 - 0.6 * r)), 0.30 + 0.5 * smoothstep(0.3, 0.7, b), 0.0);
     } else {
         float d = 0.10 + 1.05 * pow(smoothstep(0.22, 0.90, 0.75 * a + 0.32 * fbm(p * 2.6 + 1.6 * w2, 4) + 0.30 * length(w2) - 0.12 + n * 0.16 * cos(9.0 * r + 5.0 * a)), 1.6);
         vec3 c = spectrum(0.85 + 0.75 * b + 0.30 * w2.x + n * 0.45 * r);
@@ -229,7 +229,7 @@ uniform sampler2D src;                               // the ink
 uniform sampler2D aux;                               // velocity
 uniform sampler2D aux2;                              // the resting picture
 uniform vec2 size, grid;
-uniform float dt, rest, sharp, stream_ink;
+uniform float dt, rest, sharp, stream_ink, time;
 vec2 speed(vec2 t) {                                             // the velocity through a cubic B-spline: no kinks at its big cells
     if (sharp < 1.5) return texture(aux, t).xy;
     vec2 x = t * grid - 0.5, f = fract(x), c = floor(x) + 0.5;
@@ -245,7 +245,10 @@ vec4 carried(out vec2 q) {
     vec2 b = uv - dT(v * dt);
     vec4 d = sharp > 0.5 ? cubic(src, b, size) : texture(src, b);
     vec2 o = max(abs(b - 0.5) - 0.5, 0.0);
-    if (o.x + o.y > 0.0) d = mix(d, texture(aux2, mirror_uv(b)), clamp((o.x + o.y) * 200.0, 0.0, 1.0));   // what flows in is fresh
+    if (o.x + o.y > 0.0) {                                          // what flows in is fresh, and never the same for long: no streaks
+        vec2 far = b + 0.25 * vec2(sin(0.83 * time + 5.0 * uv.y), cos(0.71 * time + 5.0 * uv.x));
+        d = mix(d, texture(aux2, mirror_uv(far)), clamp((o.x + o.y) * 200.0, 0.0, 1.0));
+    }
     q = Q(uv);
     return d;
 }
@@ -349,6 +352,14 @@ void main() {                                         // a gaussian of nine texe
     frag = c;
 }
 """
+# a longer exposure for wild playing: part of the last picture stays, as moving light smears on a long exposed photograph. What rushes and
+# flickers melts into trails; `hold` is 0 (nothing read, nothing changed) while it is played calmly.
+HOLD = """
+uniform sampler2D aux3;                              // the last picture, as it was shown
+uniform float hold;
+vec4 exposed(vec4 now, vec2 t) { return hold > 0.0 ? mix(now, to_enc(texture(aux3, t)), hold) : now; }
+"""
+
 COPY = """
 uniform sampler2D src;
 void main() { frag = texture(src, uv); }
@@ -382,7 +393,7 @@ uniform sampler2D aux2;                              // the velocity
 uniform float u_thickness, u_color, u_symmetry;
 uniform vec2 ink_size;
 uniform float cheap;                                 // 1: two reads fewer (the lowest sizes)
-""" + INKS + HUE + """
+""" + INKS + HUE + HOLD + """
 float stand(vec4 d) {                                 // how high the surface stands: the ink's body, and a bead along every bright band
     return 0.50 * d.b + 0.15 * (0.5 - 0.5 * cos(d.r * 2.0 * TAU));
 }
@@ -408,7 +419,7 @@ vec3 generate(vec2 q) {
     float melt = 0.8 * smoothstep(0.06, 0.32, thin);                                  // ... and run together into one colour.
     // bands that rush past a place blur there, as they would for an eye or a camera: without this a wild flow flickers
     float rush = abs(dot(texture(aux2, t).xy, vec2(r.r - l.r, u.r - b.r))) * ink_size.y * 0.4 * per; // bands a second
-    float blur = smoothstep(0.4, 2.0, rush);
+    float blur = smoothstep(0.3, 1.6, rush);
     fine *= 1.0 - 0.8 * blur;
     float k = ink_size.y * 0.055 * u_thickness * per;
     vec2 s = vec2(stand(r) - stand(l), stand(u) - stand(b)) * k * fine + big * 17.0 * u_thickness;
@@ -430,7 +441,7 @@ vec3 generate(vec2 q) {
     float edge = pow(1.0 - n.z, 3.0);
     col = turn_hue(col, u_color);
     col += room(ray) * (0.45 + 0.55 * edge) * (1.0 - 0.6 * blur) + turn_hue(ink(d.r + 0.35 + n.x * 0.3), u_color) * edge * 0.8;
-    return col;
+    return exposed(vec4(col, 1.0), uv).rgb;
 }
 """
 
@@ -514,7 +525,7 @@ void main() {
 }
 """
 
-FX_RIPPLES = """
+FX_RIPPLES = HOLD + """
 uniform float u_thickness, u_shine;
 uniform vec2 grid;                                   // the water's cells
 uniform float calm;                                  // much at once: each ring bends a little less, or the picture would flicker
@@ -529,8 +540,8 @@ vec4 water(vec2 t) {                                 // through a cubic B-spline
 vec4 effect(vec4 c, vec2 t) {
     vec4 w = water(t);
     w *= calm;
-    vec2 s = w.xy / (1.0 + 0.25 * length(w.xy));
-    vec2 d = -s * vec2(0.5 / aspect, 0.5) * 0.16 * u_thickness;
+    vec2 s = w.xy * 1.9 / (1.0 + 0.75 * length(w.xy));                                  // near the drop it levels off: the ring still bends far out
+    vec2 d = -s * vec2(0.5 / aspect, 0.5) * 0.20 * u_thickness;
     vec4 o = SRC(mirror_uv(t + d));
     if (rich > 0.5) {
         vec2 a = d * 0.88, b = d * 1.12;
@@ -543,7 +554,7 @@ vec4 effect(vec4 c, vec2 t) {
     float up = pow(max(dot(n, normalize(vec3(-0.34, 0.50, 0.80))), 0.0), 60.0);
     float side = pow(max(dot(n, normalize(vec3(0.52, -0.22, 0.82))), 0.0), 40.0);
     o.rgb += (vec3(1.0, 0.97, 0.92) * up * 0.9 + vec3(0.25, 0.65, 1.0) * side * 0.45) * u_shine * on * min(1.0, 0.12 * o.a + 1.4 * max(o.r, max(o.g, o.b)));      // (a gloss on black would be a grey smear)
-    return o;
+    return exposed(o, t);
 }
 """
 
@@ -621,7 +632,8 @@ void main() {
     vec2 off = texelFetch(aux, ivec2(id), 0).xy;
     float far = length(off), r = h12(id + 40.0 * float(side) + 2.2), r2 = h12(id + 40.0 * float(side) + 6.1);
     off *= 0.85 + 0.3 * r2;                          // the two halves of a cell part too
-    float turn = far * (2.0 + 5.0 * r) * depth, roll = far * (r2 - 0.5) * 3.0;
+    float swing = 1.0 - exp(-far * 1.4);                                                         // they tumble slowly, and never spin
+    float turn = swing * (1.0 + 2.2 * r) * depth, roll = swing * (r2 - 0.5) * 2.4;
     float x = 6.2831853 * r2;
     vec3 k = vec3(cos(x), sin(x), 0.0), l = vec3(p - mid, 0.0);
     vec3 m = l * cos(turn) + cross(k, l) * sin(turn) + k * dot(k, l) * (1.0 - cos(turn));       // turned about an axis in its plane
@@ -646,17 +658,17 @@ uniform vec3 rim;
 void main() {
     vec4 c = texture(src, at);
     float e = min(edge.x, min(edge.y, edge.z)), fw = max(fwidth(e), 1.0e-5);
-    float away = smoothstep(0.0, 0.04, turned.y);
+    float away = smoothstep(0.0, 0.25, turned.y), parted = smoothstep(0.0, 0.03, turned.y);
     float a = min(1.0, 1.6 * max(c.r, max(c.g, c.b)) + 0.03 * c.a);                            // glass shines where there is picture on it
-    c.rgb *= 1.0 + turned.x * 1.1 * away;
+    c.rgb *= 1.0 + turned.x * 0.8 * away;
     c.rgb += pow(max(turned.x + 0.70, 0.0), 14.0) * 0.8 * away * a;                             // a glint when it faces the lamp
-    c.rgb += rim * (1.0 - smoothstep(0.0, 1.0, e / max(fw * 1.8, 0.02))) * away * a;
-    float cut = mix(1.0, smoothstep(0.0, 1.0, e / fw), away);                                    // soft edges once they part
+    c.rgb += rim * (1.0 - smoothstep(0.0, 1.0, e / max(fw * 1.8, 0.02))) * parted * a;
+    float cut = mix(1.0, smoothstep(0.0, 1.0, e / fw), parted);                                    // soft edges once they part
     frag = vec4(c.rgb, c.a) * cut;
 }
 """
 
-FX_APART = """
+FX_APART = HOLD + """
 uniform float melting;                               // 1: carried like ink; 0: pieces, drawn already
 uniform vec2 grid;
 vec2 off_at(vec2 t) {
@@ -669,8 +681,8 @@ vec2 off_at(vec2 t) {
 vec4 effect(vec4 c, vec2 t) {
     if (melting < 0.5) {                             // the pieces, over a dim glow of the whole: the gaps are never holes
         vec4 p = to_enc(texture(aux, t));
-        return p + c * 0.30 * (1.0 - clamp(max(p.a, max(p.r, max(p.g, p.b))), 0.0, 1.0));
+        return exposed(p + c * 0.42 * (1.0 - clamp(max(p.a, max(p.r, max(p.g, p.b))), 0.0, 1.0)), t);
     }
-    return SRC(mirror_uv(t - off_at(t) * vec2(0.5 / aspect, 0.5)));
+    return exposed(SRC(mirror_uv(t - off_at(t) * vec2(0.5 / aspect, 0.5))), t);
 }
 """

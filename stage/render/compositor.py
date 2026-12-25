@@ -1415,7 +1415,7 @@ class Compositor:
                 st["fly_pos"] = (st.get("fly_pos", 0.0) + st["fly_v"] * step / 4.0) % 1.0    # lengths flown, wrapped
                 st["cruise"] = _models.cruise_step(st.get("cruise", (0.0, 0.0)), vals.get("cruise", 0.0), step)   # close flight
                 self._morph_step(st, vals, step, fs)
-        prog, s = "gen_" + gname, self._set
+        prog, s, held = "gen_" + gname, self._set, None
         tg = fs["tg"]
         textures = ()
         if gname == _tx.GEN:                          # a text: its letters first, as masks, then placed like a generator
@@ -1441,6 +1441,10 @@ class Compositor:
             textures = ((0, got[0]), (1, got[1]), (2, got[2]))
             for k, v in got[3].items():
                 s(prog, k, v)
+            held = fst["flow"]
+            s(prog, "hold", self._flow.hold(held, vals, fs["dt"]))
+            if held.last is not None:
+                textures += ((3, held.last.tex["last"]),)
         if gname == _fx.MODEL_BANK:                   # a 3D model: drawn with depth first, then placed like a generator
             wob = vals["wobble"] * _models.WOBBLE_MAX * math.sin(math.pi * st.get("beat", 0.0))
             beat = st.get("beat", 0.0)
@@ -1490,6 +1494,8 @@ class Compositor:
         late_key = luma_key and self._has_effects(d)                    # keyed after its effects (see LUMAKEY)
         s(prog, "luma_alpha", 1.0 if luma_key and not late_key else 0.0)
         self._pass(prog, tg.fbo["C0"], textures, tg.size)
+        if held is not None:
+            self._flow.keep(held, tg.fbo["C0"], tg.size, self._working_dtype)
         self._fs["draws"] += 1
         self._depth_ctx = dict(cid=cid, reason="a generator or 3D model has no depth map")
         lay["depth"] = self._depth_ctx
@@ -1822,7 +1828,7 @@ class Compositor:
         dst = tg.fbo["%s%d" % (pair, 1 - i)]
         if isf:
             return self._isf_effect(typ, vals, sel, src_tex, dst, key, fs)
-        aux = None
+        aux = held = None
         st = None
         # state that moves with time whether or not the pass runs this frame
         if typ == "strobe":
@@ -1879,9 +1885,10 @@ class Compositor:
             if got is None:                                   # everything at rest, or no room for one more
                 self._notes["effect_noop"] += 1
                 return False
-            aux = got[0]
+            aux, held = got[0], fst["flow"]
             for k, v in got[1].items():
                 self._set(prog, k, v)
+            self._set(prog, "hold", self._flow.hold(held, vals, fs["dt"]))
         if typ == "glow":
             # a pyramid: each level is the previous one at half size, blurred with taps one texel apart (no gaps)
             # the bright pyramid (each level the power mean of the one above, so thin lines keep their peak), then
@@ -1932,6 +1939,8 @@ class Compositor:
             texs = ((0, src_tex),) + tuple((1 + k, t) for k, t in enumerate(aux))
         else:
             texs = ((0, src_tex), (1, aux))
+        if held is not None and held.last is not None:
+            texs += ((3, held.last.tex["last"]),)
         mip = self.filter_minified and typ in MINIFYING and MINIFYING[typ](vals)
         if mip:                                       # mipmaps (and anisotropy) for a minified, warped lookup
             src_tex.build_mipmaps(0, FLIGHT_MIPS)
@@ -1951,6 +1960,8 @@ class Compositor:
                         src_tex.anisotropy = 1.0
                     except Exception:
                         self._aniso_ok = False
+        if held is not None:
+            self._flow.keep(held, dst, tg.size, self._working_dtype)
         if typ in HIST_EFFECTS:
             self.ctx.copy_framebuffer(st["hist"]["fbo"], dst)
         return True
