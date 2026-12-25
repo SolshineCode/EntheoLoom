@@ -182,6 +182,11 @@ GENERATORS = {
                          + _RGB(0.2, 0.9, 1.0)),
     "rings": dict(label="Rings", params=(_p("count", 1, 64, 10, kind="int"), _p("width", 0, 1, 0.3), _SPEED, _p("x", -1, 1, 0.0),
                                         _p("y", -1, 1, 0.0)) + _RGB(1.0, 0.3, 0.8)),
+    # five rings on dark water, each with its own age (0 just started, 1 gone), strength and place from left to right: made to be driven by
+    # a player (stage.player play.age1.. play.power1.. play.place1..). `calm` is the slow swell, `lift` the brightness of all of it.
+    "ripples": dict(label="Ripples", params=(_p("speed", -8, 8, 0.25), _p("calm", 0, 1, 0.5), _p("width", 0, 1, 0.35), _p("hue", 0, 1, 0.55, wrap=True),
+                                            _p("spread", 0, 1, 0.6), _p("lift", 0, 1, 0.0))
+                    + tuple(_p(f"{n}{i}", 0, 1, v) for i in range(1, 6) for n, v in (("age", 1.0), ("power", 0.0), ("place", 0.5)))),
     "grid": dict(label="Grid", params=(_p("cells_x", 1, 64, 16, kind="int"), _p("cells_y", 1, 64, 9, kind="int"), _p("width", 0, 1, 0.08),
                                       _p("speed", -8, 8, 0.0)) + _RGB(0.3, 1.0, 0.5)),
     "stripes": dict(label="Stripes and checker", params=(_p("count", 1, 64, 8, kind="int"), _p("angle", 0, 1, 0.0, wrap=True),

@@ -4011,3 +4011,23 @@ source `hands`, which counts as a human (`obs.HUMAN_VIA`) and pauses the Full sh
 
 **In the panel** `hands_view.js` builds one view: into `#page-hands` where the page has that region (the panel with tabs: one row in `TABS`, one `<section id="page-hands" class="page">`),
 else as a card in Setup. The sign on every page is its own.
+
+## Play along (2026-12-25)
+
+One person plays an instrument, by MIDI or heard through a sound input, and the picture follows. For people: docs/PLAY_ALONG.md.
+
+- `stage/player.py` `Player`: messages or hits in, the `play.*` signals out (drivers.AUDIO_SOURCES and TRIGGER_SOURCES hold them). With no source
+  `step` returns the shared dict IDLE. `play.light` is the only signal a scene may use for brightness (at most 2.5 rises a second).
+- `stage/midi.py`: aftertouch arrives as the kinds `chanpress` and `polypress`, read by the player only. `MidiControl.tap` / `.played`: the ports
+  that are played along lose their default bindings and keep the person's own. `.quiet`: started for this alone, so no port has default bindings.
+- `stage/playsound.py` `SoundFollower`: stands in for the Analyzer behind an AudioInput of its own, so the main sound input and its block in
+  Lean Mode are untouched. `Permit`: off at every start, a person's yes, off ten minutes after the last hit.
+- Command `play {op: allow {on, agree} | source {source: none | orba | midi | sound, port?, device?} | scene {id} | stop}`. Refused for every AI and
+  automatic sender. `submit` lets `PlayAlong.resolve` look up or make the clip on the caller's thread. The model command `play_show` is internal.
+- Live packet `play`: {source, hits, ago, hard, held, pitch, bright, level, busy, pad, pads, moves, bends, presses, permit, listening, device,
+  port, scene, words}, or without the numbers while the source is none. `GET /api/play`: {scenes, problems, inputs, ports, midi, sound}.
+- Lean Mode: MIDI and the sound input start when they are chosen and end when they are not. The layer limit counts layers that draw: before, four
+  empty layers of a new show kept the fifth from being drawn.
+- A wall look as a scene (`clip: "wall:<look>"`): `wall_look` puts it on, `PlayAlong.on_wall` then moves the values of `plan["room"]` in place, before `mapping.room.frame`, while
+  `room.ready` is that look. The composition's controls and drivers are never touched, so the look keeps its name and a person's change ends the playing.
+- `stage/player.py` is a person who plays an instrument; `stage/play/` are figures; `mapping.room.play` are the drawn hands that play with the room. Three things with nearly one name.

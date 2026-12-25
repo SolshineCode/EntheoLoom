@@ -26,7 +26,16 @@ const SRC_WORDS = {
   ...Object.fromEntries(['left', 'right'].flatMap((s) => [['x', 'left-right'], ['y', 'height'], ['open', 'how open'], ['pinch', 'thumb to index finger'], ['speed', 'speed'], ['near', 'towards the camera']]
     .map(([k, l]) => ['hand.' + s + '_' + k, 'My ' + s + ' hand: ' + l]))),
 };
-export const srcWords = (s) => SRC_WORDS[s] || (s.startsWith('band') ? 'Band ' + (Number(s.slice(4)) + 1) : s);
+// play.*: what somebody plays on the Play along card (stage/player.py). The numbered ones keep their number.
+const PLAY_WORDS = {
+  hit: 'hit', hard: 'how hard', held: 'note held', since: 'time since the hit', pitch: 'low to high', bright: 'dull to bright', level: 'loudness', busy: 'how fast',
+  bend: 'pitch bend', press: 'pressing', light: 'light (never flashes)', turn: 'turning', pad: 'pad', move: 'movement', age: 'age of ring', power: 'strength of ring', place: 'place of ring',
+};
+function playWords(s) {
+  const m = /^play\.([a-z]+)(\d*)$/.exec(s);
+  return m && PLAY_WORDS[m[1]] ? 'Playing: ' + PLAY_WORDS[m[1]] + (m[2] ? ' ' + m[2] : '') : null;
+}
+export const srcWords = (s) => SRC_WORDS[s] || playWords(s) || (s.startsWith('band') ? 'Band ' + (Number(s.slice(4)) + 1) : s);
 export const SOUND_FALLBACK = ['level', 'low', 'mid', 'high', 'flux', 'band0', 'band1', 'band2', 'band3', 'band4', 'band5', 'band6', 'band7',
   'voice', 'room.motion', 'room.crowd', 'room.x', 'room.y', 'room.sway', 'room.hands'];
 const SRC_HELP = {

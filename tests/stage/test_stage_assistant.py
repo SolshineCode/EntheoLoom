@@ -122,6 +122,8 @@ def test_manual_covers_vocabularies(manual):
     for k in dr.KINDS:
         assert k in manual
     said = {head + end for head, ends in re.findall(r"([\w.]+) \+ ([\w ]+)", manual) for end in ends.split()}       # "hand.left_ + x y": hand.left_x, hand.left_y
+    said |= {head + end for head, ends in re.findall(r"([\w.]+) \+ ([\w .]+)", manual) for end in ends.split()}
+    said |= {f"{stem}{i}" for s in said | set(re.findall(r"[\w.]+", manual)) for stem, a, b in re.findall(r"^(.*?)(\d+)\.\.(\d+)$", s) for i in range(int(a), int(b) + 1)}   # pad1..8
     for s in dr.AUDIO_SOURCES + dr.TRIGGER_SOURCES + dr.LFO_SHAPES + dr.MODES + dr.CURVES:
         assert s in manual or s in said, s
     for g in md.SYNCS + md.DIRECTIONS + md.SIDES + md.ACTION_ON + md.ACTION_DO:

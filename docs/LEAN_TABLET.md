@@ -43,6 +43,7 @@ Tested on 2026-12-25 (`6ea1dd8`, AC power, `1280x720` Mini-HDMI projector on *Ex
 3. Can the corners be dragged well with a finger on the 10.8 inch screen? Is anything too small? *(Still needs hands-on check with `entheoloom tablet`.)*
 4. Does a phone connect by the code, over the phone's own hotspot? *(Still needs hands-on check.)*
 5. Does Windows find the tablet's camera, and is the scan (experimental) any good in a dark room? *(Not run yet; awaiting owner approval.)*
+6. Playing along with an Orba 2 or the microphone: [PLAY_ALONG.md](PLAY_ALONG.md) has its own list.
 
 ## For whoever improves it, a person or an AI agent
 

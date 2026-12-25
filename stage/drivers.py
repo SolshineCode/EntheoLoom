@@ -22,6 +22,7 @@ What this module is not: it does not know about layers, clips or effects, and it
 import math
 from collections.abc import Mapping
 
+from . import player as _player
 from ._strict import finite
 
 KINDS = ("audio", "eq_band", "sidechain", "trigger", "lfo", "step", "clip", "macro", "transition", "breath")
@@ -37,8 +38,8 @@ ROOM_SOURCES = ("room.motion", "room.crowd", "room.x", "room.y", "room.sway", "r
 HAND_SOURCES = tuple(f"hand.{s}_{k}" for s in ("left", "right") for k in ("x", "y", "open", "pinch", "speed", "near")) + ("hand.seen",)
 RX_SOURCES = ("rx.kick", "rx.snare", "rx.hat", "rx.bass", "rx.mid", "rx.centroid", "rx.energy", "rx.density", "rx.beat",
               "rx.roll", "rx.accent", "rx.phrase", "rx.flash", "rx.drop", "rx.build", "rx.gain")
-AUDIO_SOURCES = SOUND_SOURCES + VOICE_SOURCES + ROOM_SOURCES + HAND_SOURCES + RX_SOURCES
-TRIGGER_SOURCES = ("kick", "snare", "hat", "onset", "beat", "bar", "voice_start")
+AUDIO_SOURCES = SOUND_SOURCES + VOICE_SOURCES + ROOM_SOURCES + HAND_SOURCES + RX_SOURCES + _player.SIGNALS        # play.*: what a person plays
+TRIGGER_SOURCES = ("kick", "snare", "hat", "onset", "beat", "bar", "voice_start") + _player.TRIGGERS
 LFO_SHAPES = ("sine", "triangle", "saw", "ramp", "square", "random", "noise")
 LFO_DIRECTIONS = ("one_way", "both")
 MOVES_WITH = ("level", "hit")
@@ -59,7 +60,8 @@ TRANSITION_SIGNALS = {"layer": "transition", "comp": "comp_transition"}
 GAIN_MAX, ATTACK_MAX_MS, RELEASE_MAX_MS, DECAY_MAX_MS = 8.0, 2000.0, 5000.0, 10000.0
 STEPS_MAX, POINTS_MAX, MACROS = 64, 16, 8
 BEATS_PER_BAR = 4.0
-COUNTER_KEYS = {"kick": "kick_n", "snare": "snare_n", "hat": "hat_n", "onset": "onset_n", "voice_start": "voice_start_n"}
+COUNTER_KEYS = {"kick": "kick_n", "snare": "snare_n", "hat": "hat_n", "onset": "onset_n", "voice_start": "voice_start_n",
+                **_player.COUNTERS}
 TAU = 2.0 * math.pi
 # breath: a weighted follower. The value has mass: it starts from rest, arrives after about `weight_s`, can overshoot a
 # little (`bounce`), lets go `exhale` times more slowly than it takes in, and keeps moving on two slow waves when the

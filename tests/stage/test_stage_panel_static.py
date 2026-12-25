@@ -114,6 +114,7 @@ def contract_commands():
              "slot_text", "text_show", "text_hide",                      # "Text layers"
              "objcal",                            # "A model on its real object: object calibration"
              "automap",                           # "Automatic mapping from a webcam scan"
+             "play",                              # "Play along"
              "loopset", "bake",                   # "Captured scenes, sets of loops, harvesting"
              "lights",                            # "Lights"
              "drop",                              # "The living wall": the drop
@@ -1230,6 +1231,11 @@ def test_browser_add_video_cancel_during_upload_and_while_running(browser, fresh
     choose(page, video("slow.mp4", 6_000_000))
     start(page)
     page.wait_for_selector(".imp-bar")
+    page.evaluate("window.wasCancel = document.querySelector('.imp-row [data-act=cancel-up]')")
+    now = lambda: int(page.locator(".imp-bar").get_attribute("aria-valuenow"))      # noqa: E731
+    at = now()
+    assert wait_for(lambda: now() >= at + 3)                                         # it goes on, and the button is the one that was there
+    assert page.evaluate("window.wasCancel === document.querySelector('.imp-row [data-act=cancel-up]')") and "%" in page.locator('.imp-row .imp-state').first.inner_text()
     page.get_by_role("button", name="Cancel the upload of slow.mp4").click()
     page.wait_for_selector(".imp-bar", state="detached")
     assert wait_for(lambda: mock.imports and mock.imports[-1]["state"] == "cancelled", 5)
@@ -5150,7 +5156,7 @@ def test_browser_generators_listed_placed_and_their_controls_in_the_clip_panel(b
     page.locator("#browser [role=tab]", has_text="Sources").click()
     rows = page.locator(".genlist .genrow")
     rows.first.wait_for()
-    assert rows.count() == len(gens) == 26                  # the 10 simple generators, the 8 procedural scenes , text, scenes of figures and six room looks
+    assert rows.count() == len(gens) == 27                  # the 10 simple generators, the 8 procedural scenes , text, scenes of figures and six room looks, ripples
     assert sorted(rows.evaluate_all("(r) => r.map((x) => x.dataset.gen)")) == sorted(gens)
     for r in rows.all():
         assert (r.get_attribute("title") or "").strip()
@@ -5194,7 +5200,7 @@ def test_browser_3d_models_listed_placed_and_their_controls_in_the_clip_panel(br
     rows = page.locator(".modellist .modelrow")
     rows.first.wait_for()
     assert rows.evaluate_all("(r) => r.map((x) => x.dataset.model)") == ["lattice", "temple"]
-    assert page.locator(".genlist .genrow").count() == 26                    # the generators are listed apart
+    assert page.locator(".genlist .genrow").count() == 27                    # the generators are listed apart
     cell_at(page, 3, 0).click()
     n0 = len(mock.log)
     page.locator('.modelrow[data-model="lattice"]').click()

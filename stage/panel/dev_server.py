@@ -81,7 +81,7 @@ ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "g
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
                "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "focus_chart", "figures",
                "room_go", "wall_look", "cue_look", "drop", "livehands", "mudra", "hands_play", "fairy", "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
-               "objcal", "automap", "scene_pack", "loopset", "bake", "check_picture", "checks"} | OUTPUT_CMDS
+               "objcal", "automap", "scene_pack", "loopset", "bake", "check_picture", "checks", "play"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -154,6 +154,34 @@ class DevWindow:
     def numbers(self):
         self.shown += 1
         return types.SimpleNamespace(poll=lambda: 0)
+
+
+class _PlayHost:
+    """What stage.playalong.PlayAlong needs of the engine, answered by the mock."""
+
+    def __init__(self, mock):
+        self.m, self.lean_gate, self.models_dir = mock, None, Path(mock._map_dir.name) / "models"
+
+    comp = property(lambda s: s.m.comp)
+    transport = property(lambda s: s.m.transport)
+    showpilot = property(lambda s: s.m.showpilot)
+    mapping = property(lambda s: s.m.mapping)
+    midi = property(lambda s: s.m.midi, lambda s, v: setattr(s.m, "midi", v))
+
+    def live(self):
+        return self.m.live
+
+    def _cmd_stop_layer(self, cid, c, ts):
+        self.m.dispatch(dict(c, cmd="stop_layer"))
+
+    def _cmd_launch_cell(self, cid, c, ts):
+        self.m.dispatch(dict(c, cmd="launch_cell"))
+
+    def _cmd_showpilot(self, cid, c, ts):
+        self.m.dispatch(dict(c, cmd="showpilot"))
+
+    def _cmd_wall_look(self, cid, c, ts):
+        self.m.dispatch(dict(c, cmd="wall_look"))
 
 
 class Mock(TimelineMixin, LooksMidiMixin):
@@ -308,6 +336,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.anchor_files, self.anchor_recent = {}, []   # morph anchors: model name -> {points, provenance}
         self.anchor_agent, self.anchor_used, self.anchor_limit = None, 0, 15      # (a test sets an agent's name to try the allowance)
         self._tl_init()
+        from stage.playalong import PlayAlong
+        self.play = PlayAlong(_PlayHost(self), time.monotonic)      # Play along: the real thing, on the made-up MIDI below; a test gives it a sound input
         self._lm_init()                                  # looks, sound presets and MIDI (dev_looks_midi.py)
         self._tl_publish()
         self.publish_structure()
@@ -540,6 +570,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         sig.update({"room.motion": m if room else 0.0, "room.crowd": 0.4 if room else 0.0, "room.x": 0.5 + 0.4 * math.sin(now * 0.7) if room else 0.0,
                     "room.y": 0.5 if room else 0.0, "room.sway": 0.3 if room else 0.0, "room.hands": 0.0, "room_on": 1.0 if room else 0.0})
         sig["beat"], sig["bpm"] = b, self.bpm
+        sig.update(self.play.signals())
         self.sig = sig
         st = types.SimpleNamespace(beat=b, bpm=self.bpm, epoch=self.epoch, beats_per_bar=4.0, phrase_beats=16.0)
         self._clock_state = st
@@ -804,6 +835,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.mapping.mudra_command(c)
         elif name == "surf":
             self.mapping.command(c)
+        elif name == "play":
+            self.play.command(self.play.resolve(c))
         elif name == "loopset":
             if c.get("id") not in {d["id"] for d in self.loopsets}:
                 raise ValueError("no such set")
@@ -1143,7 +1176,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             mapping=dict(self.mapping.packet(), auto=self.automap.packet()), autopilot=dict(on=bool(self.transport.autopilot_on)), changes=self.changes.packet(time.monotonic()), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
             outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(), focus_chart=self.focus.packet(), figures=self.figures.packet(),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state),
-            lights=self.lights.packet())
+            lights=self.lights.packet(), play=self.play.packet())
         self.live.update(self.lm_live())
         if self.with_safety:
             dark = self.black_stored is not None and float(self.comp.bank.base("master")) <= _DARK
@@ -1634,6 +1667,8 @@ class Handler(BaseHTTPRequestHandler):
                 if raw != "" and int(raw) == rev:
                     return self.js({"unchanged": True})
                 return self.send(200, "application/json; charset=utf-8", text.encode())
+            if method == "GET" and path == "/api/play":
+                return self.js(m.play.api())
             if method == "GET" and path.startswith("/api/livehands/"):   # as stage/server.py
                 if self.headers.get("X-Agent"):
                     raise Reply(403, "the hands' camera belongs to the person")
