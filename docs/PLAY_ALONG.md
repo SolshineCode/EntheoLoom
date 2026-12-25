@@ -84,6 +84,11 @@ speaks for it.
 
 | Scene | What it does |
 |---|---|
+| Liquid | Glossy marbled ink. Each hit drops colour in and pushes it, a held note streams. |
+| Smoke | Neon smoke. Each hit sends up a cloud, a held note keeps it coming. |
+| Liquid mandala | Ink that flows in six mirrored slices. |
+| Water over a mandala | Each hit throws a drop, and its rings run through the whole picture. |
+| Shatter | Hits break a mandala into splinters. When you stop they find their way back. |
 | Ripples | Each hit starts a ring on dark water. Low notes left, high notes right. |
 | Mandala | A round pattern that turns while you play and opens with each hit. |
 | Apart and together | A 3D object flies apart and comes back together. |
@@ -91,7 +96,6 @@ speaks for it.
 | Eye on the wall | One great eye on the mapped wall looks where you play. |
 | Mandala on the wall | Neon patterns on the mapped shapes, which breathe and change colour. |
 | Mandala with hands | Two large hands reach out of the wall, neon patterns behind them. |
-| Liquid, Smoke | Not in this version yet. |
 
 The two 3D scenes take the 3D model that is on the picture when you tap them. Without one they use a crystal that EntheoLoom makes itself.
 In the full program the scenes are richer (glow, colours that shift); Lean Mode leaves out what is too heavy.
@@ -169,7 +173,8 @@ into the show: the values are moved on their way to the wall, and only while tha
 Two rules are checked, and a line that breaks one is left out with a message, without harm to the others:
 
 - a control that makes the picture brighter follows `play.light` and nothing else;
-- a signal that jumps with each hit must fall back over 250 ms or more.
+- a signal that jumps with each hit must fall back over 250 ms or more. The live fluids (liquid, smoke, and the effects ripples and apart) keep calm by
+  themselves: there `hit` may fall in 60 ms, so that a fast roll stays single hits, and `where` at once.
 
 In Lean Mode a generator or effect that `stage/lean/gate.py` calls too heavy is not used. Afterwards run
 `pytest tests/stage/test_stage_playalong.py tests/stage/test_stage_playalong_gl.py`: it draws every scene, checks that a hit is seen, and

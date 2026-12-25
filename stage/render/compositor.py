@@ -58,6 +58,7 @@ from .. import effects as _fx
 from .. import model as _md
 from ..lean.bench import is_software_renderer
 from . import flashlimit as _fl
+from . import flow as _flow
 from . import isf_gl as _isf_gl
 from . import models as _models
 from .. import morph as _morph
@@ -81,6 +82,8 @@ BLUR_SIGMA = 0.06                   # blur radius 1 = a gaussian sigma of 6 % of
 BLUR_FULL_MAX = 3.0                 # sigma in output pixels up to which the blur runs at full resolution
 BLUR_LEVEL_MAX = 12.0               # above that, the smallest pyramid level where sigma is at most this many texels
 HIST_EFFECTS = ("trails", "infinite_zoom")
+FLOW_GENERATORS = ("liquid", "smoke")     # drawn from a live flow (stage.render.flow)
+FLOW_EFFECTS = ("ripples", "apart")       # they bend the picture with live water or a flow; at rest they run no pass
 KEYING_EFFECTS = ("chroma_key",)    # effects that make the clip's alpha themselves (no brightness key on an alpha layer)    # effects that feed back their last output (the trails pool)
 KEY_PARAMS = tuple(p for p in _md.LAYER_PARAMS if p.name in ("key_threshold", "key_soft"))
 KEY_DEFAULTS = dict(key_threshold=0.15, key_soft=0.1)
@@ -384,6 +387,7 @@ class Compositor:
         self._depth_paths = {}                       # clip id -> (path or None, when looked up)
         self._depth_issues = OrderedDict()           # clip id -> reason (a depth selection on a clip with no map)
         self._depth_ctx = None                       # the depth map and transform the selections of a pass use
+        self._launch = None                          # which launch of its clip the chain works on (a new one starts its flow afresh)
         self.soft_highlights, self.dither, self.linear_light = bool(soft_highlights), bool(dither), bool(linear_light)
         k = _finite(highlight_knee)
         self.highlight_knee = min(max(k if k is not None else HIGHLIGHT_KNEE, 0.5), 0.95)
@@ -522,6 +526,7 @@ class Compositor:
         else:
             self._models = _Models(ctx, self.created, models_dir, sample_glsl=_sample_glsl(cache))
         lean_on = getattr(self._lean_profile, "active", False)
+        self._flow = _flow.Flow(ctx, self.created, lean=lean_on, fps_cap=getattr(self._lean_profile, "fps_cap", None) if lean_on else None)
         self._text = _TextLayers(ctx, max_px=128 if lean_on else 256)      # text cells (no font is read before one has text)
         self._figures = None                                               # scenes of figures (stage.play.draw), made when the first is shown
 
@@ -592,6 +597,11 @@ class Compositor:
                     for n in ("P0", "P1", "PY"):
                         t.fbo[n].clear(0.0, 0.0, 0.0, 0.0)
         self.flash_limit = on
+
+    def watch_speed(self, on):
+        """Let the live fluids step down to smaller fields when the pictures keep coming late (a live show in Lean Mode). Off by default:
+        a bake or a video render takes the time it needs, and must look the same every time."""
+        self._flow.watch = bool(on)
 
     def _lim_reset(self):
         """A clean limiter state (the weights are kept); readbacks still in flight belong to the old generation."""
@@ -675,7 +685,7 @@ class Compositor:
                     trails_pool=dict(in_use=in_use, total=self._hist_total, cap=TRAIL_POOL),
                     states=len(self._state), monitor_jpegs=self.monitor.encoded if self.monitor is not None else 0, last_error=self._last_error,
                     depth_issues=[dict(clip_id=k, reason=v) for k, v in self._depth_issues.items()],
-                    models=self._models.stats(), text=self._text.stats(), isf=self.isf.stats(),
+                    models=self._models.stats(), text=self._text.stats(), isf=self.isf.stats(), flow=self._flow.stats(),
                     flash_limit=dict(enabled=self.flash_limit, engaged=self._lim.engaged,
                                      strength=self._lim.strength, hot_cells=self._lim.hot_cells,
                                      engaged_s=self._lim.engaged_s, events=self._lim.events,
@@ -696,7 +706,10 @@ class Compositor:
         for s in self._state.values():
             if s.get("isf") is not None:
                 s["isf"].release()
+            if s.get("flow") is not None:
+                s["flow"].release()
         self.isf.release()
+        self._flow.release()
         if self.monitor is not None:
             self.monitor.release()
         self.timer.release()
@@ -736,7 +749,7 @@ class Compositor:
 
     def _vram(self):
         mon_b = self.monitor.bytes_held() if self.monitor is not None else 0
-        n = sum(t.nbytes for t in self._targets.values()) + mon_b + self._models.texture_bytes() + self._text.texture_bytes() + self.isf.nbytes()
+        n = sum(t.nbytes for t in self._targets.values()) + mon_b + self._models.texture_bytes() + self._text.texture_bytes() + self.isf.nbytes() + self._flow.nbytes()
         hs = [s["hist"] for s in self._state.values() if s.get("hist") is not None] + self._hist_free
         b_px = 4 if self._working_dtype == "f1" else 8
         return n + sum(h["size"][0] * h["size"][1] * b_px for h in hs)
@@ -830,7 +843,7 @@ class Compositor:
         # (both outputs; the chain ping-pongs in the layer buffers, which are free now)
         cfx = plan.get("comp_fx")
         if cfx is not None:
-            self._depth_ctx = None                   # no clip here: a depth selection acts as the whole picture
+            self._depth_ctx = self._launch = None    # no clip here: a depth selection acts as the whole picture
             try:
                 ci = self._chain(cfx, "L", 1, (name, "comp"), fs, src=out_tex)
                 if self._chain_ran:
@@ -1120,6 +1133,8 @@ class Compositor:
                 self._hist_free.append(s["hist"])
             if s.get("isf") is not None:
                 s["isf"].release()
+            if s.get("flow") is not None:
+                s["flow"].release()
         for s in self._state.values():                # its place in the chain went to another effect
             i = s.get("isf")
             if i is not None and s["pass_"] == name and i.used is not None and now - i.used > STATE_TTL:
@@ -1211,6 +1226,7 @@ class Compositor:
                 self._set("blend_add", "op", dop)
                 self._pass("blend_add", tg.fbo["L1"], ((0, tg.tex["C%d" % ci]), (1, tg.tex["L0"])), tg.size)
                 li = 1
+        self._launch = None
         li = self._chain(effects, pair, li, (fs["name"], uid, "layer"), fs)
         if sel[0]:
             self._set_selection("key", sel)
@@ -1245,7 +1261,7 @@ class Compositor:
         except TypeError:
             uid = repr(uid)
         tg, o = fs["tg"], fs["o"]
-        self._depth_ctx = None                       # the composite has no single clip: depth acts as everything
+        self._depth_ctx = self._launch = None        # the composite has no single clip: depth acts as everything
         i = self._chain(effects, "L", 1, (fs["name"], uid, "below"), fs, src=tg.tex["O%d" % o])
         if not self._chain_ran:
             return
@@ -1428,6 +1444,7 @@ class Compositor:
             dctx = dict(cid=cid, frame=f, a=(0.0, 0.0, 1.0, 0.0), b=(ca, 0.0, 0.0, 1.0), fit=1.0)
         self._depth_ctx = dctx
         lay["depth"] = dctx if mo is None else dict(cid=cid, reason="the clip travels with a motion")
+        self._launch = d.get("launch")
         ci = self._chain(d.get("effects"), "C", 0, (fs["name"], uid, cid), fs)
         if late_key:
             ci = self._lumakey(ci, tg)
@@ -1453,7 +1470,7 @@ class Compositor:
                 st["fly_pos"] = (st.get("fly_pos", 0.0) + st["fly_v"] * step / 4.0) % 1.0    # lengths flown, wrapped
                 st["cruise"] = _models.cruise_step(st.get("cruise", (0.0, 0.0)), vals.get("cruise", 0.0), step)   # close flight
                 self._morph_step(st, vals, step, fs)
-        prog, s = "gen_" + gname, self._set
+        prog, s, held = "gen_" + gname, self._set, None
         tg = fs["tg"]
         textures = ()
         if gname == _tx.GEN:                          # a text: its letters first, as masks, then placed like a generator
@@ -1481,6 +1498,19 @@ class Compositor:
                 self._notes["isf_not_ready"] += 1
                 return 0
             prog, textures, vals = "gen_isf", ((0, tex),), {}
+        if gname in FLOW_GENERATORS:                  # liquid and smoke: the flow moves on, then its picture is placed
+            fst = self._st((fs["name"], uid, cid, "flow", d.get("launch")), fs["name"])
+            got = self._flow.ink(fst, gname, vals, tg.size, fs["dt"], self._clock[fs["name"]], advance=self._once(fst, fs))
+            if got is None:
+                self._notes["flow_full"] += 1
+                return 0
+            textures = ((0, got[0]), (1, got[1]), (2, got[2]))
+            for k, v in got[3].items():
+                s(prog, k, v)
+            held = fst["flow"]
+            s(prog, "hold", self._flow.hold(held, vals, fs["dt"]))
+            if held.last is not None:
+                textures += ((3, held.last.tex["last"]),)
         if gname == _fx.MODEL_BANK:                   # a 3D model: drawn with depth first, then placed like a generator
             wob = vals["wobble"] * _models.WOBBLE_MAX * math.sin(math.pi * st.get("beat", 0.0))
             beat = st.get("beat", 0.0)
@@ -1530,9 +1560,12 @@ class Compositor:
         late_key = luma_key and self._has_effects(d)                    # keyed after its effects (see LUMAKEY)
         s(prog, "luma_alpha", 1.0 if luma_key and not late_key else 0.0)
         self._pass(prog, tg.fbo["C0"], textures, tg.size)
+        if held is not None:
+            self._flow.keep(held, tg.tex["C0"], tg.size, self._working_dtype)
         self._fs["draws"] += 1
         self._depth_ctx = dict(cid=cid, reason="a generator or 3D model has no depth map")
         lay["depth"] = self._depth_ctx
+        self._launch = d.get("launch")
         ci = self._chain(d.get("effects"), "C", 0, (fs["name"], uid, cid), fs)
         if late_key:
             ci = self._lumakey(ci, tg)
@@ -1861,7 +1894,7 @@ class Compositor:
         dst = tg.fbo["%s%d" % (pair, 1 - i)]
         if isf:
             return self._isf_effect(typ, vals, sel, src_tex, dst, key, fs)
-        aux = None
+        aux = held = None
         st = None
         # state that moves with time whether or not the pass runs this frame
         if typ == "strobe":
@@ -1911,6 +1944,17 @@ class Compositor:
                 self._st(key, fs["name"])["stale"] = True             # the history stops following the picture
             self._notes["effect_noop"] += 1
             return False
+        if typ in FLOW_EFFECTS:
+            fst = self._st(key + ("flow", self._launch), fs["name"])
+            got = self._flow.bend(fst, typ, vals, src_tex, (tg.fbo["X0"], tg.tex["X0"]), tg.size, fs["dt"], self._clock[fs["name"]],
+                                  advance=self._once(fst, fs))
+            if got is None:                                   # everything at rest, or no room for one more
+                self._notes["effect_noop"] += 1
+                return False
+            aux, held = got[0], fst["flow"]
+            for k, v in got[1].items():
+                self._set(prog, k, v)
+            self._set(prog, "hold", self._flow.hold(held, vals, fs["dt"]))
         if typ == "glow":
             # a pyramid: each level is the previous one at half size, blurred with taps one texel apart (no gaps)
             # the bright pyramid (each level the power mean of the one above, so thin lines keep their peak), then
@@ -1961,6 +2005,8 @@ class Compositor:
             texs = ((0, src_tex),) + tuple((1 + k, t) for k, t in enumerate(aux))
         else:
             texs = ((0, src_tex), (1, aux))
+        if held is not None and held.last is not None:
+            texs += ((3, held.last.tex["last"]),)
         mip = self.filter_minified and typ in MINIFYING and MINIFYING[typ](vals)
         if mip:                                       # mipmaps (and anisotropy) for a minified, warped lookup
             src_tex.build_mipmaps(0, FLIGHT_MIPS)
@@ -1980,6 +2026,8 @@ class Compositor:
                         src_tex.anisotropy = 1.0
                     except Exception:
                         self._aniso_ok = False
+        if held is not None:
+            self._flow.keep(held, tg.tex["%s%d" % (pair, 1 - i)], tg.size, self._working_dtype)
         if typ in HIST_EFFECTS:
             self.ctx.copy_framebuffer(st["hist"]["fbo"], dst)
         return True

@@ -22,6 +22,7 @@ of 1 LSB before the 8-bit output (dither), faded out at exact black and white so
 """
 import math
 
+from . import flow_glsl as _flow
 from . import textlayer as _textlayer
 
 
@@ -218,6 +219,7 @@ void main() {
 
 # Each body defines vec4 effect(vec4 c, vec2 t) with uniforms u_<control name> (names from stage.effects).
 EFFECTS = {
+    "ripples": _flow.FX_RIPPLES, "apart": _flow.FX_APART,       # bent by their water or flow (stage.render.flow)
     "glow": """
 uniform float u_amount;
 uniform sampler2D aux2;
@@ -804,6 +806,7 @@ void main() {
 """
 
 GENERATORS = {
+    "liquid": _flow.SHOW_LIQUID, "smoke": _flow.SHOW_SMOKE,      # drawn from their flow (stage.render.flow)
     "text": "",                             # drawn from letters: textlayer.FRAGMENT, below in all_fragments
     "room_scene": "",                       # drawn by stage.play.draw, then placed as a picture (gen_isf)
     "room_neon": "", "room_blocks": "", "room_hands": "", "room_shadows": "", "room_sanctuary": "", "room_lamps": "",      # drawn over the mapped picture by the output pass (stage.mapping.room_layers)

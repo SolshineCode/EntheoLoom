@@ -2,6 +2,73 @@
   "about": "The ready scenes of the Play along card. One entry is one button. docs/PLAY_ALONG.md says how to add one; stage/playscenes.py checks every entry.",
   "scenes": [
     {
+      "id": "liquid",
+      "name": "Liquid",
+      "words": "Glossy marbled ink. Each hit drops colour in and pushes it, a held note streams.",
+      "clip": "gen:liquid",
+      "set": {"gen/strength": 0.8, "gen/thickness": 0.6, "gen/settle": 0.35},
+      "follow": [
+        ["gen/hit", "play.hit", 0, 1, {"rise_ms": 0, "fall_ms": 60}],
+        ["gen/where", "play.pitch", 0.05, 0.95, {"rise_ms": 0, "fall_ms": 0}],
+        ["gen/stream", "play.held", 0, 0.6, {"rise_ms": 300, "fall_ms": 400}],
+        ["gen/stir", "play.busy", 0.06, 0.4, {"rise_ms": 500, "fall_ms": 1500}],
+        ["gen/x", "play.bend", -0.3, 0.3]
+      ]
+    },
+    {
+      "id": "smoke",
+      "name": "Smoke",
+      "words": "Neon smoke. Each hit sends up a cloud, a held note keeps it coming.",
+      "clip": "gen:smoke",
+      "set": {"gen/strength": 0.8, "gen/thickness": 0.65, "gen/settle": 0.3},
+      "follow": [
+        ["gen/hit", "play.hit", 0, 1, {"rise_ms": 0, "fall_ms": 60}],
+        ["gen/where", "play.pitch", 0.05, 0.95, {"rise_ms": 0, "fall_ms": 0}],
+        ["gen/stream", "play.held", 0, 0.7, {"rise_ms": 300, "fall_ms": 500}],
+        ["gen/stir", "play.busy", 0.08, 0.5, {"rise_ms": 500, "fall_ms": 1500}],
+        ["gen/x", "play.bend", -0.3, 0.3]
+      ]
+    },
+    {
+      "id": "liquid_mandala",
+      "name": "Liquid mandala",
+      "words": "Ink that flows in six mirrored slices. Middle notes start in the centre, low and high ones further out, each in its own colour.",
+      "clip": "gen:liquid",
+      "set": {"gen/symmetry": 6, "gen/strength": 0.7, "gen/thickness": 0.6, "gen/settle": 0.35},
+      "follow": [
+        ["gen/hit", "play.hit", 0, 1, {"rise_ms": 0, "fall_ms": 60}],
+        ["gen/where", "play.pitch", 0.05, 0.95, {"rise_ms": 0, "fall_ms": 0}],
+        ["gen/stream", "play.held", 0, 0.4, {"rise_ms": 300, "fall_ms": 400}],
+        ["gen/stir", "play.busy", 0.03, 0.25, {"rise_ms": 500, "fall_ms": 1500}]
+      ]
+    },
+    {
+      "id": "water",
+      "name": "Water over a mandala",
+      "words": "A mandala under water. Each hit throws a drop, and its rings run through the whole picture.",
+      "clip": "gen:liquid",
+      "set": {"gen/symmetry": 6, "gen/stir": 0.08, "gen/settle": 0.35},
+      "follow": [
+        ["gen/color", "play.pitch", 0.0, 0.35, {"rise_ms": 900, "fall_ms": 900}]
+      ],
+      "effects": [
+        {"type": "ripples", "set": {"strength": 0.8, "thickness": 0.6, "shine": 0.4, "settle": 0.3}, "follow": [["hit", "play.hit", 0, 1, {"rise_ms": 0, "fall_ms": 60}], ["where", "play.pitch", 0.05, 0.95, {"rise_ms": 0, "fall_ms": 0}], ["stream", "play.held", 0, 0.15, {"rise_ms": 400, "fall_ms": 400}]]}
+      ]
+    },
+    {
+      "id": "shatter",
+      "name": "Shatter",
+      "words": "Hits break a mandala into splinters. When you stop they find their way back.",
+      "clip": "gen:liquid",
+      "set": {"gen/symmetry": 6, "gen/stir": 0.08, "gen/settle": 0.35},
+      "follow": [
+        ["gen/color", "play.pitch", 0.0, 0.35, {"rise_ms": 900, "fall_ms": 900}]
+      ],
+      "effects": [
+        {"type": "apart", "set": {"strength": 0.7, "pieces": 26, "thickness": 0.65, "settle": 0.55}, "follow": [["hit", "play.hit", 0, 1, {"rise_ms": 0, "fall_ms": 60}], ["where", "play.pitch", 0.1, 0.9, {"rise_ms": 0, "fall_ms": 0}], ["stream", "play.held", 0, 0.3, {"rise_ms": 400, "fall_ms": 400}]]}
+      ]
+    },
+    {
       "id": "ripples",
       "name": "Ripples",
       "words": "Each hit starts a ring on dark water. Low notes on the left, high ones on the right.",
@@ -100,18 +167,6 @@
         ["room_hue", "play.pitch", 0, 0.5, {"rise_ms": 900, "fall_ms": 900}],
         ["room_strength", "play.light", 0.85, 1.1]
       ]
-    },
-    {
-      "id": "liquid",
-      "name": "Liquid",
-      "words": "Flowing colour that each hit stirs.",
-      "clip": null
-    },
-    {
-      "id": "smoke",
-      "name": "Smoke",
-      "words": "Smoke that each hit sends up.",
-      "clip": null
     }
   ]
 }

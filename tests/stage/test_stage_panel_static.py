@@ -5156,7 +5156,7 @@ def test_browser_generators_listed_placed_and_their_controls_in_the_clip_panel(b
     page.locator("#browser [role=tab]", has_text="Sources").click()
     rows = page.locator(".genlist .genrow")
     rows.first.wait_for()
-    assert rows.count() == len(gens) == 27                  # the 10 simple generators, the 8 procedural scenes , text, scenes of figures and six room looks, ripples
+    assert rows.count() == len(gens) == 29                  # the 10 simple generators, the 8 procedural scenes , text, scenes of figures and six room looks, ripples, liquid and smoke
     assert sorted(rows.evaluate_all("(r) => r.map((x) => x.dataset.gen)")) == sorted(gens)
     for r in rows.all():
         assert (r.get_attribute("title") or "").strip()
@@ -5200,7 +5200,7 @@ def test_browser_3d_models_listed_placed_and_their_controls_in_the_clip_panel(br
     rows = page.locator(".modellist .modelrow")
     rows.first.wait_for()
     assert rows.evaluate_all("(r) => r.map((x) => x.dataset.model)") == ["lattice", "temple"]
-    assert page.locator(".genlist .genrow").count() == 27                    # the generators are listed apart
+    assert page.locator(".genlist .genrow").count() == 29                    # the generators are listed apart
     cell_at(page, 3, 0).click()
     n0 = len(mock.log)
     page.locator('.modelrow[data-model="lattice"]').click()

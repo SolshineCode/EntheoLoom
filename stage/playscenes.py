@@ -19,6 +19,7 @@ LIGHT = frozenset(("opacity", "brightness", "gamma", "fill", "edges", "rim", "gl
                    "room_strength", "room_walls", "room_edge", "room_width", "room_fine", "room_near", "room_far", "room_pass", "room_mix", "room_film", "room_music", "room_lift",
                    "room_cloth_light", "room_rest_light", "room_blink"))
 FALL_MS, RISE_MS = 250.0, 60.0
+FLOW_FALL = dict(hit=60.0, where=0.0)  # the live fluids (stage.flow) keep calm by themselves: a roll stays single hits, and a drop lands where its own note is
 STEPS = frozenset(("play.held",) + _pl.TRIGGERS)
 FX_MAX = 4
 LEAN_WALL = ("eye",)                   # what Lean Mode draws of the ready-made wall looks; the neon ones would be plain lines there (stage.mapping.output_pass)
@@ -64,7 +65,7 @@ def _values(raw, params):
     return {k: params[k].clean(v) for k, v in raw.items()}
 
 
-def _driver(row, params):
+def _driver(row, params, flow=False):
     """[control, signal, low, high, {rise_ms, fall_ms, curve}] -> (control, driver spec). The two values are in the control's own units."""
     if not isinstance(row, list) or len(row) not in (4, 5):
         raise ValueError("a follow line is [control, signal, value at 0, value at 1] and, if wanted, {rise_ms, fall_ms, curve}")
@@ -87,11 +88,17 @@ def _driver(row, params):
         soft = signal == "play.busy" or (jumps and signal not in STEPS and rise >= 400 and fall >= 400)
         if not soft:
             raise ValueError(f"{control} changes how bright the picture is: it may only follow play.light")
-    if jumps and fall < FALL_MS:
-        raise ValueError(f"{control}: {signal} jumps with every hit, so fall_ms must be {FALL_MS:g} or more")
+    least = FLOW_FALL.get(control.split("/")[-1], FALL_MS) if flow else FALL_MS
+    if jumps and fall < least:
+        raise ValueError(f"{control}: {signal} jumps with every hit, so fall_ms must be {least:g} or more")
     spec = dict(kind="audio", source=signal, mode="range", lo=(lo - p.lo) / p.span, hi=(hi - p.lo) / p.span, attack_ms=rise, release_ms=fall,
                 curve=more.get("curve", "lin"))
     return control, _dr.validate(spec)
+
+
+def _is_flow(entry):
+    """A live fluid: its first control is `hit`, whose rises are the hits."""
+    return bool(entry["params"]) and entry["params"][0].name == "hit"
 
 
 def _effect(raw):
@@ -102,7 +109,7 @@ def _effect(raw):
     if raw["type"] in ("strobe", "invert"):
         raise ValueError(f"{raw['type']} flashes the whole picture: not in a scene for playing")
     params = {p.name: p for p in _fx.EFFECTS[raw["type"]]["params"]}
-    return dict(type=raw["type"], set=_values(raw.get("set", {}), params), follow=[_driver(r, params) for r in raw.get("follow", [])])
+    return dict(type=raw["type"], set=_values(raw.get("set", {}), params), follow=[_driver(r, params, _is_flow(_fx.EFFECTS[raw["type"]])) for r in raw.get("follow", [])])
 
 
 def check(raw):
@@ -124,10 +131,11 @@ def check(raw):
         if not isinstance(out["clip"], str) or not out["clip"].startswith(("gen:", "model:", "loop:", "wall:")):
             raise ValueError('clip is "gen:<generator>", "model:any", "model:<name>", "loop:<tag>", "wall:<look>" or null')
         params, rich = _params(out["clip"]), raw.get("rich") or {}
+        flow = out["clip"].startswith("gen:") and _is_flow(_fx.GENERATORS[out["clip"][4:]])
         if not isinstance(rich, dict) or set(rich) - {"set", "follow", "effects"}:
             raise ValueError("rich may hold set, follow and effects")
         for part, src in ((out, raw), (rich, rich)):
-            got = dict(set=_values(src.get("set", {}), params), follow=[_driver(r, params) for r in src.get("follow", [])],
+            got = dict(set=_values(src.get("set", {}), params), follow=[_driver(r, params, flow) for r in src.get("follow", [])],
                        effects=[_effect(e) for e in src.get("effects", [])])
             if part is out:
                 out.update(got)

@@ -222,7 +222,7 @@ def test_nonsense_is_refused_in_words(rig):
 # ---------------------------------------------------------------- scenes
 def test_every_line_of_the_table_is_sound():
     good, bad = ps.load()
-    assert bad == [] and [s["id"] for s in good] == ["ripples", "mandala", "apart", "object", "wall_eye", "wall_mandala", "wall_hands", "liquid", "smoke"]
+    assert bad == [] and [s["id"] for s in good] == ["liquid", "smoke", "liquid_mandala", "water", "shatter", "ripples", "mandala", "apart", "object", "wall_eye", "wall_mandala", "wall_hands"]
 
 
 @pytest.mark.parametrize("change, words", [
@@ -283,11 +283,24 @@ def test_a_hit_moves_the_scene(rig):
     assert gen()["power1"] > 0.8 and gen()["age1"] < 0.1
 
 
-def test_a_scene_that_is_not_there_yet_says_so(rig):
+def test_a_scene_that_is_not_there_yet_says_so(rig, monkeypatch):
+    real = ps.load
+    monkeypatch.setattr(ps, "load", lambda *a: (real(*a)[0] + [ps.check(dict(id="later", name="Later", words="Not made yet.", clip=None))], []))
     r = rig()
-    assert "Not in this version" in r.send(op="scene", id="smoke")[0] and r.playing() == set()
+    assert "Not in this version" in r.send(op="scene", id="later")[0] and r.playing() == set()
     rows = {s["id"]: s for s in r.e.play_api()["scenes"]}
-    assert not rows["smoke"]["ready"] and rows["ripples"]["ready"]
+    assert not rows["later"]["ready"] and rows["ripples"]["ready"]
+
+
+def test_only_the_live_fluids_may_let_go_of_a_hit_quickly():
+    """They keep calm by themselves (stage.flow). A roll must stay single hits, and a drop has to land where its own note is."""
+    base = dict(id="x", name="X", words="X.")
+    quick = lambda c, ms: ["gen/" + c, "play.hit" if c == "hit" else "play.pitch", 0, 1, {"rise_ms": 0, "fall_ms": ms}]      # noqa: E731
+    assert ps.check(dict(base, clip="gen:liquid", follow=[quick("hit", 60), quick("where", 0)]))["follow"]
+    with pytest.raises(ValueError, match="60 or more"):
+        ps.check(dict(base, clip="gen:liquid", follow=[quick("hit", 10)]))
+    with pytest.raises(ValueError, match="250"):
+        ps.check(dict(base, clip="gen:liquid", follow=[["gen/stir", "play.hit", 0, 1, {"fall_ms": 60}]]))
 
 
 def test_the_model_that_plays_is_taken_else_a_crystal_is_made_once(rig):

@@ -17,6 +17,8 @@ const GEN_TIPS = {
   radial: 'A round blend from a centre outward.', noise: 'Soft moving clouds of noise.', tunnel_lines: 'Lines that rush down a tunnel.',
   rings: 'Rings that grow from a centre.', ripples: 'Dark water. Each hit you play starts a ring (Play along); by itself it only swells slowly.', grid: 'A grid of lines that can scroll.', stripes: 'Stripes or a checkerboard that move.',
   text: 'Words over the picture: a name, a title, a ticker. Nothing shows until you type.', starfield: 'Stars flying towards you.', spectrum: 'The sound as moving bars or a line.',
+  liquid: 'Glossy marbled ink that flows. Give Hit a drum or a note, Where the pitch, Stream a held note.',
+  smoke: 'Lit neon smoke that flows and curls. Played like Liquid.',
   ascend_portal: 'Crystalline fractal triangular-hexagonal stained-glass portal tunnel.',
   glass_torus: '3D toroidal lattice of iridescent glass spheres spiraling into symmetric vortices.',
   hilbert_torus: '3D torus interior sculpted with recursive space-filling Hilbert ribbons.',
