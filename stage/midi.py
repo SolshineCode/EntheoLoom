@@ -56,9 +56,10 @@ PICKUP_TOL = 0.02
 INSTALL_HINT = "pip install mido python-rtmidi"
 VERSION = 1
 
-KINDS = ("note_on", "note_off", "cc", "pitchbend", "program", "clock", "start", "stop", "continue", "songpos")
+PRESS_KINDS = ("chanpress", "polypress")          # aftertouch: only the player (stage.player) reads it, no binding does
+KINDS = ("note_on", "note_off", "cc", "pitchbend", "chanpress", "polypress", "program", "clock", "start", "stop", "continue", "songpos")
 CLOCK_KINDS = ("clock", "start", "stop", "continue", "songpos")
-CONTINUOUS_KINDS = ("cc", "pitchbend", "songpos")
+CONTINUOUS_KINDS = ("cc", "pitchbend", "songpos") + PRESS_KINDS
 FOLLOW = ("auto", "never")
 from .clock import LAUNCH_UNITS as UNITS     # noqa: E402  (one list of launch units for the whole program)
 LAUNCH_UNITS = UNITS + ("panel",)       # the `launch_unit` setting: a fixed unit, or "panel" = follow the engine's own launch unit
@@ -115,7 +116,7 @@ def _clean_message(port, kind, ch, num, val):
         return None
     if kind in ("clock", "start", "stop", "continue"):
         return port, kind, 0, 0, 0
-    if kind == "pitchbend":
+    if kind in ("pitchbend", "chanpress"):
         num = 0
     elif not _is_int(num) or not 0 <= num <= 127:
         if kind != "songpos":
@@ -222,13 +223,17 @@ class MidoBackend:
             return "note_off", m.channel, m.note, 0
         if t == "pitchwheel":
             return "pitchbend", m.channel, 0, m.pitch + 8192
+        if t == "aftertouch":
+            return "chanpress", m.channel, 0, m.value
+        if t == "polytouch":
+            return "polypress", m.channel, m.note, m.value
         if t == "program_change":
             return "program", m.channel, m.program, 0
         if t in ("clock", "start", "stop", "continue"):
             return t, 0, 0, 0
         if t == "songpos":
             return "songpos", 0, 0, m.pos
-        return None                                 # sysex, aftertouch, active sensing: not used
+        return None                                 # sysex, active sensing: not used
 
 
 class _MidoOut:
@@ -942,6 +947,10 @@ def _make_profiles():
                 "Generic default (cc 1-8 layers, notes 36+ = clip grid) plus: pitch wheel = crossfader, sustain = GO, "
                 "program change 0-7 = deck, notes 24-31 = GO CANCEL TAP RESYNC BLACKOUT UNDO DECK-PREV DECK-NEXT.",
                 tuple(_keyboard_bindings())),
+        Profile("instrument", "Instrument (Play along)", (r"\borba\b", r"\bartiphon\b"), "unverified",
+                "The name alone: the maker's MIDI table could not be read, and nothing was tried with a real one.",
+                "Played, not used as a controller: its notes launch nothing. Choose it on the Play along card, or bind its pads yourself.",
+                ()),
         Profile("generic", "Generic controller", (), "generic",
                 "No device claim. The numbers are Stage's own convention: cc 1-8 for faders and the General MIDI drum-pad "
                 "notes (36 up) for pads.",
@@ -1306,6 +1315,7 @@ class MidiControl:
         self._clock_attached = None
         self._emitted = 0
         self.error = ""
+        self.tap, self.played = None, None   # "Play along" (stage.playalong): fn(msg) for the ports fn(name) says yes to
 
     # ---------------------------------------------------------------- ports and profiles
     def _wants_output(self, name):
@@ -1358,7 +1368,8 @@ class MidiControl:
 
     def _matches(self, name, typ, ch, num):
         t = self._effective(name)
-        for tier in ("user", "glob", "default"):
+        tiers = ("user", "glob") if self.played is not None and self.played(name) else ("user", "glob", "default")
+        for tier in tiers:                       # an instrument that is played along keeps only the jobs a person gave it
             hit = [b for b in t["index"].get((tier, typ, num), ()) if b["ch"] == "any" or b["ch"] == ch]
             if hit:
                 return hit
@@ -1409,6 +1420,10 @@ class MidiControl:
         self.stats["msgs"] += 1
         if m.kind in CLOCK_KINDS:
             return self._clock_msg(m)
+        if self.tap is not None and self.played is not None and self.played(m.port):
+            self.tap(m)
+        if m.kind in PRESS_KINDS:
+            return None
         key = self._note_port(m.port)
         typ = "note" if m.kind.startswith("note") else m.kind
         self._last = (m.port, source_text(typ, m.ch, m.num) + (f" = {m.val}" if m.kind != "note_off" else " off"), t)

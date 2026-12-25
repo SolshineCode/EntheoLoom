@@ -160,7 +160,7 @@ def test_every_profile_states_its_confidence_and_basis():
 
 def test_every_default_binding_is_well_formed():
     for p in sm.PROFILES.values():
-        assert p.bindings, p.id
+        assert p.bindings or p.id == "instrument", p.id           # an instrument is played: its notes launch nothing
         ids = set()
         for b in p.bindings:
             c = sm.clean_binding(b)
