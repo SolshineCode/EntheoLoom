@@ -85,6 +85,16 @@ def test_the_microphone_is_asked_for_shown_on_every_page_and_switched_off(card):
     assert not bad, bad
 
 
+def test_a_wall_scene_can_be_tapped_as_soon_as_a_wall_is_mapped(card):
+    page, m, _, bad = card()
+    assert "Map the wall first" in page.locator("[data-scene='wall_eye']").inner_text() and page.locator("[data-scene='wall_eye']").is_disabled()
+    m.submit(dict(cmd="surf", op="add"))                                          # on another page, or on a phone, while this card is open
+    page.wait_for_selector("[data-scene='wall_eye']:not([disabled])", timeout=9000)
+    page.locator("[data-scene='wall_eye']").tap()
+    page.wait_for_selector("[data-scene='wall_eye'].on")
+    assert not bad, bad
+
+
 def test_the_faster_meter_ends_with_the_card(card):
     page, m, _, _ = card()
     rate = lambda: page.evaluate("import('/static/state.js').then((s) => s.S.telemetry.rateHz)")      # noqa: E731

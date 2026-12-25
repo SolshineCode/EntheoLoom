@@ -14,11 +14,12 @@ const live = () => (S.live && S.live.play) || null;
 const big = (label, fn, cls = '', attrs = {}) => btn(label, fn, 'tm-btn ' + cls, attrs);
 const para = (text, cls = '') => h('p', { class: cls, text });
 
-let info = null, asking = false, askedAt = -1e9, slowHz = null, notice = null;
+const mapRev = () => (S.live && S.live.mapping ? S.live.mapping.revision : null);      // the wall scenes are there when something is mapped
+let info = null, asking = false, askedAt = -1e9, askedMap = null, slowHz = null, notice = null;
 
 async function ask() {
   if (asking) return;
-  asking = true; askedAt = performance.now();
+  asking = true; askedAt = performance.now(); askedMap = mapRev();
   try { info = await getJson('/api/play'); } catch { /* the page's own banner says when the connection is gone */ } finally { asking = false; }
   for (const c of cards) c.paint();
 }
@@ -90,6 +91,7 @@ export function playCard() {
       if (p.source !== 'sound' && p.source !== 'none') card.wantSound = false;
       const now = performance.now(), on_ = p.source !== 'none';
       if (!info ? now - askedAt > LOOK_MS : on_ && !p.hits && now - askedAt > LOOK_MS) ask();
+      else if (mapRev() !== askedMap && now - askedAt > LOOK_MS) ask();
       const s = JSON.stringify([p.source, p.port, p.device, p.permit.on, card.wantSound, p.scene, info]);
       if (s !== sig) {
         sig = s;
