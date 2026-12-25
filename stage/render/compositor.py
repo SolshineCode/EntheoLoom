@@ -403,6 +403,7 @@ class Compositor:
         self._blocked_effects = frozenset()
         self._blocked_generators = frozenset()
         self._degraded_transitions = {}
+        self._wallover, self.wall_room = None, None    # the `blocks` transition; the engine's Room look state (stage.mapping.room), whose controls it takes
         self._relief_skins_enabled = True
         self._depth_disabled = False
         self._disable_gpu_timer = False
@@ -522,6 +523,7 @@ class Compositor:
             self._models = _Models(ctx, self.created, models_dir, sample_glsl=_sample_glsl(cache))
         lean_on = getattr(self._lean_profile, "active", False)
         self._text = _TextLayers(ctx, max_px=128 if lean_on else 256)      # text cells (no font is read before one has text)
+        self._figures = None                                               # scenes of figures (stage.play.draw), made when the first is shown
 
     # ------------------------------------------------------------------ public
     def render(self, plan, target, dt=None):
@@ -635,8 +637,28 @@ class Compositor:
     def models_dir(self, path):
         self._models.models_dir = path
 
+    def figures(self):
+        if self._figures is None:
+            from ..play.draw import Drawer
+            self._figures = Drawer(self.ctx, self._models.models_dir, plain=bool(getattr(self._lean_profile, "active", False)))
+        return self._figures
+
+    def figures_monitor(self, show):
+        """The picture of the Figures tab: the working scene alone, on black (the panel draws the room behind it). Only while somebody looks."""
+        if self.monitor is None or show is None:
+            return
+        W, H = show.things.output
+
+        def draw(fbo):
+            tex = self.figures().draw(show, fbo.size)
+            fbo.use()
+            fbo.clear(0.0, 0.0, 0.0, 1.0)
+            if tex is not None:
+                self._figures.lay(tex, fbo, fbo.size, 1.0)
+        self.monitor.step("figures", W, H, draw)
+
     def monitor_jpeg(self, name):
-        if self.monitor is None or name not in ("output", "preview"):
+        if self.monitor is None or name not in ("output", "preview", "figures"):
             return None
         return self.monitor.jpeg(name)
 
@@ -663,8 +685,14 @@ class Compositor:
         if self._released:
             return
         self._released = True
+        if self._wallover is not None:
+            self._wallover.release()
+            self._wallover = None
         self._models.release()
         self._text.release()
+        if self._figures is not None:
+            self._figures.release()
+            self._figures = None
         for s in self._state.values():
             if s.get("isf") is not None:
                 s["isf"].release()
@@ -806,6 +834,29 @@ class Compositor:
             except Exception as e:
                 self._skip("comp_fx_error")
                 self._last_error = "".join(traceback.format_exception_only(type(e), e)).strip()
+        wall = plan.get("wall")                      # the `blocks` transition covers the finished mix, unless the measured walls show it
+        if wall is not None and not wall.get("room") and name == "output" and not self._degraded_transitions:
+            try:
+                if self._wallover is None:
+                    from .wallover import WallOver
+                    self._wallover = WallOver(self.ctx, self.models_dir)
+                to = next(k for k in ("L0", "L1") if tg.tex[k] is not out_tex)
+                self._wallover.draw(out_tex, tg.fbo[to], tg.size, plan, fs["dt"], self.wall_room)
+                out_tex = tg.tex[to]
+            except Exception as e:                   # the scenes still change, without the wall
+                self._skip("wall_error")
+                self._last_error = "".join(traceback.format_exception_only(type(e), e)).strip()
+        elif wall is None and name == "output":
+            if self._wallover is not None:
+                self._wallover.ran = False
+            elif self.wall_room is not None and self.wall_room.soon == "picture" and not self._degraded_transitions:
+                try:
+                    from .wallover import WallOver
+                    self._wallover = WallOver(self.ctx, self.models_dir)
+                    self._wallover.warm(tg.size, self.wall_room)
+                except Exception as e:
+                    self._skip("wall_error")
+                    self._last_error = "".join(traceback.format_exception_only(type(e), e)).strip()
         hold, held = 0.0, None
         try:
             if self.flash_limit and name == "output":
@@ -1409,6 +1460,17 @@ class Compositor:
                 return 0                              # nothing typed, or its letters are still being made
             s(prog, "masks", 0)
             textures = ((0, masks),)
+        if gname in ("room_neon", "room_blocks", "room_hands", "room_shadows", "room_sanctuary", "room_lamps"):      # looks on the real room: the output pass draws them on the wall; preview and recordings do not have them
+            return 0
+        if gname == "room_scene":                     # figures in the room: drawn at the projector's own places, so nothing moves them but the room
+            spec = d.get("figures")
+            if not isinstance(spec, dict) or spec["mapped"] and fs["name"] != "preview":
+                return 0                              # with real surfaces the output pass draws them on the wall (stage.mapping.output_pass)
+            tex = self.figures().draw(spec["show"], tg.size)
+            if tex is None:
+                return 0
+            prog, textures, vals = "gen_isf", ((0, tex),), {}
+            zc, zf, bright, tv = (0.0, 0.0), 1.0, bright * vals.get("light", raw.get("light", 1.0) if isinstance(raw, dict) else 1.0), dict(tv, x=0.0, y=0.0, scale=1.0, rotate=0.0)
         if _fx.is_isf(gname):                         # an ISF shader draws its own picture; it is then placed like any other
             tex = self.isf.run(gname, st, vals, tg.size, fs["dt"], self._frame_no[fs["name"]], bands=fs["audio"])
             if tex is None:
@@ -1460,7 +1522,7 @@ class Compositor:
         s(prog, "zc", zc)
         s(prog, "zf", zf)
         s(prog, "bright", bright)
-        luma_key = lay["blend"] == "alpha" and not self._keys_itself(d) and gname not in (_fx.MODEL_BANK, _tx.GEN)   # these have alpha
+        luma_key = lay["blend"] == "alpha" and not self._keys_itself(d) and gname not in (_fx.MODEL_BANK, _tx.GEN, "room_scene")   # these have alpha
         late_key = luma_key and self._has_effects(d)                    # keyed after its effects (see LUMAKEY)
         s(prog, "luma_alpha", 1.0 if luma_key and not late_key else 0.0)
         self._pass(prog, tg.fbo["C0"], textures, tg.size)

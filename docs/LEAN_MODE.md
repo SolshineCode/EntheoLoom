@@ -158,7 +158,7 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **Cheap single-pass post-FX** (color/key/hue/etc.) | **DEGRADED** (`cheap-only`) | `live-ok` | Max `2` effects per owner; multi-pass & feedback effects blocked. |
 | **3D `.glb` models & skins** | **DEGRADED** (`single-pass`) | `live-ok` | Single-pass shading (aura shells & model bloom off); `<= 50,000` triangles (auto-decimated via pure NumPy), `<= 1024 px` textures, `150,000` draw-triangle cap, background corridor search off. |
 | **Basic transitions** (`cut`, `fade`, `iris`, `aperture`) | **ON** | `live-ok` | Run live normally. |
-| **Heavy transitions** (`morph`, `soup`, `dive`) | **DEGRADED** (`-> fade`) | `live-ok` | Degrade cleanly to crossfade (`fade`) live; bake with `entheoloom bake morph` when you want true morphs. |
+| **Heavy transitions** (`morph`, `soup`, `dive`, `blocks`) | **DEGRADED** (`-> fade`) | `live-ok` | Degrade cleanly to crossfade (`fade`) live; bake with `entheoloom bake morph` when you want true morphs. |
 | **Heavy post-FX** (`glow`, `blur`, `blur_dir`, `blur_radial`, `fly_torus`, `trails`, `infinite_zoom`, `kaleido_polar`) | **OFF** | `baked-only` | Blocked live; bake into a loop or pick a `baked` library clip. |
 | **Heavy procedural 3D scenes** (`ascend_portal`, `glass_torus`, `hilbert_torus`, `twirl_tunnel`, `sacred_lotus`, `hyper_cube`, `plasma_nebula`, `fractal_temple`) | **OFF** | `baked-only` | Blocked live; capability gate links matching `baked`-tagged library loops. |
 | **Live smoke / particle effects** | **OFF** | `baked-only` | Use pre-baked particle/smoke Hap loops. |
@@ -168,6 +168,7 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **Local preview & monitor thumbnails** | **OFF** | `unavailable` | Disabled to avoid extra FBO passes and GPU readbacks; phone panel skips `/monitor/*.jpg` and `/thumb/*` polling. |
 | **MSAA** | **OFF** | `unavailable` | Stage uses `samples=0`; kept `0` in Lean Mode. |
 | **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs, Spout output** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. |
+| **Live hands** | **OFF** | `unavailable` | Not made at all in Lean Mode: no camera, no model file, no networks. A Lean Pack holds clips and models only; the view says "Live hands needs the full program". |
 | **Microphone & webcam access** | **OFF (strictly blocked by default)** | `unavailable` | The camera is never opened in Lean Mode, unless you allow it for mapping: per session, with a notice, off again by itself ([LEAN_MAPPING.md](LEAN_MAPPING.md)). Microphones/line-in are blocked by default (saved mic inputs are sanitized to `none`); pass `--allow-audio-input` explicitly to enable external USB DJ mixer line-in. |
 
 ---

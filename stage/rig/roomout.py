@@ -98,11 +98,22 @@ def _big(T, n):
     return T[size[root[T[:, 0]]] >= LEAST] if len(T) else T
 
 
-def camera_of(m):
-    """The projector as a camera: dict(at, R: camera axes (x right, y up, z back) -> room, lens and shift as Blender counts them, yfov, size)."""
+def camera_of(m, seen=None):
+    """The projector as a camera, or with `seen` (to the right, above, in front of the projector's lens, in distances to the back wall) the viewers' place: dict(at, R: camera axes (x right, y up, z back) -> room, lens and shift as Blender counts them, yfov, size)."""
     P, (A, _) = m["projector"], _axes(m)
     w, h = P.size
     big = max(w, h)
+    if seen is not None:
+        from ..mapping import blocks as B
+        d = dict(projector=dict(focal=P.focal, centre=list(P.centre), size=[w, h]), axes=m["axes"], parts=[{k: v for k, v in p.items()} for p in m["parts"]])
+        g = B.geometry(d)
+        c = B.film_camera(g, B.viewer(g, 1.0, *seen))
+        A, unit = _axes(m)
+        first = next((p for p in m["parts"] if "square" in p), m["parts"][0])
+        far = float(np.linalg.norm(np.asarray(first["at"], float)) / np.linalg.norm(g.walls[0][1]))
+        R = A @ np.stack([c.right, c.up, -c.ahead], 1)
+        return dict(at=(A @ c.at * far * unit).tolist(), R=R.tolist(), lens=36.0 * c.wide * w / big, shift=(0.0, 0.0), yfov=2 * math.atan(0.5 * h / w / c.wide), size=[w, h],
+                    focal=c.wide * w, centre=[w / 2, h / 2], seen=list(seen))
     return dict(at=[0.0, 0.0, 0.0], R=(A @ np.diag([1.0, -1.0, -1.0])).tolist(), lens=36.0 * P.focal / big, shift=((w / 2 - P.centre[0]) / big, (P.centre[1] - h / 2) / big),
                 yfov=2 * math.atan(h / 2 / P.focal), size=[w, h], focal=P.focal, centre=list(P.centre))
 
@@ -159,17 +170,18 @@ def glb(m):
 
 SCRIPT = '''"""EntheoLoom room @ID@: open Blender's Scripting tab, open this file and press Run (or: blender --python room_blender.py).
 
-It loads room.glb from beside this file and makes the camera "Projector": what it sees is, pixel for pixel, what the projector lights. Render
-@W@ x @H@ and play the film in EntheoLoom with the surfaces' picture set to "From the projector". It fits as long as nothing is moved.
+It loads room.glb from beside this file and makes the camera "Projector": @WHAT@
+Render @W@ x @H@ and play the film in EntheoLoom with the surfaces' picture set to "@SET@". It fits as long as nothing is moved.
 Hide the room's own meshes from the render, or use them to catch light and shadow."""
 import os
 
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.path.dirname(bpy.data.filepath)
 ROOM, SIZE, LENS, SHIFT = "@ID@", (@W@, @H@), @LENS@, (@SX@, @SY@)      # 36 mm sensor
 TURN = Matrix(@R@)                          # the camera in the room's axes, y up
+PLACE = @AT@                               # where it stands
 UP = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))       # y up -> Blender's z up
 
 file = os.path.join(HERE, "room.glb")
@@ -183,7 +195,7 @@ cam.shift_x, cam.shift_y = SHIFT
 cam.clip_start, cam.clip_end = 0.01, 1000.0
 obj = bpy.data.objects.new("Projector", cam)
 bpy.context.scene.collection.objects.link(obj)
-obj.matrix_world = (UP @ TURN).to_4x4()
+obj.matrix_world = Matrix.Translation(UP @ Vector(PLACE)) @ (UP @ TURN).to_4x4()
 sc = bpy.context.scene
 sc.camera = obj
 sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = SIZE[0], SIZE[1], 100
@@ -197,18 +209,24 @@ print("EntheoLoom: camera 'Projector' is set, render", SIZE)
 '''
 
 
-def script(m):
-    c = camera_of(m)
+LIT = "what it sees is, pixel for pixel, what the projector lights."
+SEEN = "it stands where people sit. What is deep behind the wall is right from\nthis place only; relief near the wall holds from everywhere. EntheoLoom needs the same place under Room look, Seen from."
+
+
+def script(m, seen=None):
+    c = camera_of(m, seen)
     R = "(" + ", ".join("(" + ", ".join(f"{v:.9f}" for v in row) + ")" for row in c["R"]) + ")"
     t = SCRIPT
-    for k, v in dict(ID=str(m.get("id", "")), W=c["size"][0], H=c["size"][1], LENS=f"{c['lens']:.6f}", SX=f"{c['shift'][0]:.8f}", SY=f"{c['shift'][1]:.8f}", R=R).items():
+    for k, v in dict(ID=str(m.get("id", "")), W=c["size"][0], H=c["size"][1], LENS=f"{c['lens']:.6f}", SX=f"{c['shift'][0]:.8f}", SY=f"{c['shift'][1]:.8f}", R=R, AT="(" + ", ".join(f"{v:.9f}" for v in c["at"]) + ")", WHAT=SEEN if seen else LIT, SET="From the viewers' place" if seen else "From the projector").items():
         t = t.replace(f"@{k}@", str(v))
     return t
 
 
-def export(m, folder):
+def export(m, folder, seen=None):
     """Writes both files; returns their paths. They show the room: private, like the scans."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "room.glb").write_bytes(glb(m))
     (folder / "room_blender.py").write_text(script(m), encoding="utf-8")
+    if seen is not None:
+        (folder / "room_blender_seen.py").write_text(script(m, seen), encoding="utf-8")
     return folder / "room.glb", folder / "room_blender.py"

@@ -26,7 +26,6 @@
 .toast.sticky .toast-text { font-weight: 600; }
 
 /* ===== the macro dials ===== */
-.app.dials-open { grid-template-rows: minmax(0, 1fr) auto auto minmax(212px, calc(34vh - 28px)) auto; }
 .macrobar { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px 8px; align-items: center; padding: 1px 6px; min-height: 40px; overflow: hidden; }
 .mdial { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 4px; border-radius: 4px; border: 1px solid transparent; }
 .mdial.used { border-color: var(--blue); background: #101c29; }
@@ -94,8 +93,6 @@
   .btn.black { min-width: 90px; padding: 0 8px; }
   .btn.freeze { min-width: 66px; padding: 0 8px; }
   .btn.recvid { min-width: 98px; padding: 0 8px; gap: 4px; }
-  #midbar [data-ui="midbar.undo"] .btn, #midbar .show .btn { min-width: 40px; padding: 0 7px; }
-  #midbar .showname { max-width: 64px; }
   .phrase { grid-template-columns: repeat(16, 8px); }
 }
 @media (max-width: 1400px) {

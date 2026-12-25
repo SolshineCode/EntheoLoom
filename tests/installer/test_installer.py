@@ -61,6 +61,27 @@ def test_a_wrong_checksum_ends_the_build(tmp_path, monkeypatch):
         build.fetch(dict(url="http://example.org/a.zip", sha256="0" * 64), tmp_path)
 
 
+def test_the_hand_model_is_packed_where_stage_looks_for_it_with_its_licence(tmp_path, monkeypatch):
+    from stage.livehands import model
+    pin = json.loads((WIN / "pins.json").read_text(encoding="utf-8"))["hand_model"]
+    assert (pin["url"], pin["sha256"]) == (model.URL, model.SHA256)
+    monkeypatch.setattr(build, "fetch", lambda pin, folder: _write(folder / model.NAME, b"the file"))
+    build.put_hand_model(pin, tmp_path / "prog", tmp_path, tmp_path / "lic")
+    placed = tmp_path / "prog" / "app" / model.HERE.relative_to(ROOT)
+    assert placed.read_bytes() == b"the file"
+    text = (tmp_path / "lic" / "hand-landmarker" / "LICENSE.txt").read_text(encoding="utf-8")
+    assert "Apache License" in text and "Version 2.0, January 2004" in text and "model card" in text and model.URL in text
+    assert "put_hand_model(pins[" in (WIN / "build.py").read_text(encoding="utf-8")
+    assert "mediapipe" not in LOCK.lower() and "opencv-python==" in LOCK            # OpenCV runs it: nothing else comes in
+    import subprocess
+    assert subprocess.run(["git", "ls-files", "*.task", "*.tflite"], cwd=str(ROOT), capture_output=True, text=True).stdout == ""      # never in the git history
+
+
+def _write(path, data):
+    path.write_bytes(data)
+    return path
+
+
 def test_the_setup_needs_no_administrator_and_never_deletes_silently():
     assert "PrivilegesRequired=lowest" in ISS and "PrivilegesRequiredOverridesAllowed" not in ISS
     deletes = re.findall(r'^Type: \w+; Name: "([^"]+)"', ISS, re.M)

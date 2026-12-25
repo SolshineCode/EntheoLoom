@@ -22,6 +22,8 @@ def turned(yaw, pitch=0.0, roll=0.0):
 
 
 class ObjectRoom(sim.Room):
+    cast = staticmethod(cast)      # who meets a ray first; a scene of very many small triangles brings its own
+
     def __init__(self, mesh, at=(0.0, 0.45, 1.5), yaw=30.0, pitch=0.0, roll=0.0, radius=0.27, albedo=0.8, ids=None, scene="flat", high=True, **kw):
         """`high`: the projector stands above the picture (a shelf, a ceiling) and looks down on the object; else below it, on the floor."""
         kw = dict(dict(distance=2.2, camera_at=(0.75, -0.25 if high else -0.55, -0.15), look=(0.0, at[1], at[2])), **kw)
@@ -55,7 +57,7 @@ class ObjectRoom(sim.Room):
         x, y = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
         rays = self.cam_rays(np.stack([x, y], -1)).reshape(-1, 3)
         # `cast` wants rays that go forward: turn everything into the camera's own axes
-        t, k = cast(np.zeros(3), rays @ self.cam_R, (self.tris - eye) @ self.cam_R)
+        t, k = self.cast(np.zeros(3), rays @ self.cam_R, (self.tris - eye) @ self.cam_R)
         hit = k >= 0
         p = eye + rays[hit] * t[hit][:, None]
         # the smooth normal at the place that is seen
@@ -70,7 +72,7 @@ class ObjectRoom(sim.Room):
         r = np.linalg.norm(p, axis=1)
         q = self.proj_pixel(p, shoved)
         inside = (q[:, 0] >= 0) & (q[:, 0] <= self.psize[0]) & (q[:, 1] >= 0) & (q[:, 1] <= self.psize[1])
-        first, _ = cast(np.zeros(3), p / p[:, 2:], self.tris)
+        first, _ = self.cast(np.zeros(3), p / p[:, 2:], self.tris)
         clear = first >= p[:, 2] * (1 - 2e-4) - 1e-4                   # nothing of the object stands before this place
         facing = np.clip(-(n * p).sum(1) / r, 0, 1)
         see = inside & clear & (facing > 0)
@@ -78,7 +80,7 @@ class ObjectRoom(sim.Room):
         thing = np.zeros(w * h, int)
         # its shadow on the wall
         wall = self._hit(eye, rays[~hit]) if (~hit).any() else np.zeros((0, 3))
-        d, _ = cast(np.zeros(3), wall / wall[:, 2:], self.tris)
+        d, _ = self.cast(np.zeros(3), wall / wall[:, 2:], self.tris)
         dark = np.nonzero(~hit)[0][d < wall[:, 2]]
         lit[dark], on[dark] = 0.0, False
         uv[hit], lit[hit] = q, np.where(see, facing * (self.wall / r) ** 2, 0.0)
@@ -91,7 +93,7 @@ class ObjectRoom(sim.Room):
         x, y = np.meshgrid(np.arange(step / 2, self.psize[0], step), np.arange(step / 2, self.psize[1], step))
         px = np.stack([x.ravel(), y.ravel()], 1)
         d = np.hstack([(px - self.pc) / self.pf, np.ones((len(px), 1))])
-        t, k = cast(np.zeros(3), d, self.tris)
+        t, k = self.cast(np.zeros(3), d, self.tris)
         on = k >= 0
         return ((d[on] * t[on][:, None] - self.at) / self.radius) @ self.R, px[on]
 

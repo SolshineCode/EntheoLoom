@@ -7,10 +7,11 @@ controls below and the choice each surface has:
     surface["look"]    auto (the default)   walls show the room look (`room_kind`), things that lie on them keep the show's film, or show
                                             a look of their own with `room_things`
                        film                 always the show
-                       lines, eyes          that look instead of the show
+                       lines, eyes, blocks  that look instead of the show
                        both                 the show, with lines round the outlines
                        run, veins, scales, stripes, contours, fill      looks made for the inside of a thing (stage.mapping.ways)
                        each                 another one of these on every leaf, the film and an eye among them
+                       lamp, waves, crystals     looks on the true form of whatever stands there: trunks, bushes, rocks (stage.mapping.forms)
 
 The controls belong to the show (comp/room_...: saved, undone, on MIDI, followed by sound sources like any other); the choice per surface
 belongs to the mapping. With `room_on` at 0, its default, nothing of this is computed, compiled or drawn.
@@ -18,17 +19,24 @@ belongs to the mapping. With `room_on` at 0, its default, nothing of this is com
 It is drawn after the show's picture, so what guards that picture is applied here again: master and blackout (level), freeze (the clock
 stands still) and, while the flash limiter is on, a ceiling on how fast any spot may change. `State` is the one place for that."""
 import math
+import time
 
-LOOKS = ("auto", "film", "lines", "eyes", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each")
+from . import illusion_room as _ill
+from . import handplay as _play, mudras as _mudras, neon as _neon
+
+LOOKS = ("auto", "film", "lines", "eyes", "blocks", "neon", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each", "lamp", "waves", "crystals", "depth", "shadows", "sanctuary", "lamps")
 INSIDE = dict(run=4, veins=5, scales=6, stripes=7, contours=9, fill=11, each=12)      # the shader's numbers; 8 the film and 10 an eye, in `each`
-KINDS = ("lines", "eyes")
+KINDS = ("lines", "eyes", "blocks", "lamp", "waves", "crystals", "neon", "depth", "shadows", "sanctuary", "lamps")
+BLOCKS = 13                    # the shader's number for the living wall (stage.mapping.blocks)
+FORMS = dict(lamp=14, waves=15, crystals=16)      # and for the looks on the measured form of trunks, bushes, rocks (stage.mapping.forms)
+DEPTH_KIND, DEPTH = 7, 18       # neon that knows depth (stage.mapping.depthneon): its room_kind and the shader's number
 MOST_EYES = 28                 # on one surface
 EYE_WIDE = 3.4                 # the widest eye, in `room_size`
 
 #        name        lo   hi   default  label              meaning
 CONTROLS = (
     ("room_on",       0.0, 1.0, 0.0, "Room look", "fades the look that flows round the mapped shapes in (1) and out (0)"),
-    ("room_kind",     0.0, 1.0, 0.0, "Lines or eyes", "0 flowing lines, 1 eyes"),
+    ("room_kind",     0.0, 10.0, 0.0, "Lines, eyes or blocks", "0 flowing lines, 1 eyes, 2 the wall as blocks that push out; on trunks, bushes and rocks: 3 a wandering lamp, 4 waves, 5 crystals, 6 neon contours; in a measured room: 7 neon that knows how far away everything is, 8 the plants' shadows are light and wander, 9 a sanctuary behind the cloth, 10 two lamps wander"),
     ("room_strength", 0.0, 2.0, 1.0, "Brightness", "how bright it is"),
     ("room_speed",   -1.0, 1.0, 0.24, "Speed", "bands a second that pass a spot; below 0 they flow towards the outlines"),
     ("room_size",    10.0, 300.0, 57.0, "Spacing", "projector pixels from band to band; an eye is up to 3.4 times as wide"),
@@ -49,13 +57,63 @@ CONTROLS = (
     ("room_things",   0.0, 1.0, 0.0, "Looks on the things", "0 things keep the film, 1 every leaf and object gets a look of its own"),
     ("room_tint",     0.0, 1.0, 0.67, "Colour of the things", "where in the rainbow their looks begin; 0.67 the yellow-green that real leaves throw back best"),
     ("room_walls",    0.0, 1.0, 0.3, "Walls beside the things", "how bright the walls stay while the things have looks: leaves and cloth throw back far less light"),
+    ("room_block",    0.015, 0.15, 0.024, "Block size", "a block's width, in distances to the back wall"),
+    ("room_depth",    0.0, 0.3, 0.09, "How far they push", "in distances to the back wall. Small holds for everybody in the room; large is right from one place only"),
+    ("room_gap",      0.0, 0.4, 0.09, "Gaps", "the dark joint between blocks, as a share of a block"),
+    ("room_metal",    0.0, 1.0, 0.0, "Stone or metal", "0 rough stone, 1 brushed metal"),
+    ("room_light_x", -1.0, 1.0, 0.8, "Lamp left or right", "where the first lamp stands beside the wall; the second stands across from it"),
+    ("room_light_y", -1.0, 1.0, 0.55, "Lamp low or high", "how high the first lamp stands"),
+    ("room_light2",   0.0, 1.0, 0.4, "Second lamp", "the light from the other side"),
+    ("room_shape",    0.0, 3.0, 0.0, "What pushes them", "0 ripples alone, 1 an eye, 2 a 3D model, 3 the show's picture"),
+    ("room_big",      0.1, 1.2, 0.34, "Size of the shape", "half its width as the viewer sees it; 1 is a very wide view"),
+    ("room_stand",    0.0, 1.0, 0.5, "Dark round the shape", "0 the same stone everywhere, 1 the blocks round the shape go dark"),
+    ("room_colours",  0.0, 1.0, 0.0, "Model colours", "0 plain stone like the wall, 1 like pixel art"),
+    ("room_px",      -1.0, 1.0, 0.2, "Shape left or right", "where the shape is"),
+    ("room_py",      -1.0, 1.0, 0.0, "Shape low or high", "where the shape is"),
+    ("room_turn",    -1.0, 1.0, 0.45, "Turning", "how fast a 3D model turns: up to half it swings to and fro, beyond that it goes round"),
+    ("room_rise_s",   0.5, 30.0, 6.0, "Rise time", "seconds a rise takes to come up, and to sink again"),
+    ("room_rise_hold", 0.0, 60.0, 4.0, "Rise stays", "seconds the shape stays out in a rise"),
+    ("room_rise_again", 0.0, 1.0, 0.0, "Rise again", "0 a rise happens once, 1 again and again"),
+    ("room_ripple",   0.0, 1.0, 0.35, "Ripples", "waves that run through the blocks all the time"),
+    ("room_seen",     0.0, 1.0, 0.0, "Seen from", "0 the projector's place, 1 the chosen place, 0.5 halfway between"),
+    ("room_vx",      -1.5, 1.5, 0.0, "Place to the right", "of the projector's lens, in distances to the back wall; below 0 to its left"),
+    ("room_vy",      -1.5, 1.5, 0.0, "Place above", "the projector's lens; below 0 under it"),
+    ("room_vz",      -2.0, 0.9, 0.0, "Place in front", "of the projector's lens, towards the wall; below 0 behind it"),
+    ("room_sway",     0.0, 1.0, 0.5, "The view sways", "how far the look into the sanctuary moves by itself, so that near and far part"),
+    ("room_plants",   0.0, 1.0, 0.8, "Light in the plants", "light that runs up through stems and veins of the real plants beside the sanctuary"),
     ("room_mix",      0.0, 1.0, 1.0, "Over the show", "0 the show shines through, 1 the look alone where it is shown"),
-)
+    ("room_near",     0.0, 2.0, 0.8, "Near things", "neon in depth: how bright what is nearest to the projector is"),
+    ("room_far",      0.0, 2.0, 1.0, "Far things", "neon in depth: how bright the back is, cloth and wall"),
+    ("room_pass",     0.0, 1.0, 0.6, "Wave of light", "neon in depth: how strong the light is that travels from near to far"),
+    ("room_pass_bars", 1.0, 32.0, 4.0, "Bars a wave", "neon in depth: how many bars the wave takes from the nearest to the farthest"),
+) + _neon.CONTROLS + _play.CONTROLS
 NAMES = tuple(c[0] for c in CONTROLS)
 DEFAULTS = {c[0]: c[3] for c in CONTROLS}
+PLACE = ("room_seen", "room_vx", "room_vy", "room_vz")           # belongs to the room and its people, not to a look
 CALM_HZ = 2.0                  # with the flash limiter on no spot passes more bands than this a second, fine lines included
 FINE = 3                       # fine lines to a band
 RISE_S, FALL_S, CALM_S = 0.15, 0.6, 1.2
+
+
+def clean_look(raw):
+    """A Room look as a value, for a column or `room_go`: {room_...: number, "model": name}. Only what it names is changed. None stays None."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError("a room look must name at least one control, like {\"room_on\": 1, \"room_kind\": 1}")
+    span, out = {c[0]: c[1:3] for c in CONTROLS}, {}
+    for k, v in raw.items():
+        if k == "model":
+            if not isinstance(v, str) or len(v) > 64 or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in v):
+                raise ValueError("'model' must be the name of a 3D model in the library's models folder, or empty")
+            out[k] = v
+            continue
+        if k not in span or k in PLACE:
+            raise ValueError(f"a room look cannot hold {str(k)[:32]!r}")
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise ValueError(f"{k} must be a number")
+        out[k] = min(max(float(v), span[k][0]), span[k][1])
+    return out
 
 
 def shown(surface, kind, room_kind=0.0, things=0.0):
@@ -64,38 +122,156 @@ def shown(surface, kind, room_kind=0.0, things=0.0):
     if look == "auto":
         if surface["content"] != "main":
             return 0
-        eyes = room_kind > 0.5
-        return (3 if eyes else 1) if kind == "wall" else (3 if eyes else INSIDE["each"]) if things > 0.5 else 0
-    return INSIDE.get(look) or dict(film=0, lines=1, both=2, eyes=3)[look]
+        k = int(room_kind + 0.5)
+        if k == _neon.KIND:
+            return _neon.LOOK                                          # every part of the set is drawn, things too
+        if k == DEPTH_KIND:
+            return DEPTH
+        if k > 2:                                                     # the form knows by itself where something is
+            return FORMS.get(KINDS[k]) or _ill.LOOKS.get(KINDS[k], 0)
+        return (1, 3, BLOCKS)[k] if kind == "wall" else (3 if k == 1 else INSIDE["each"]) if things > 0.5 else 0
+    return INSIDE.get(look) or FORMS.get(look) or _ill.LOOKS.get(look) or dict(film=0, lines=1, both=2, eyes=3, blocks=BLOCKS, neon=_neon.LOOK, depth=DEPTH)[look]
 
 
 class State:
     """What every window draws this frame, set once a frame by the engine. One clock, so that several projectors agree."""
+    leads = True                                                      # the show's own; a cell's (room_cells.Cell) follows it
 
     def __init__(self):
         self.values = dict(DEFAULTS)
         self.level = 1.0                                              # master, and 0 in a blackout
         self.phase, self.t, self.loud = 0.0, 0.0, 0.0
         self.watch, self._goal, self._hit, self._since = [0.5, 0.5], [0.5, 0.5], 0.0, 9.0      # where the eyes look, 0..1 of the picture, y up
+        self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
+        self.model, self.room_file, self._geometry = "", None, {}      # the 3D model that pushes it; the measured room (room.json), if there is one
+        self.sweeps, self._space, self._look_again, self._looked_at, self._stamp = _neon.Sweeps(), {}, 0.0, None, None
+        self.space_file = None                                        # the whole room measured (stage.rig.space), for the illusions
+        self.form_file = None                                         # the measured form (stage.rig.form), for the looks of stage.mapping.forms
+        self.run, self.gone, self.soon = None, False, False           # the running `blocks` transition (stage.walltrans.Run.frame); its wall broke away and the look is not off yet; one may come
+        self.wall = None                                              # what the transition's wall is made of: dict(values, model, rise) as they were when it began
+        self.fade, self._change, self.due = 1.0, None, None           # another look: the old one dims, `due` is it at the darkest moment (the engine applies it), and it comes up
+        self.rise, self._rise, self._again = 1.0, None, False                             # how far the blocks may push, and where a rise stands: dict(part, t, first)
+        from . import handplay, things, touches
+        self.play, self.touches = handplay.Player(self), touches.Answers()      # hands that play with the room; what the light on a touched thing does, whoever touched it
+        self.things = things.Finder()                                        # the real things: `things.want(sset)` gives the newest, or None (stage.mapping.things)
+        self.over, self.left_out = (), ()                             # what of the grid is drawn over the mapped picture, from the bottom up (room_layers.Item), and the looks there was no room for; set by the engine each frame
+        self.answers = None                                           # who answers when a figure touches a thing (room_layers.answers)
+        self.cells = None                                             # what the looks in the grid remember (room_cells.Cells), made with the first one
+        self.below = ()                                               # ((a layer, the look or the figures it lies under although the grid shows it above, what that is), ...)
+        from .drop import Drop
+        self.drop, self._strength, self._dim = Drop(), DEFAULTS["room_strength"], None   # the wall goes dark and bursts open on a bar line (stage.mapping.drop); the brightness that is asked for
+        self.mudras, self.bar = _mudras.Player(), 0.0                  # what the hands hold (stage.mapping.mudras); where the music is, in bars
+        self.sweeps.hands.show = self.mudras.tell
+        self.space_says = ""                                          # the illusions: "working" while the room is worked out, or why they cannot be shown; "" all is well or none is wanted
+        self.depth_says = ""                                          # neon in depth: "working" while its lines are worked out, or why it cannot be shown; "" all is well or it is not wanted
+        self.passed, self._bar_was = 0.0, 0.0                          # how many waves of light have gone from near to far (neon in depth)
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
     def on(self):
-        return self.values["room_on"] > 0.002 and self.lean != "off"
+        return (self.values["room_on"] > 0.002 or self.in_room) and self.lean != "off"
 
-    def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0):
+    @property
+    def in_room(self):
+        """A `blocks` transition runs on the mapped walls."""
+        return self.run is not None and bool(self.run.get("room")) and not self.lean
+
+    def geometry(self, size):
+        """The measured room, or one flat wall when there is none. Read again when the file changes."""
+        from . import blocks as B
+        now, size = time.monotonic(), tuple(size)
+        if self._looked_at != self.room_file or now >= self._look_again:      # asking for the file in every frame costs milliseconds on a busy machine
+            self._look_again, self._looked_at, stamp = now + 1.0, self.room_file, None
+            try:
+                stamp = self.room_file.stat().st_mtime_ns if self.room_file is not None else None
+            except OSError:
+                pass
+            if (self.room_file, stamp) != self._stamp:
+                self._stamp = self.room_file, stamp
+                self._geometry.clear()
+                self._space.clear()
+        if size not in self._geometry:                                 # one for each size: several outputs are drawn in every frame
+            stamp = self._stamp[1]
+            if len(self._geometry) > 8:
+                self._geometry.clear()
+                self._space.clear()
+            try:
+                g = B.load(self.room_file) if stamp is not None else B.flat(size)
+            except (ValueError, KeyError, OSError, TypeError):         # a broken file: as without one
+                g = B.flat(size)
+            self._geometry[size] = g
+        return self._geometry[size]
+
+    def space(self, size):
+        """The room and the viewer's place: what everything solid is placed and turned by (stage.mapping.facing)."""
+        from . import blocks as B, facing
+        g, v = self.geometry(size), self.values
+        key, size = (v["room_seen"], v["room_vx"], v["room_vy"], v["room_vz"]), tuple(size)
+        had = self._space.get(size)
+        if had is None or had[0] != key or had[1].g is not g:
+            had = self._space[size] = (key, facing.Space(g, B.viewer(g, *key)))
+        return had[1]
+
+    def after(self):
+        """This frame's picture is drawn: time for what the next one needs."""
+        if self.on:
+            self.sweeps.hands.prepare()
+        if self.cells is not None:
+            self.cells.after()
+
+    def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0, sig=None, wall=None):
         """values: comp values by name (missing ones keep their default); loud: 0..1, the music's level."""
         for k in NAMES:
             v = values.get(k)
             if isinstance(v, (int, float)) and math.isfinite(v):
                 self.values[k] = float(v)
+        if self._dim is None or isinstance(values.get("room_strength"), (int, float)):
+            self._strength = self.values["room_strength"]
+        was, self._dim = self._dim, None if int(round(self.values["room_kind"])) == 6 or self.drop.light >= 1.0 else self.drop.light      # neon plays a drop with its phrase, the others with their brightness
+        if self._dim is not None or was is not None:
+            self.values["room_strength"] = self._strength * (1.0 if self._dim is None else self._dim)
         self.level = 0.0 if dark else min(max(float(level), 0.0), 1.0)
+        self.dt, self.run = 0.0, wall
+        if wall is None:
+            self.wall = None
+        elif self.wall is None:
+            self.wall = dict(values=dict(self.values), model=self.model, rise=self.rise, looked=False)
+        if self.values["room_on"] <= 0.002:
+            self.gone, self.rise, self._rise, self._again = False, 1.0, None, False
         if frozen:
+            self._bar_was = self.bar
             return
         dt = min(max(float(dt), 0.0), 0.25)
         loud = min(max(float(loud), 0.0), 1.0)
         slow = (CALM_S if limiter else RISE_S) if loud > self.loud else (CALM_S if limiter else FALL_S)
         self.loud += (loud - self.loud) * (1.0 - math.exp(-dt / slow))
+        self.dt = dt
+        if self.leads:
+            self.drop.frame(dt, limiter, self.sweeps.played(1.0, self.bar, limiter)[1])
+        self._changing(dt)
+        if self.values["room_on"] > 0.002:
+            self._rising(dt)
+        if self.values["room_on"] > 0.002 or wall is not None:
+            if self._beat is None:
+                from .blocks import Beat
+                self._beat = Beat()
+            self.beat = self._beat.step(sig or dict(level=loud), dt, self.values["room_music"] / 0.3 if self.values["room_music"] < 0.3 else 1.0 + (self.values["room_music"] - 0.3), limiter)
+        if self.values["room_on"] > 0.002:
+            self.mudras.frame(dt, self.bar, limiter)
+            self.play.frame(dt, sig, limiter)
+            if self.leads:                                             # (a cell of the grid follows the show's, room_cells.Cells)
+                self.sweeps.hands.come = self.drop.come
+            self.sweeps.frame(self.play.values(self.values), sig or dict(level=loud), dt, limiter, self.bar)
+            if self.leads:
+                self.sweeps.act = self.drop.act(self.sweeps.act)
+            if self.leads and self.drop.broke and self.sweeps.hands.on:
+                self.sweeps.cast(sure=True)
+        else:
+            self.play.off()
+        self.touches.frame(dt, self.things.now, limiter)
+        gone, self._bar_was = self.bar - self._bar_was, self.bar
+        gone = (gone if 0.0 <= gone <= 2.0 * dt + 0.02 else 0.5 * dt) / max(self.values["room_pass_bars"], 1.0)      # the clock jumped, or stood still in a freeze: the wave does not
+        self.passed = (self.passed + (min(gone, 0.25 * dt) if limiter else gone)) % 65536.0
         self._look(dt, loud)
         speed = self.values["room_speed"]
         if limiter:
@@ -104,6 +280,53 @@ class State:
         self.phase = (self.phase + dt * speed) % 65536.0
         self.t = (self.t + dt * min(1.0, 0.25 + 3.0 * abs(speed))) % 65536.0
 
+
+    def change(self, look, seconds):
+        """Go over to another look within `seconds`; at once with 0."""
+        self._change = dict(look=dict(look), t=0.0, long=max(float(seconds), 0.0), told=False)
+
+    def _changing(self, dt):
+        c, self.due = self._change, None
+        if c is None:
+            self.fade = 1.0
+            return
+        c["t"] += dt
+        x = 1.0 if c["long"] <= 0 else min(c["t"] / c["long"], 1.0)
+        if x >= 0.5 and not c["told"]:
+            c["told"], self.due = True, c["look"]
+        self.fade = min(self.fade, max(1.0 - 2.0 * x, 0.0)) if x < 0.5 else 2.0 * x - 1.0
+        if c["long"] <= 0 or x >= 1.0:
+            self.fade, self._change = 1.0, None
+
+    def raise_(self, do):
+        """go: the shape sinks if it stands out, comes up, stays, and sinks again (again and again with `room_rise_again`); stop: back to standing out."""
+        self._rise = dict(part="sink" if self.rise > 0.01 else "up", t=0.0, first=self.rise) if do == "go" else dict(part="back", t=0.0, first=self.rise) if self.rise < 1.0 else None
+
+    def _rising(self, dt):
+        """One step of a rise: smooth at every end, whatever is changed meanwhile."""
+        again = self.values["room_rise_again"] > 0.5
+        if again != self._again:                                          # the control alone can start it and end it, so MIDI, sound and agents can too
+            self._again = again
+            if self._rise is None or not again:
+                self.raise_("go" if again else "stop")
+        r = self._rise
+        if r is None:
+            return
+        up, hold = max(self.values["room_rise_s"], 0.2), self.values["room_rise_hold"]
+        long = dict(up=up, hold=hold, sink=up * (1.0 if r["first"] >= 1.0 else max(r["first"], 0.1)), back=up * max(1.0 - r["first"], 0.1), rest=0.25 * up)[r["part"]]
+        r["t"] += dt
+        k = min(r["t"] / long, 1.0) if long > 0 else 1.0
+        k = k * k * (3.0 - 2.0 * k)
+        self.rise = dict(up=k, hold=1.0, sink=r["first"] * (1.0 - k), back=r["first"] + (1.0 - r["first"]) * k, rest=0.0)[r["part"]]
+        if r["t"] < long:
+            return
+        done = r.setdefault("done", False)
+        if r["part"] == "back":
+            self._rise = None
+        elif r["part"] == "sink" and done and self.values["room_rise_again"] <= 0.5:
+            self._rise = None                                             # it stays flat until the next one
+        else:
+            self._rise = dict(part=dict(sink="rest", rest="up", up="hold", hold="sink")[r["part"]], t=0.0, first=1.0 if r["part"] == "hold" else self.rise, done=done or r["part"] == "hold")
 
     def _look(self, dt, loud):
         """The one point every eye follows: it glides, and after a jump it arrives in about a third of a second."""
@@ -128,6 +351,9 @@ uniform sampler2D near;                   // stage.mapping.nearfield: output px 
 uniform vec2 nearK;                       // window pixel -> 0..1 of that picture
 uniform float outK;                       // output px per window px
 uniform int look;                         // 1 lines, 2 lines round the show, 3 eyes, 4 and more: thing_look
+uniform float wallOver, wallLight;        // the `blocks` transition over whatever this surface shows; the master
+uniform sampler2D wallover;               // the transition's wall, over any look
+uniform sampler2D wallpic;                // stage.mapping.blocks: the living wall; stage.mapping.forms: a look on the measured form
 uniform sampler2D ways;                   // stage.mapping.ways: the way from the foot, along and across the leaf, its number
 uniform float tint;                       // the hue the looks of the things begin with
 uniform vec4 eyes[28]; uniform float grand; uniform int eyeN;  // places on the surface's own square: u, v (up), half width in its heights, a number
@@ -364,6 +590,21 @@ vec3 thing_look(vec2 p, vec3 film){
   vec3 with = mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w);
   return mix(film, with, ra.x);
 }
+vec3 room_wall(vec2 p, vec3 behind){                                            // the wall while blocks come or go: light, and what it hides
+  vec2 uv = p * nearK; vec4 c = texture(wallover, uv);
+  if (wallOver > 1.5) return mix(behind, c.rgb * wallLight + behind * (1.0 - c.a), clamp(wallOver - 2.0, 0.0, 1.0) * ra.x);      // not a wall: drawn hands that play with the room
+  return mix(behind, c.rgb * smoothstep(1.5, 5.0, texture(near, uv).r) * wallLight + behind * (1.0 - c.a), wallOver);
+}
+vec3 room_blocks(vec2 p, vec3 film){                                            // the living wall, drawn beforehand for the whole output
+  vec2 uv = p * nearK;
+  vec3 c = texture(wallpic, uv).rgb * (look >= 17 ? 1.0 : smoothstep(1.5, 5.0, texture(near, uv).r)) * ra.z;     // the usual dark margin round real things; neon has its own
+  vec3 with = mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w);
+  return mix(film, with, ra.x);
+}
+vec3 room_form(vec2 p, vec3 film){                                              // the same for a look on the measured form, which is dark by itself where nothing is
+  vec3 c = texture(wallpic, p * nearK).rgb * ra.z;
+  return mix(film, mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w), ra.x);
+}
 """
 
 
@@ -384,7 +625,7 @@ def uniforms(state, counts):
         way = max(way, 0.5)
     if not counts[1] and counts[0]:
         way = min(way, 0.5)
-    return dict(ra=(v["room_on"], v["room_strength"], state.level, state.loud * v["room_music"]),
+    return dict(ra=(v["room_on"] * state.fade, v["room_strength"], state.level, state.loud * v["room_music"]),
                 rb=(state.phase, state.t, max(v["room_size"], 1.0), v["room_width"]),
                 rc=(v["room_fine"], v["room_wave"], v["room_hue"], v["room_range"]), rd=(v["room_film"], v["room_edge"], way, v["room_mix"]),
                 tint=v["room_tint"], blink=v["room_blink"])

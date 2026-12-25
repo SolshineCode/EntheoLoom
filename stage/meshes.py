@@ -602,6 +602,11 @@ def load_glb(src, max_triangles=None, decimate=False):
     if max_triangles is not None and mesh.triangles > int(max_triangles):
         from .lean.budgets import enforce_model_budget
         mesh, _ = enforce_model_budget(mesh, int(max_triangles), decimate=bool(decimate))
+    if isinstance(src, (str, Path)) and Path(src).with_suffix(".json").exists():
+        from .mapping import facing
+        if not facing.marked(Path(src)):                       # points of a real object, measured in the file's own axes: it stays as it is
+            p, n = facing.upright(Path(src), mesh.positions, mesh.normals)
+            mesh = mesh._replace(positions=p, normals=n)
     return mesh
 
 

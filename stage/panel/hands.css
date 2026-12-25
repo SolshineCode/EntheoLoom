@@ -1,0 +1,26 @@
+/* Live hands (hands_view.js) */
+.hands-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; align-items: start; }
+.hands-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hands-col h4 { margin: 8px 0 0; font-size: 13px; }
+.hands-canvas { width: 100%; max-width: 480px; aspect-ratio: 4 / 3; border: 1px solid var(--line2); border-radius: 6px; background: var(--bg); }
+.hands-check { display: flex; gap: 8px; align-items: center; min-height: 32px; font-size: 12px; color: var(--dim); }
+.hands-check input { width: 20px; height: 20px; flex: none; }
+.hands-seen { font-size: 13px; }
+.hands-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.hands-list li { display: flex; align-items: center; gap: 8px; }
+.hands-list li span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.hands-view .setup-line .sel { width: auto; max-width: 100%; }
+.hands-view .setup-line .txt { width: 180px; }
+.hands-sign { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 95; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 20px);
+  padding: 6px 12px; border-radius: 6px; border: 1px solid var(--orange); background: #2a2012; color: var(--text); font-weight: 600; }
+.hands-sign.asks { border-color: var(--blue); background: var(--blue-bg); }
+.hands-lamp { width: 12px; height: 12px; border-radius: 50%; background: var(--orange); flex: none; }
+.hands-sign.asks .hands-lamp { background: var(--blue); }
+body:has(.hands-sign:not([hidden])) :is(.app, .setup-body, .page) { padding-bottom: 64px; }      /* nothing lies under the sign for good */
+.hands-guide { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 12px; border: 2px solid var(--line2); border-radius: 6px; font-size: 16px; }
+.hands-guide strong { flex: 1 1 100%; order: -1; font-size: 26px; line-height: 1.2; }          /* read from where the camera sees both hands */
+.hands-guide.hold { border-color: var(--ok); }
+.hands-guide .btn { margin-left: auto; }
+.hands-sums { border-collapse: collapse; font-size: 12px; }
+.hands-sums th, .hands-sums td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.hands-sums th:first-child, .hands-sums td:first-child { text-align: left; }

@@ -20,9 +20,9 @@ export const sourceKey = (b) => b.type + '|' + (b.type === 'pitchbend' ? 0 : b.n
 
 const ACTION = {
   go: 'GO', cancel: 'CANCEL', tap: 'TAP', resync: 'RESYNC', 'nudge+': 'Nudge later', 'nudge-': 'Nudge earlier', blackout: 'BLACKOUT',
-  undo: 'Undo', redo: 'Redo', rec: 'REC (record)', adjust_toggle: 'Flip ADJUST between LIVE and NEXT', deck_next: 'Next deck', deck_prev: 'Previous deck',
+  undo: 'Undo', redo: 'Redo', rec: 'REC (record)', adjust_toggle: 'Flip ADJUST between LIVE and NEXT', deck_next: 'Next deck', deck_prev: 'Previous deck', drop: 'Drop (dark, then the wall opens on the bar)',
 };
-export const ACTION_LIST = ['go', 'cancel', 'tap', 'resync', 'blackout', 'undo', 'redo', 'rec', 'adjust_toggle', 'deck_prev', 'deck_next', 'nudge-', 'nudge+'];
+export const ACTION_LIST = ['go', 'cancel', 'tap', 'resync', 'blackout', 'undo', 'redo', 'rec', 'adjust_toggle', 'deck_prev', 'deck_next', 'nudge-', 'nudge+', 'drop'];
 export const actionName = (t) => ACTION[t] || null;
 
 // The target text a binding holds -> one plain phrase.
@@ -40,6 +40,7 @@ export function targetWords(t) {
   if ((m = /^stop_layer:(\d+)$/.exec(t))) return 'Stop layer ' + n1(m[1]);
   if ((m = /^select_layer:(\d+)$/.exec(t))) return 'Select layer ' + n1(m[1]);
   if ((m = /^deck:(\d+)$/.exec(t))) return 'Show deck ' + n1(m[1]);
+  if ((m = /^figures_key:(\d)$/.exec(t))) return 'Figures: key ' + m[1];
   if ((m = /^grid_pad:(\d+)$/.exec(t))) return 'Grid pad ' + n1(m[1]) + ' (clips row by row)';
   if ((m = /^selected_(layer|clip)\/(.+)$/.exec(t))) {
     const rest = m[2].replace(/^fx\/(\d+)\//, (_, j) => 'effect ' + n1(j) + ' ').replace(/\//g, ' ').replace(/_/g, ' ');
@@ -61,7 +62,7 @@ export function modeChoices(b, kind) {
   if (kind === 'continuous' && (b.type === 'cc' || b.type === 'pitchbend')) return ['abs', 'rel'];
   return ['momentary', 'toggle', 'trigger'];
 }
-const ACTIONS_RE = /^(go|cancel|tap|resync|nudge\+|nudge-|blackout|undo|redo|rec|adjust_toggle|deck_next|deck_prev|cue_column:\d+|launch_cell:\d+:\d+|stop_layer:\d+|select_layer:\d+|deck:\d+|grid_pad:\d+)$/;
+const ACTIONS_RE = /^(go|cancel|tap|resync|nudge\+|nudge-|blackout|undo|redo|rec|adjust_toggle|deck_next|deck_prev|cue_column:\d+|launch_cell:\d+:\d+|stop_layer:\d+|select_layer:\d+|deck:\d+|figures_key:\d|grid_pad:\d+)$/;
 export const targetKind = (t) => (typeof t === 'string' && ACTIONS_RE.test(t) ? 'action' : 'continuous');
 
 // The live packet's `midi.last.text` ("cc 21 ch2 = 64", "note 36 ch1 = 100", "pitchbend ch1 = 8192") -> {type, num, ch (0-based) or null}.

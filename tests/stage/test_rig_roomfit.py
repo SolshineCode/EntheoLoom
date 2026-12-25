@@ -106,8 +106,10 @@ def test_the_command_writes_a_model_or_says_why_not(three, tmp_path, capsys):
         (tmp_path / str(i)).mkdir()
         SC.save(dict(v, direct=v["ok"], weak=np.zeros_like(v["ok"]), steady={}, seconds=0, discarded=0, noise=1.0, outliers=0, lit=1.0, trusted=1.0, why=""), tmp_path / str(i))
     assert M.main(["room", str(tmp_path / "0"), "--out", str(tmp_path / "m")]) == 1 and "One scan shows no depth" in capsys.readouterr().out
-    assert M.main(["room", str(tmp_path / "0"), str(tmp_path / "1"), "--not-square", "--out", str(tmp_path / "m")]) == 0
+    assert M.main(["room", str(tmp_path / "0"), str(tmp_path / "1"), "--not-square", "--use", str(tmp_path / "st"), "--out", str(tmp_path / "m")]) == 0
     said = capsys.readouterr().out
+    from stage.mapping import blocks as BL
+    assert BL.load(tmp_path / "st" / "room3d.json").measured and "cameras" not in (tmp_path / "st" / "room3d.json").read_text("utf-8")
     assert "nothing was assumed" in said and (tmp_path / "m" / "room.json").is_file() and len(F.load(tmp_path / "m")["cloud"]["X"]) > 10000
 
 

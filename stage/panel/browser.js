@@ -7,7 +7,6 @@ import { thumbInto, tint, forgetMissingThumbs } from './thumbs.js';
 import { pretty } from './fxlist.js';
 import { createImporter, attachDrop } from './importer.js';
 import { createVisionStatus, openClipVision } from './vision.js';
-import { assistantPane } from './assistant.js';
 import { looksPane } from './looks.js';
 
 const q = { text: '', tags: new Set(), beats: '', order: 'recent' };
@@ -21,20 +20,18 @@ export function initBrowser(root) {
   const tabs = {};
   const show = (name) => { for (const k of Object.keys(panes)) { panes[k].hidden = k !== name; tabs[k].classList.toggle('on', k === name); tabs[k].setAttribute('aria-selected', String(k === name)); } emit('browsertab', name); };
   const bar = h('div', { class: 'tabs3', role: 'tablist' });
-  for (const [k, label] of [['lib', 'Library'], ['fx', 'Effects'], ['src', 'Sources'], ['ast', 'Assistant'], ['looks', 'Looks']]) {
+  for (const [k, label] of [['lib', 'Library'], ['fx', 'Effects'], ['src', 'Sources'], ['looks', 'Looks']]) {
     tabs[k] = h('button', { type: 'button', role: 'tab', class: 'btn tab', text: label, onclick: () => show(k) });
     bar.appendChild(tabs[k]);
   }
   tabs.lib.setAttribute('data-ui', 'browser.library');
   tabs.fx.setAttribute('data-ui', 'browser.effects');
-  tabs.ast.setAttribute('data-ui', 'assistant');
   panes.lib = libraryPane();
   attachDrop(root, () => !panes.lib.hidden);
   panes.fx = effectsPane();
   panes.src = sourcesPane();
-  panes.ast = assistantPane();
   panes.looks = looksPane();                 // saved looks (looks.js)
-  root.append(bar, panes.lib, panes.fx, panes.src, panes.ast, panes.looks);
+  root.append(bar, panes.lib, panes.fx, panes.src, panes.looks);
   show('lib');
   loadTags();
   search();

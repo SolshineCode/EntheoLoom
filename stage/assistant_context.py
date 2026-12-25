@@ -119,6 +119,9 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
         out.append(f"- layer {i}: {text}" + (f"; effects: {fx}" if fx else ""))
     if not playing:
         out.append("- nothing is playing")
+    facing = (live.get("mapping") or {}).get("facing") if isinstance(live, dict) and isinstance(live.get("mapping"), dict) else None
+    if isinstance(facing, str) and facing:
+        out.append(f"- in the room: {facing[:300]}. Faces and hands stay towards the audience")
     if isinstance(bpm, (int, float)) and not isinstance(bpm, bool):
         out.append(f"- tempo {round(float(bpm)):d}")
     if mode == "coach":

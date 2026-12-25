@@ -1,6 +1,6 @@
 // The Layer panel: the selected layer's settings, selection and effects.
 import { h, btn, makeSelect, bind, livePanel, append, isDirty } from './ui.js';
-import { cmd, sender } from './api.js';
+import { cmd, sender, newGesture } from './api.js';
 import { S, LISTS, TRANSITION_LABEL, paramInfo, on, isFxLayer, layerView } from './state.js';
 import { adjTag, liveOnly } from './adjust.js';
 import { confirmDialog } from './dialog.js';
@@ -83,7 +83,7 @@ export function initLayerPanel(root) {
     let local = tr(), editAt = -1e9;
     const sendTr = (patch, g) => { editAt = performance.now(); local = Object.assign(local, patch); sender.sendCoalesced('tr:' + i, { cmd: 'layer_set', layer: i, transition: Object.assign({}, local), g }); };
     const kinds = ((S.meta && S.meta.transitions) || LISTS.transitions).map((k) => [k, TRANSITION_LABEL[k] || k]);
-    const kind = makeSelect(kinds, local.kind, (v) => { local = tr(); sendTr({ kind: v }); });
+    const kind = makeSelect(kinds, local.kind, (v) => { local = tr(); sendTr(v === 'blocks' && local.beats < 4 ? { kind: v, beats: 8 } : { kind: v }); });
     const sliders = [
       ['beats', 'Length (beats)', 0, 64, (v) => v.toFixed(2)],
       ['soft', 'Softness', 0, 1, (v) => v.toFixed(2)],
@@ -94,6 +94,16 @@ export function initLayerPanel(root) {
       bind(s.el, () => { const L = layerView(i); if (L) { s.set(L.transition[k]); } });
       return s;
     });
+    // the brick wall's own choices
+    const back = btn('Backwards', () => sendTr({ back: !local.back }, newGesture()), 'small', { title: 'Play it the other way round: the blocks fly together from outside, and leave one by one.' });
+    const secs = btn('In seconds', () => sendTr({ unit: local.unit === 'seconds' ? 'beats' : 'seconds' }, newGesture()), 'small', { title: 'Count the length in seconds instead of beats.' });
+    const secLen = plainSlider({ label: 'Length (seconds)', lo: 0, hi: 60, value: local.seconds || 1, format: (v) => v.toFixed(1), onInput: (v, g) => sendTr({ seconds: v }, g) });
+    const wallBox = h('div', { 'data-ui': 'layerpanel.brick_wall' }, h('div', { class: 'row-inline' }, back, secs), secLen.el,
+      h('p', { class: 'dim hint', text: 'Blocks cover the old scene one by one, a shape pushes out if one is chosen, then the wall breaks open and the next scene is behind it. Its look: Mapping, Room look, BLOCKS. The centre counts when no shape is chosen. In beats, it breaks open exactly halfway. On measured walls only the projector shows the wall: the preview and recordings show a short fade.' }));
+    bind(wallBox, () => { const L = layerView(i); if (!L) return; const t = performance.now() - editAt > 800 ? L.transition : local; wallBox.hidden = t.kind !== 'blocks';
+      for (const [b, on] of [[back, !!t.back], [secs, t.unit === 'seconds']]) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+      secLen.el.hidden = t.unit !== 'seconds'; secLen.set(t.seconds || 1); });
+    wallBox.hidden = local.kind !== 'blocks';
     // a structure that predates a local edit must not put the old values back into the next command
     bind(kind.el, () => { const L = layerView(i); if (L) { if (performance.now() - editAt > 800) local = Object.assign({}, L.transition); kind.set(L.transition.kind); } });
 
@@ -108,7 +118,7 @@ export function initLayerPanel(root) {
         const t = (layerView(i) || l).transition || {};
         return (TRANSITION_LABEL[t.kind] || t.kind || '') + (t.kind === 'cut' ? '' : ' ' + beatsWord(t.beats));
       }, [h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Style' }), kind.el),
-        h('div', { class: 'ctlgrid' }, sliders.map((s) => s.el))]),
+        h('div', { class: 'ctlgrid' }, sliders.map((s) => s.el)), wallBox]),
       fold('selection', 'LAYER SELECTION (CUTS OUT PART OF THE LAYER)', { 'data-ui': 'layerpanel.selection' }, () => {
         const k = (layerView(i) || l).selection.kind, def = S.meta && S.meta.selections && S.meta.selections[k];
         return (def && def.label) || k;

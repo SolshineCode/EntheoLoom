@@ -40,7 +40,7 @@ the panel shows the **first steps**:
 3. **Play a show.** Play some music on the computer and press the button. The [Full show](#19-full-show) does
    the rest.
 
-**Skip** closes the first steps at any point. To open them again press **?** in the middle bar, then **First steps**.
+**Skip** closes the first steps at any point. To open them again press **?** at the bottom, then **First steps**.
 
 In the Start menu, in the folder EntheoLoom:
 
@@ -137,7 +137,7 @@ Then start Stage:
 
 Stage remembers the display for next time. `--windowed` forgets it and opens a window again.
 
-You can also choose the screen while Stage runs: press **?** in the middle bar, then **First steps**. The picture moves there at
+You can also choose the screen while Stage runs: press **?** at the bottom, then **First steps**. The picture moves there at
 once and goes back by itself after 20 seconds unless you keep it.
 
 Stage opens the control panel in your browser. The console also prints the address, a line like
@@ -145,22 +145,37 @@ Stage opens the control panel in your browser. The console also prints the addre
 starts, so an old bookmark will not work. Use the new address.
 
 On a new installation the panel opens the [first steps](#with-the-setup-file). In a browser that has not seen the panel
-before it shows a six-step quick start. Press **?** in the middle bar (or the ? key) to open it again. Point at any
+before it shows a six-step quick start. Press **?** at the bottom (or the ? key) to open it again. Point at any
 control and the hint bar at the bottom of the screen says what it does.
 
 ## 4. A tour of the panel
 
 ![The whole panel](img/walkthrough_panel.jpg)
 
-- **OUTPUT · AUDIENCE** (top left) is what the projector shows right now.
-- **PREVIEW · ONLY YOU** shows what is cued: what the audience will see after you press GO.
-- **GO, NOW and CANCEL** sit under the monitors.
-- **The clip grid** (top right). Each row is a **layer** and each column is a **scene**. Layers stack: layer 1 is at
+**The tabs along the top.** **Stage** is the page to perform on. The others are for one job each: **Timeline**, **Mapping**, [**Figures**](FIGURES.md), **Library** (the browser with
+room to look), **AI** (the Assistant, and who changed what), **Sound & MIDI**, and **Setup**. Alt+1 to Alt+8 switch between them. Each tab has an
+address of its own (`#mapping`), and a reload opens the tab you were on. [Where everything is](PANEL_MAP.md) lists every place.
+
+**Always there, whatever the tab.** At the top right: **who plays** (you, or the AI, with **TAKE OVER**), tempo and TAP, pause, **Master**, **FREEZE** and
+**BLACKOUT**. At the bottom: what the control under the pointer does, the MIDI lamp, undo, the show files and recording.
+
+On Stage, from top to bottom:
+
+- **The clip grid.** Each row is a **layer** and each column is a **scene**. Layers stack: layer 1 is at
   the bottom, higher layers draw on top of it. The column numbers along the top cue a whole scene at once.
-- **The middle bar** holds the decks, tempo, Launch on, sound meters, the A / B crossfader, Master, BLACKOUT, FREEZE,
-  recording, undo and the show files.
-- **Layer and Clip panels** (bottom left and middle) show the settings and effects of the selected layer and clip.
-- **The browser** (bottom right) has your loops (Library), Effects, Sources, the Assistant and Looks.
+- **The AI lane**: AUTO PILOT, FULL SHOW and CO-PILOT, what the AI is doing now, what it will do next, its idea with **Take**, **Skip** and
+  **Next idea**, and the last change with who made it. What an AI does is violet everywhere in the panel.
+  ![The AI lane: the co-pilot has an idea, with Take, Skip and Next idea, and the last change on the right](img/walkthrough_ailane.jpg)
+
+- **The middle bar** holds the decks, the beat, Launch on, Transition, ADJUST, the A / B crossfader, Dials and the sound meters.
+- **OUTPUT · AUDIENCE** is what the projector shows right now, and **PREVIEW · ONLY YOU** what is cued: what the audience will see after
+  you press GO. **GO, NOW and CANCEL** sit under them. In a tall window they are at the bottom left, on a laptop to the left of the grid.
+- **Layer and Clip panels** show the settings and effects of the selected layer and clip.
+- **The browser** (bottom right) has your loops (Library), Effects, Sources and Looks.
+
+**Who changed what** is on the AI tab, for you and for every AI:
+
+![The AI tab: the Assistant, the ways to share the show, and the list of who changed what](img/walkthrough_ai_tab.jpg)
 
 The grid colours: **orange** is playing, **blue** is cued and goes live on GO, **dashed orange** is counting down to go
 live, **white** is selected, and a **dimmed row** is a layer that does not show on the output. Point at the small
@@ -280,7 +295,7 @@ the sound input, the lines can hold whatever was said near it, so leave sharing 
 
 ### The Senses settings
 
-**Setup** (under the GO row) has a **Senses** card with four switches:
+The **Setup** tab has a **Senses** card with four switches:
 
 | Switch | At first start | What it does |
 |---|---|---|
@@ -312,7 +327,7 @@ Senses) that needs a pose model file; Setup says where to put it.
 
 ## 10. Tempo
 
-![The middle bar: tempo, Launch on, meters, crossfader, Master, BLACKOUT, FREEZE, recording and show files](img/walkthrough_midbar.jpg)
+![The top bar: the tabs, who plays, tempo, TAP, pause, Master, FREEZE and BLACKOUT](img/walkthrough_midbar.jpg)
 
 - **TAP** (or T) along with the music, four taps or more. The number is the tempo in BPM. Tap it to type a tempo.
 - **RESYNC** (or R) makes this moment beat 1 of the phrase, without changing the tempo.
@@ -687,14 +702,14 @@ row is dimmed. Raise the opacity, un-bypass, change the solo or move the crossfa
 
 ## 14. Save the show
 
-Press **Save** in the middle bar and type a name. A star after the show name means unsaved changes. **Load** opens a
+Press **Save** at the bottom and type a name. A star after the show name means unsaved changes. **Load** opens a
 saved show and **New** starts an empty one. Both ask first. Stage also keeps its own backup while you work, and
 `entheoloom stop` writes that backup when it closes Stage. The backup is not the named show: press **Save** to keep
 your changes under the show's name.
 
 ## 15. MIDI controllers
 
-Plug in a controller. It shows up within a few seconds. Press **MIDI** in the middle bar to see it.
+Plug in a controller. It shows up within a few seconds. Press **MIDI** at the bottom, or the **Sound & MIDI** tab, to see it.
 
 - Profiles are included for the APC mini mk2, APC40 mk2, Launchpad (Mini mk3, X, Pro mk3, in Programmer mode),
   Launch Control XL, MIDI Fighter Twister, nanoKONTROL2 and LPD8. None has been checked on real hardware yet.
@@ -711,7 +726,7 @@ MIDI needs the `mido` and `python-rtmidi` packages (in `requirements.txt`). `--n
 
 ## 16. Projection mapping
 
-Press **MAPPING** above the grid (or the M key). Press **+ Quad** to add a surface, then drag its corners onto the real
+Open the **Mapping** tab (or the M key). Press **+ Quad** to add a surface, then drag its corners onto the real
 wall, screen or object. Everything outside the surfaces is black. With no surfaces, the picture goes to the projector
 as it is. Test pictures and calibration aids show on the projector only.
 
@@ -728,6 +743,11 @@ save.
   side card) add and remove points.
 - **Duplicate** copies the selected surface. **Remove** takes it away (tap twice). **Clear all** asks first and takes
   every surface away.
+
+**First, focus the lens.** Press **Focus chart** (on the Mapping tab under Calibration aids, in Setup, or on the phone page under Status, so that you can
+stand at the projector). It covers the show with letters, rings and fine lines, sharp to the pixel. Turn the lens until the smallest letters are
+sharp in the middle and in the corners, then press it again. There is a dim one for dark rooms, a black on white one, and one with a grid and circles
+that shows keystone. It is never recorded, and Stage never starts with it on.
 
 **Line them up.** Drag a corner onto the real corner, or drag inside a surface to move the whole thing. For fine work,
 pick a corner and use the arrow keys: one pixel at a time, ten with Shift. **Undo mapping** and **Redo mapping** (or
@@ -834,10 +854,10 @@ show in PREVIEW or in a recording, and are not saved.
 **Edge blend**, for two projectors whose pictures overlap: for each edge set **Width px** (use the same width on the
 two facing edges), **Gamma** (2.2 suits most projectors) and **Black lift** (match it with the Black level picture).
 
-**More than one projector.** **Setup** (under the GO row) adds output windows for a second or third projector. For
+**More than one projector.** The **Setup** tab adds output windows for a second or third projector. For
 each one you can set a name, the display it goes to, full screen or a window, and a size. **Two projectors side by
 side** has **Span the picture**, which spreads one wide picture over two or three projectors with a blended overlap.
-Some of these changes take effect at the next start, and Setup says which. The MAPPING view edits the surfaces of
+Some of these changes take effect at the next start, and Setup says which. The Mapping tab edits the surfaces of
 the main output only. It has no control for picking another output.
 
 **An object.** The **Object** card in the MAPPING view puts pictures on the faces of a real thing: a box, a column, stairs.
@@ -900,13 +920,108 @@ border of the picture. Used on one real projector so far, for short tests.
 
   ![Leaves with veins, stripes, contour lines, running light and an eye, a vase with scales, and dimmed walls](img/room_look_things.jpg)
 
+- **Neon in depth** draws lines along the true form of the room: on every leaf from its stem to its tip, in a leaf with lobes into every
+  lobe, long sweeps down the folds of a cloth with fine ones between them. Sparks run along threads on the wall, go behind the plant and
+  come out again, and a wave of light travels from what is near to what is far. Under **NEON IN DEPTH** you set how bright near and far
+  things are, how strong the wave is and how many bars it takes. It needs a scan of the room and outlines of the things in the mapping (kind
+  *object*); without a scan it takes the outlined things to be round. After a scan or a change of the mapping the lines are worked out
+  anew beside the show, for about a minute or two; until then the show is seen.
+- **Lamp**, **Waves** and **Crystals** are for trunks, bushes, rocks and roots, also outdoors after dark. They use the true form of the thing: a lamp wanders round it and
+  its bark throws shadows and swells, bands of light bend over it, or crystals grow out of its surface. They look right for whoever stands near the projector. First
+  [scan the form](RIG.md#a-tree-trunk-a-bush-rocks) (`entheoloom rig form`, about three minutes); a running Stage takes it over at once. Without a scan, draw a polygon round the thing: its form is then
+  taken to be round, like a pillar. **Spacing** sets the size, **How far they push** (under **BLOCKS**) the strength of the relief. Not drawn in Lean Mode, and only by the main window.
+
+  ![A simulated tree trunk with a branch, a rock and a bush: lit from the side, with bands of light, and covered in crystals](img/room_look_forms.jpg)
+
+  *What Stage sends to the projector for a **simulated** trunk, rock and bush.*
+
+- **Shadows of light**, **Sanctuary** and **Two lamps** play on your real room, once it is [measured as a whole](RIG.md#the-whole-room-for-shadows-and-the-sanctuary). In **Shadows of light** the room is dark, and a golden and a blue plant of light step out from behind your real one, wander over wall and cloth and
+  pass through each other. In **Two lamps** a warm and a cool lamp that are not there are carried past the plant, each in its own pool of light, and the plants' shadows sweep over the wall. In **Sanctuary** a surface marked as **Cloth** opens on a long hall of light, and light runs up in the stems and veins of the plants beside it. It is right from where you sit: with
+  **SEEN FROM** at 0 the place the room was scanned from, else the place you set there. **The view sways** and **Light in the plants** are under **SHADOWS AND SANCTUARY**. All three are also sources for a layer of the grid. Not drawn in Lean Mode, and only by the main window.
+
+- **Blocks** instead of **Lines** turns the walls and the ceiling into rows of stone that push out into the room, lit hard from the side, with true shadows. Under **BLOCKS**: how big they are and how far they
+  push, and what pushes them: ripples, an eye that looks round and blinks, a **3D model** from your library that turns, or the show's own picture. The bass lifts them, a snare sends a ring outwards, and the level brings light and
+  depth; everything swells and nothing jumps. **Follow the music** sets how much. It needs a [measured room](RIG.md#the-room-in-3d), given to Stage with `entheoloom rig room ... --use`; without one, everything is one flat
+  wall. The things in front of the walls keep their own picture, with a dark margin.
+  **Ready looks** sets everything at once: **One stone**, where only light and shadow show the model, or **Pixel art**, where every block takes the model's own colour. **Rise now** lets the shape come slowly out of the flat wall, stay and
+  sink again; **Stand out** ends it; **Rise again** at 1 repeats it.
+- The same wall can be a **transition**: see [the brick wall](#the-brick-wall-between-two-scenes).
+- **Neon** instead of **Lines** lights only the real outlines, with a pattern of its own on each shape: [see below](#neon).
+- **SEEN FROM** says for whose eyes the blocks are drawn. At **0** that is the projector's place, at **1** the place you set. **From a phone photo** finds it: press **Hold the picture**, photograph the whole projection from where
+  people sit, and bring the photo here. It is compared with what is on the wall and then forgotten. It says how sure it is, and says no rather than guess: pictures that repeat (rows of blocks, many eyes) are hard to tell apart.
+  *Relief near the wall holds from everywhere in the room. What is drawn deep behind the wall is right from that one place only.*
 - BLACKOUT, FREEZE and Master act on it. It is drawn on the projector only: the preview and recordings show the film without it.
 - With the flash limiter on, it moves and brightens more slowly.
+
+#### The brick wall between two scenes
+
+Choose **Brick wall** as the transition: in the layer's settings, for one clip, or for a single launch in the middle bar. Blocks fly in and cover the old scene one by one. If a shape is chosen under **Room look**, **BLOCKS** (an eye or a
+3D model), it pushes out. Then the wall breaks open from that spot outwards, the blocks fall, and the next scene is behind them.
+
+- Take 8 beats or more, or a length in seconds. In beats, the wall breaks open exactly halfway, so a launch on the bar opens on a beat.
+- With a [measured room](RIG.md#the-room-in-3d) it runs on the real walls and ceiling, seen from the place you set. Things in front of the walls keep the picture and change with a short fade. Preview and recordings then show that fade, not the
+  wall. Without a measured room it covers the whole picture, recordings included.
+- If the blocks are on the wall already, it starts with the push, and **Room look** goes off at the end.
+- The next scene can bring another **Room look** along. Set the look up, hold the number of a column and choose **Bring the look of now** (or **Take it off** for the film alone). Every launch of that column brings it, also by autopilot. Without
+  a column: **Next look** in the **Room look** card, then **Change behind the wall**.
+- **Backwards** in the layer's settings plays it the other way round.
+- Launch the old clip again before the scene has changed and the blocks leave as they came. Launch another clip later and the wall closes again first.
+- One wall serves all layers. In Lean Mode it is a short fade.
+
+### Neon
+
+In the **Room look** card, choose **Neon**. Every mapped shape gets thin bright lines and a pattern of its own (nested lines, rosettes, rings, strands), and everything between them stays black. The more shapes you have
+mapped, the better it looks: it draws what is really there.
+
+![Two large hands drawn in thin lines reach out of a leaf-shaped ornament in the middle of a mirrored stage set](img/neon_hands.jpg)
+
+- **Build-up** (under **NEON**) plays the picture like a piece of music. Eight bars are a phrase: it begins nearly dark, opens beat by beat from the middle, or shape by shape, over four bars, stands, and draws a breath before the next one.
+  One group of shapes answers each beat. The hands follow over sixteen bars: they cast, let waves run through the fingers, one works alone, they come close together, reach slowly at the viewer, and hold still. At **0** everything is lit
+  all the time. It follows the bars of Stage's own tempo, so set the tempo or let it listen.
+- Large flat walls get one composed ornament in their largest free place, with lines round it.
+- **Spacing** sets the scale of all patterns. Under **NEON**: **Dashes** breaks the lines up, **Pattern** gives all shapes the same one, and **Sweeps** says how often a soft front runs over the picture and gives the shapes their next colour. With
+  **Follow the music** up, fronts leave on strong beats. **Lift on dark things** helps cloth, leaves and objects, which throw back little light.
+- **Hands** (under **HANDS**) brings one hand or a mirrored pair out of the wall. The arm comes out of an ornament that the wall's pattern is drawn into. The hands hang, move in waves, gather, and cast on strong beats:
+  the palms open towards the viewer and a ring of light leaves them. **Hand size** and **Reach** say how large they are and how far they come out, **Liveliness** how much they do.
+- They look for a place where the whole hands fit into the picture and between your walls. So they may stand a little to the side of where you put them, and very large ones are made a little smaller, never below 80 percent.
+- With several projectors the hands are on the main output only, as the blocks are.
+- They reach at the viewer's place: set **SEEN FROM** as for the blocks. It needs a [measured room](RIG.md#the-room-in-3d) to be right on more than one wall.
+- **Hand skin** is what is drawn on them: arcs over the back and the knuckles, rings round each finger, or level slices.
+
+  ![The same hands with the three skins: arcs, rings, slices](img/neon_hand_skins.jpg)
+
+- **A 3D shape and hands**: switching the hands on switches a 3D shape off, because it would hide them. If you want both, switch the shape on afterwards; it is then kept small and between the hands.
+- They can hold **mudras**, one or several in turn, and poses of your own: [what they are, where they come from and how to use them](MUDRAS.md).
+
+### Drop: dark, then the wall bursts open
+
+Beside the Room look there is a button **Drop**. Press it before the moment in the music: for the last two beats before the next bar the wall goes dark, and on the bar it bursts open. Hands that play go into the wall in the dark and come out on the beat, with a cast of light.
+
+- **Hands that are not playing yet** come out on it as well: select or cue a clip with **Room: hands** first. It is launched only on the beat.
+- **Pressed again** before the beat, it is taken back, and nothing has happened. The button counts the beats. When fewer than two beats are left in the bar, it takes the next one.
+- **It has to know where the bar is.** Tap the tempo and press **RESYNC** on the one, or follow MIDI or Link. Without that it says so and does nothing.
+- **A pad:** learn the action `drop`. The assistant presses it only when you ask for a drop.
+- With the flash limiter on, the wall takes a full second to open. **FREEZE** holds it, also in the dark, and afterwards it waits for the next bar. **BLACKOUT** stays black, whatever the drop does.
+
+### Room looks as layers
+
+Neon, the wall of blocks and the hands are also generators: **Room: neon lines**, **Room: wall of blocks** and **Room: hands**. Put one into a cell and launch it like a clip. Each has its own controls in the clip panel, and several can play at once, one over the other.
+
+![Nine pictures from about one second round a drop. First a dark wall of blocks with a round gate of thin blue rings behind it. Fingertips break through the wall, the neon lines light up again round a large rosette, and at the end two big open palms glow in magenta before the wall](img/layers_hands_on_the_drop.jpg)
+
+*About one second round a drop, on a mapped corner of a room: a film, neon lines, blocks and hands, one over the other. This was rendered picture by picture, with the moment set by a script. Live, four layers at once are still too slow on the laptop it was tried on (GTX 1650 Ti Max-Q): play up to three. The clip beneath is from the EntheoLoom starter loops
+(CC BY-SA 4.0).*
+
+- A picture to try: a film in layer 1, **neon lines** in layer 2, the **wall of blocks** in layer 3, the **hands** in layer 4. The film and the lines shine through the joints between the blocks, and the hands stand before everything. **Gap** makes the joints wider, and here and there a block is missing. **Act** says how much the blocks take part in the music's eight-bar phrases: they light up from the middle and go dark at the end, as the neon does.
+- Near the hands, whatever lies below them dims, so that they are easy to see.
+- The layer's opacity, transitions and the blends **alpha**, **add**, **screen** and **multiply** work on them; other blends cover. Effects and masks do not yet.
+- They are drawn onto the real walls after the films. So a film in a layer **above** a look still lies below it on the wall. The cell then says **! under a look**, and the strip of its layer says which one.
+- They are on the main output only, not in the preview and not in recordings, and not in Lean Mode. At most 4 at once. The **Room look** card is separate: it lies underneath them.
 
 ### Send the picture to another program (Spout)
 
 Other programs on the same Windows PC, such as OBS, Resolume, MadMapper or TouchDesigner, can take Stage's picture live.
-Open **Setup** (under the GO row), and in the **Outputs** card, under **To other programs on this computer (Spout)**,
+Open the **Setup** tab, and in the **Outputs** card, under **To other programs on this computer (Spout)**,
 switch **Send over Spout** on. In the other program, add a Spout source and choose **EntheoLoom Stage**. (OBS needs its
 Spout plugin for that.) To start Stage with it on for one run: `--spout-out on`, and `--spout-name NAME` for another name.
 
@@ -930,7 +1045,7 @@ named here.
 
 ## 17. Recording
 
-Press **REC VIDEO** in the middle bar, or Ctrl+R in the output window. Stage records the output with the sound it
+Press **REC VIDEO** at the bottom right, or Ctrl+R in the output window. Stage records the output with the sound it
 reacted to. The arrow next to it has the video settings, the list of recordings and **Open folder**. Recordings go to
 `stage_state/recordings/`.
 
@@ -948,9 +1063,9 @@ The co-pilot proposes the next look while you play. You stay in charge: it only 
 never onto the audience's screen, and never over a cue you made yourself.
 
 1. Put a few clips on the grid (two or more filled columns work best) and start the music.
-2. In the middle bar, press **CO-PILOT** (beside AUTO PILOT and FULL SHOW).
+2. In the AI lane under the grid, press **CO-PILOT** (beside AUTO PILOT and FULL SHOW).
 3. Choose **Propose: every 4 bars** (or 8, 16, 32), **From: Pilot**, **Expires: after 4 bars**, then **Switch on**.
-4. Watch **PREVIEW**. On the next bar line a blue bar appears at the bottom: **Co-pilot suggests: Column 3: ...**,
+4. Watch the AI lane. On the next bar line a blue bar appears there, and PREVIEW shows the idea: **Co-pilot suggests: Column 3: ...**,
    with a short reason and how many bars it stays.
 5. To take it, press **GO** (Space, or **Take (GO)** on the bar). It launches on the beat chosen in Launch on.
 6. Not this one? **Next idea** (key N) gives another at once. **Skip** (key X) clears it.
@@ -965,7 +1080,7 @@ setting. The popover counts what you took and what you let go. While the Full sh
 The co-pilot's keys, in the panel: **Space** takes the idea (GO), **N** asks for the next idea, **X** skips it.
 
 **From: AI** lets the Assistant pick among the pilot's best ideas and say why; **Both** lets the AI set the mood while
-the pilot proposes. Both need the Assistant switched on (browser, Assistant tab). Without it the co-pilot uses its
+the pilot proposes. Both need the Assistant switched on (on the AI tab). Without it the co-pilot uses its
 own ideas and says so. With AI or Both, each request sends the sound energy, the tags of what plays and the names of
 the looks to choose from to the AI service. MIDI: learn the actions `copilot_skip` and `copilot_next` to a pad.
 
@@ -990,7 +1105,7 @@ leaves the computer. Set it up once with `.\entheoloom model` (step 1). It is of
 - **What to expect.** A pick among the co-pilot's four ideas took 2 to 4 seconds on a laptop processor here (longer
   lists took 5 to 7, and the first pick waits a few seconds more while the model loads), so the idea appears a little
   after the bar line. See "How well the local model does" below for what was measured, and what was not.
-- **The Assistant can use it too.** In the browser's **Assistant** tab the **Tool** list shows **Local model** once
+- **The Assistant can use it too.** On the **AI** tab the **Tool** list shows **Local model** once
   the model is installed. Nothing is sent anywhere with that tool. It is slower and weaker than the other tools (see
   below), and its commands go through the same checks, limits and PREVIEW rules as theirs.
 
@@ -1046,7 +1161,7 @@ scene made only of accent layers is a sparse, pulsing picture, so the Full show 
 intros, breaks and calm passages, and only while the sound that opens the layer is there. In loud parts and on a drop
 it picks scenes with a layer that always shows.
 
-1. In the middle bar, press **FULL SHOW** (beside AUTO PILOT and CO-PILOT).
+1. In the AI lane under the grid, press **FULL SHOW** (beside AUTO PILOT and CO-PILOT).
 2. Press **Start**. The line below says what it is doing: the style, bars until the next scene, the energy it hears.
 3. Leave it, or play along.
 
@@ -1174,9 +1289,9 @@ When you are done, close the output window or run `entheoloom stop`.
 ## 21. The timeline
 
 The grid is for playing by hand. The timeline is for arranging a set ahead: which clip plays on which layer, on which
-bar. Press **TIMELINE** above the grid (or the G key). **GRID** (or G again) takes you back.
+bar. Open the **Timeline** tab (or press G). **Stage** (or G again) takes you back.
 
-![The timeline: clips on layer tracks, a marker, a hold section, a cue and an opacity lane](img/walkthrough_timeline.jpg)
+![The timeline: clips on the tracks of their layers, against bars and beats](img/walkthrough_timeline.jpg)
 
 Each layer is a track, with bars and beats running from left to right. The timeline is saved with the show.
 
@@ -1309,7 +1424,7 @@ only does what you set on a layer or a clip. Think of a playlist: there is no AI
 1. Select a layer. In the Layer panel open **LAUNCH OPTIONS** and set **Autopilot, this layer** to **Then: next clip**,
    **previous clip**, **random clip** or **first clip**.
 2. Set **after** how many loops of the clip, or bars of music.
-3. Press **AUTO PILOT** in the middle bar. It is off at every start.
+3. Press **AUTO PILOT** in the AI lane under the grid. It is off at every start.
 
 A single clip can do something else: select it, open **PLAYBACK** in the Clip panel and set **Autopilot, this clip**
 (**Follow the layer**, **Hold this clip**, or its own next step). The next clip launches on its Launch on timing, so it
@@ -1317,14 +1432,16 @@ can come a little after the count is up. Switching AUTO PILOT off takes back a l
 
 ## 25. Keyboard shortcuts
 
-**In the control panel.** Keys do nothing while you are typing in a text field. While a sheet is open (Sound, Setup,
-MIDI, import, a question), only Esc works. On a Mac, use Ctrl: the panel ignores the Command key.
+**In the control panel.** Keys do nothing while you are typing in a text field. While a sheet is open (Sound,
+import, a question), only Esc works. On the AI, Sound & MIDI and Setup tabs the keys of the show (Space, Shift+B, T, R, Esc) work, and
+those that change cells or columns do nothing. On a Mac, use Ctrl: the panel ignores the Command key.
 
 | Key | What it does |
 |---|---|
+| Alt+1 to Alt+8 | The tabs: Stage, Timeline, Mapping, Figures, Library, AI, Sound & MIDI, Setup |
 | Space | GO, on the Launch on timing |
 | Shift+Space | NOW: launch at once |
-| Esc | Close what is open, else cancel the cue |
+| Esc | Close what is open, or leave AI, Sound & MIDI or Setup; else cancel the cue |
 | 1 to 9 | Cue column 1 to 9 |
 | T | Tap the tempo |
 | R | Resync: this moment is beat 1 |

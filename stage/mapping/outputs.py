@@ -31,17 +31,21 @@ import copy
 import json
 import math
 import os
+import re
 import shutil
 import threading
 import time
 from pathlib import Path
 
 from . import objects as _obj
+from . import fairies as _fairies
 from . import room as _room
+from . import seen as _seen
 from . import surfaces as S
 from . import warp as _warp
 from . import warp_edit as _edit
 from . import warp_layers as _more
+from .mudras import DRAFT, EVERY, MOST, MUDRAS, clean_pose, good_name
 from .wallscreen import WallScreen
 
 FILE_VERSION = 1
@@ -292,6 +296,8 @@ class MappingStore:
         self.outputs = []
         self.active = 0
         self.room = _room.State()                       # the room look: set once a frame by the engine, drawn by every window
+        self.fairies = _fairies.State()                 # small ones that live behind the mapped things, over whatever is shown; set once a frame by the engine
+        self.seen = _seen.Seen(self.room)
         self.wall = WallScreen()                        # a scan's pictures, over everything (stage.mapping.automap)
         self.objcal = _obj.ObjectCal(self)              # calibrating real objects (the `objcal` command)
         self._load()
@@ -349,6 +355,12 @@ class MappingStore:
             if raw["outputs"] and not outs:
                 raise ValueError("no usable output")
             self.outputs = outs
+            if isinstance(raw.get("wall_model"), str):
+                self.room.model = raw["wall_model"][:64]
+            if isinstance(raw.get("play_with"), list):
+                self.room.play.pick(i for i in raw["play_with"] if isinstance(i, int) and not isinstance(i, bool))
+            if "mudras" in raw:
+                lossy = self._read_mudras(raw["mudras"]) or lossy
             for item in raw["warps"][:MAX_WARPS] if isinstance(raw.get("warps"), list) else ():
                 try:
                     self.warps[S._name(item["name"])] = _warp.clean(item["warp"])
@@ -483,6 +495,17 @@ class MappingStore:
         v = S.validate_cmd(c)
         o = self.output(v.get("output"))
         op = v["op"]
+        if op == "wall" and "hold" in v:
+            self.seen.hold(v["hold"])
+            return False
+        if op == "wall" and "rise" in v:
+            self.room.raise_(v["rise"])
+            return False
+        if op == "wall":
+            if self.room.model == v["model"]:
+                return False
+            self.room.model = v["model"]
+            return self._edited()
         if op in ("grid", "heat"):
             return self._aid(**{op: v["on"]})
         if op in S.NAMED_OPS:
@@ -620,7 +643,76 @@ class MappingStore:
         d = dict(version=FILE_VERSION, outputs=[o.to_dict() for o in self.outputs])
         if self.warps:                                       # only when there are any: a file without stays as it always was
             d["warps"] = [dict(name=n, warp=w) for n, w in self.warps.items()]
+        if self.room.model:
+            d["wall_model"] = self.room.model
+        if self.room.play.only:                              # the things the drawn hands may touch; without: all
+            d["play_with"] = list(self.room.play.only)
+        m = self.room.mudras
+        own, names = {k: v for k, v in m.own.items() if k != DRAFT}, [n for n in m.names if n != DRAFT]
+        if names or own:
+            d["mudras"] = dict(names=names, every=m.every, own=own)
         return d
+
+    def play_with(self, ids):
+        """The surfaces the hands play with (stage.mapping.handplay); none: all."""
+        was = self.room.play.only
+        self.room.play.pick(ids)
+        return self._edited() if self.room.play.only != was else False
+
+    # ---- the hands' gestures (stage.mapping.mudras)
+    def _read_mudras(self, d):
+        """Takes from a file what can be used, by the same rules as the command. True when something had to be left out."""
+        m, lost = self.room.mudras, False
+        if not isinstance(d, dict):
+            return True
+        own = d.get("own", {})
+        for k, v in own.items() if isinstance(own, dict) else ():
+            try:
+                if not good_name(k) or len(m.own) >= MOST:
+                    raise ValueError
+                m.own[k] = clean_pose(v)
+            except ValueError:
+                lost = True                                              # one broken pose does not cost the others
+        names = d.get("names", [])
+        if not isinstance(names, list):
+            names, lost = [], True
+        known = [n for n in names if isinstance(n, str) and (n in MUDRAS or n in m.own)][:32]
+        try:
+            m.play(known, d.get("every", 0))
+        except (ValueError, TypeError):
+            m.play(known, 0)
+            lost = True
+        return lost or not isinstance(own, dict) or len(known) != len(names)
+
+    def mudra_command(self, c):
+        """{names?, every?} holds gestures, one after the other; [] lets go. {save, pose} keeps a pose of one's own, {forget} drops it. ValueError says what is wrong."""
+        m = self.room.mudras
+        if "save" in c:
+            n = c["save"]
+            if not good_name(n):
+                raise ValueError("a pose's name is made of small letters, digits, - and _, and is not the name of a mudra")
+            if n != DRAFT and n not in m.own and len([k for k in m.own if k != DRAFT]) >= MOST:
+                raise ValueError(f"there are {MOST} poses of your own already: forget one first")
+            m.own = {**m.own, n: clean_pose(c.get("pose"))}
+            m.said = ""                                                  # shown anew if it is held now
+            return self._edited()
+        if "forget" in c:
+            if c["forget"] not in m.own:
+                raise ValueError("no such pose")
+            m.own = {k: v for k, v in m.own.items() if k != c["forget"]}
+            m.names = tuple(n for n in m.names if n != c["forget"])
+            return self._edited()
+        names = c.get("names", list(m.names))
+        if isinstance(names, str):
+            names = [names]
+        if not isinstance(names, list) or len(names) > 32 or any(not isinstance(n, str) for n in names):
+            raise ValueError("'names' is a list of gestures, or one")
+        m.play(names, c.get("every", m.every if len(names) > 1 else 0))
+        return self._edited()
+
+    def mudras_state(self):
+        m = self.room.mudras
+        return dict(all=[dict(name=k, label=x.label, what=x.what, tradition=x.tradition) for k, x in MUDRAS.items()], names=list(m.names), every=m.every, own=m.own, steps=list(EVERY))
 
     def file_text(self):
         return json.dumps(self.file_dict(), allow_nan=False, indent=1)
@@ -710,7 +802,8 @@ class MappingStore:
     # ---- what the panel reads
     def packet(self):
         """The live packet's `mapping` key (rebuilt only when something changed)."""
-        state = (self.saved_state(), self.render_mode)
+        from .facing import words
+        state = (self.saved_state(), self.render_mode, words(self.room), self.room.below, tuple(self.room.drop.packet().items()), self.room.depth_says, self.room.space_says)
         if self._packet is None or self._packet[0] != state:
             o = self.output()
             self._packet = (state, dict(
@@ -718,7 +811,7 @@ class MappingStore:
                 outline=self.aids["outline"], surface_grid=self.aids["surface_grid"], pattern=self.aids["pattern"], heat=self.aids["heat"],
                 outputs=[dict(name=x.name, size=list(x.size), surfaces=len(x.set.surfaces), blend=blend_active(x.blend))
                          for x in self.outputs],
-                undo=len(o.set._undo), redo=len(o.set._redo), saved=state[0], path=state[1],
+                undo=len(o.set._undo), redo=len(o.set._redo), saved=state[0], path=state[1], facing=state[2], below=[list(x) for x in state[3]], depth_look=state[5], space_look=state[6], drop=dict(state[4]),
                 objects=self.objcal.packet(),
                 windows=[dict(window=k, output=k, size=list(v) if v else None)
                          for k, v in sorted(getattr(self, "windows", {}).items())]))
@@ -732,7 +825,7 @@ class MappingStore:
                 str(k): dict(v, **self._more_of(o, o.set.get(k))) for k, v in o.set.describe_all().items()}, span_box=list(o.set.span_box()))
             outs.append(d)
         return dict(revision=self.revision, program=list(self.program_size), active=self.active,
-                    window=list(self.window) if self.window else None, aids=dict(self.aids), warps=list(self.warps), copied=self.clip is not None,
+                    window=list(self.window) if self.window else None, aids=dict(self.aids), warps=list(self.warps), wall_model=self.room.model, play_with=list(self.room.play.only), mudras=self.mudras_state(), copied=self.clip is not None,
                     outputs=outs, saved=self.saved_state(), status=self.status, limits=limits(),
                     objcal=self.objcal.api_session())
 

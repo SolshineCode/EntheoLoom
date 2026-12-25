@@ -116,23 +116,24 @@ def _num(v, default=0.0):
 
 def clean_config(c):
     """The fields of a `showpilot` command, checked. `on` is required; the rest are optional and keep their value when
-    left out (`resume` is not a setting: it hands back a paused show). Raises ValueError naming the first bad field."""
+    left out (`resume` and `pause` are not settings: they hand back a paused show, and take over a playing one).
+    Raises ValueError naming the first bad field."""
     if not isinstance(c, dict):
         raise ValueError("showpilot: not a command")
     for k in c:
-        if k not in CONFIG_KEYS and k not in _SKIP_KEYS and k != "resume":
+        if k not in CONFIG_KEYS and k not in _SKIP_KEYS and k not in ("resume", "pause"):
             raise ValueError(f"showpilot: unknown field {str(k)[:32]!r}")
     if not isinstance(c.get("on"), bool):
         raise ValueError("showpilot: on must be true or false")
     out = dict(on=c["on"])
-    for k in CONFIG_KEYS[1:] + ("resume",):
+    for k in CONFIG_KEYS[1:] + ("resume", "pause"):
         if k in c:
             out[k] = clean_field(k, c[k])
     return out
 
 
 def clean_field(key, v):
-    if key == "on" or key == "ai" or key == "resume" or key == "flight" or key == "morph":
+    if key == "on" or key == "ai" or key == "resume" or key == "pause" or key == "flight" or key == "morph":
         if not isinstance(v, bool):
             raise ValueError(f"showpilot: {key} must be true or false")
         return v
@@ -429,7 +430,9 @@ class ShowPilot:
         """`state` (as for `tick`) lets a switch-off put back only what is still the pilot's own, where it is now."""
         clean = clean_config(c)
         out = []
-        bare = True
+        bare = "pause" not in clean
+        if clean.get("pause") and not self.on:
+            return out                                             # nothing plays: taking over never starts it
         for k in CONFIG_KEYS[1:]:
             if k in clean:
                 bare = False
@@ -446,6 +449,9 @@ class ShowPilot:
             elif self.paused and (clean.get("resume") or bare):    # a setting change while paused is not a hand-back
                 self.paused, self._op, self._next_change = False, None, None
                 self.reason = "running again"
+            if clean.get("pause") and not self.paused:             # TAKE OVER: as if a control had been touched, with nothing moved
+                self.paused, self._op, self._touch_bar = True, None, int(self._beat_f // self._bar_beats)
+                self.reason = "Paused: you took the controls"
         elif self.on:
             s = state() if callable(state) else state
             out = self._restore(s if isinstance(s, dict) else None)  # also when paused: what the operator moved is skipped

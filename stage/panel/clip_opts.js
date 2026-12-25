@@ -100,7 +100,7 @@ export function playbackGroup(cell, s0) {
   let trLocal = startTr(), trAt = -1e9;
   const sendTr = (patch, g) => { trAt = performance.now(); trLocal = Object.assign(startTr(), trLocal, patch); sendG('tr', { transition: Object.assign({}, trLocal) }, g || newGesture()); };
   const trKind = pick('Transition, this clip', 'Transition for this clip: how the picture changes when this clip is launched. Layer\'s own uses the layer\'s transition.',
-    kinds, (s0.transition && s0.transition.kind) || '', (v) => { if (!v) { trLocal = startTr(); send({ transition: null }); return; } trLocal = startTr(); sendTr({ kind: v }); });
+    kinds, (s0.transition && s0.transition.kind) || '', (v) => { if (!v) { trLocal = startTr(); send({ transition: null }); return; } trLocal = startTr(); sendTr(v === 'blocks' && trLocal.beats < 4 ? { kind: v, beats: 8 } : { kind: v }); });
   const trBox = h('div', { class: 'tr-own' });
   const lenSlider = (unitWord) => {
     const sec = unitWord === 'seconds';

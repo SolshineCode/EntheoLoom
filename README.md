@@ -131,6 +131,10 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   5 ms), so with other layers playing the show drops below 60 fps on a card of that class.
 - **First steps**: a new installation opens three short steps in the panel: choose the screen (it shows which is which, and
   a choice goes back by itself unless you keep it), get the starter loops, play a show. The **?** button opens them again.
+- **One page to play on, tabs for the rest**: Stage is laid out like a clip launcher, with the grid on top and monitors, controls and
+  browser below. Tempo, master, FREEZE, BLACKOUT and who is playing stay in sight on every tab. ([Where everything is](docs/PANEL_MAP.md))
+- **You and the AI on one stage**: a lane under the grid says what the AI is doing, what comes next and who made the last change; its ideas have
+  Take and Skip buttons; with **TAKE OVER** nothing new starts by itself until you hand back.
 - **Text**: names, titles, credits and tickers over the picture. Press **Text** under GO, type, press **Put it on**. Or
   put the generator **Text** into any cell, where it launches on the beat, fades, blends, takes effects and maps like
   any clip. Ten styles (outline, glow, hollow, ticker, typewriter, words on the beat and more), your installed fonts
@@ -140,7 +144,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   join the generators. Their inputs become ordinary controls that can follow the music, an LFO or MIDI. Each file is
   tried out in a process of its own first; one that does not compile or is too slow is named and left out, and the
   show goes on. `entheoloom isf starter` adds 20 free ones by Vidvox and others (MIT).
-- **Transitions**: cut, fade, iris, aperture, dive, morph and **soup** (the new picture seeps through the old one
+- **Transitions**: cut, fade, iris, aperture, dive, morph, a **brick wall** that closes over the old scene and breaks open on the next, and **soup** (the new picture seeps through the old one
   along its own brightness and a drifting flow, so both are on screen at once for a while), in beats or seconds, per
   layer or per clip.
 - **Clip play modes**: loop, bounce, random, once and clear, once and hold. In and out points. Toggle and
@@ -166,6 +170,12 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   18 and 9 of 16. These tests say it follows requests, not that it has a DJ's taste.
   [The numbers and their limits](docs/WALKTHROUGH.md#how-well-the-local-model-does); the scripts and the raw results
   are in `tools/eval/` and [docs/research/local_model_eval](docs/research/local_model_eval/README.md).
+- **Live hands**: a webcam sees your own two hands and the neon hands on the wall do what yours do, down to a mudra's
+  touching fingertips. A gesture can start a column, a look or a cast, and any control can follow a hand. The camera is on
+  only while you say so, and its pictures never leave this computer. [How to](docs/LIVE_HANDS.md).
+- **Figures that play with your room**: a fairy hides behind a real leaf, a hand knocks on the wall and rings run over it, a 3D model breaks
+  through onto the next scene. Tap a figure, a thing, what it does and when, or just say it: *a fairy hides behind the big plant whenever the
+  bass drops*. No AI needed; with one, it writes the same sentences for you to accept. [How to](docs/FIGURES.md).
 - **Senses**: Stage can hear a voice in the music, and read movement from a camera that is playing, as sources any
   control can follow. Lyrics to text and raised hands are experimental and off by default.
 - **3D morphs**: one 3D model re-forms into another. It is not a fade: the first form bends, opens and closes into
@@ -197,6 +207,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   take their colours from the picture and their movement from the music, smoothly. With an on-screen preview that needs
   no lights, and a lighting desk can drive Stage's faders. See
   [Stage lights](docs/WALKTHROUGH.md#29-stage-lights-art-net-and-sacn).
+- **Focus chart**: letters, rings and pixel-fine lines over the output to turn the projector's lens by, from the panel or the phone.
 - **Projection mapping**: corner-pinned quads and polygon masks, feathering, calibration aids, edge blending, and
   up to three output windows from one render. Surfaces can be **curved** for columns, domes and bent walls: a grid of up
   to 16 x 16 cells you drag by mouse or finger, with column, dome, arch and wave as starting shapes. No camera needed.
@@ -204,7 +215,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   bending which part of the picture is shown, warps kept by name, A/B compare and a stretch map.
   [How it is built, and what is still to come](docs/MESH_WARPING_DESIGN.md).
 - **Room look**: light that follows the real things, off until you use it. Bands of colour flow round their outlines, or eyes open wherever one fits
-  whole and all watch one moving point. Every leaf and object can get a look of its own (veins, scales, stripes, running light and more).
+  whole and all watch one moving point, or the walls themselves become blocks of stone that push out to the music, or only the outlines glow like neon, with large hands that come out of the wall and can hold [mudras](docs/MUDRAS.md). On a tree trunk, a bush or rocks, a wandering lamp, waves or crystals follow the true form, measured by a quick webcam scan or guessed from a drawn outline. Every leaf and object can get a look of its own (veins, scales, stripes, running light and more).
   [How to](docs/WALKTHROUGH.md#light-that-follows-the-real-things).
 - **What a surface is**: wall, ceiling, cloth or object, so that looks respect it; a border of light or a dark margin round a thing; extra light for a
   dark cloth.
@@ -668,6 +679,8 @@ weights here are a later retrain with club-style synthetic data added; that page
   [what has been tried](docs/RIG.md). The curve tools and automatic mapping in the control panel have only been tested in simulation.
 - **Room look, borders and maps from several scans** have been used with one real projector in one room, for short tests and not in a show. The eyes
   and the looks for objects need OpenCV. They are drawn on the projector only: the preview, recordings and the clean Spout picture show the film without them.
+- **Lamp, Waves and Crystals** on a measured form, and the scan for them (`entheoloom rig form`), have been tried with one real projector indoors, for short tests; not yet outdoors.
+- **Shadows of light, Sanctuary and Two lamps** have been looked at on the screen, over the scan of one real room; not yet on a real wall.
 - **The room in 3D** has been checked on one real room with a grid on its walls, not with a tape and not with a finished film.
 - **Plants droop and move.** A map of them was up to 10 projector pixels off an hour later: scan again shortly before a show.
 
@@ -695,8 +708,8 @@ Read these before trusting it with a room full of people.
   closed, no blackout is sent and most fixtures keep their last colour.
 - **The newest panel screens have only been tested against a practice server** in a headless browser, not yet
   against the real program on a touchscreen: clip playback options, layer options and autopilot, the blend and
-  effect pickers, generators, output effects, the breath driver, and the Setup sheet for outputs, OSC and the flash
-  limiter. The depth-selection warning cannot show yet, because the program does not report missing depth maps to
+  effect pickers, generators, output effects, the breath driver, the Setup tab for outputs, OSC and the flash
+  limiter, and the tabs with the AI lane. The depth-selection warning cannot show yet, because the program does not report missing depth maps to
   the panel.
 - **Text is laid out letter by letter.** Accents, Greek, Cyrillic, Chinese, Japanese and Korean work, but scripts that join or
   reorder their letters (Arabic, Hebrew, Hindi, Thai marks) come out wrong, and pairs such as "AV" are not kerned. Emoji

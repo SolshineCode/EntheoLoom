@@ -658,6 +658,7 @@ class GlfwPipeline:
         self._hold = None                    # (texture, framebuffer, (w, h)): the picture a freeze holds
         self._painter = None                 # the help overlay's painter, made at first use
         self._qr_painter = None              # the pairing QR overlay's painter, made at first use
+        self._focus_painter = None           # the focus chart's painter, made at first use
         self.spout = None                    # the Spout output (stage.spout_out.SpoutOutput), set by the backend
         self._shown = None                   # (framebuffer, (w, h)) the last render drew its output into
         self._in_program = False             # ... and it drew the program picture into the mapping's program texture
@@ -777,6 +778,13 @@ class GlfwPipeline:
         if self._qr_painter is None:
             self._qr_painter = overlay_mod.OverlayPainter(self.ctx)
         self._qr_painter.draw(fw, fh, key, make_image)
+
+    def draw_focus(self, fw, fh, kind, charts):
+        """The focus chart over the whole window, pixel for pixel. Drawn after recorder and monitor capture: never recorded."""
+        if self._focus_painter is None:
+            from .focuschart import FocusPainter
+            self._focus_painter = FocusPainter(self.ctx, charts)
+        self._focus_painter.draw(self.ctx.screen, fw, fh, kind)
 
     def attach_mapping(self, store, program_size, log=_say, display=None):
         """Projection mapping (stage.mapping): from now on render() goes through the mapped output stage, which draws
@@ -923,6 +931,7 @@ class GlfwPipeline:
             except Exception as ex:
                 _say(f"[stage] closing renderer: {_one_line(ex)}")
         for fn in (self.release_hold, self._release_aside, self._painter.release if self._painter is not None else None,
+                   self._focus_painter.release if self._focus_painter is not None else None,
                    self._qr_painter.release if self._qr_painter is not None else None):
             try:
                 if fn is not None:
@@ -1167,6 +1176,20 @@ def _reason(ex):
     return " ".join(str(getattr(ex, "strerror", None) or ex).split())[:80]
 
 
+def attach_hands(engine, state_dir, lean, stack):
+    """Live hands (stage.livehands): off until a person switches it on; not made at all in Lean Mode. Returns the desk, or None."""
+    if lean or getattr(engine, "attach_livehands", None) is None:
+        return None
+    from .livehands.desk import LiveHands
+    from .sources.camera import CameraSource
+    desk = LiveHands(state_dir, kept=engine.settings.get("livehands"), job=engine._post_job, log=lambda m: engine._err(0, "livehands", m), keep=lambda d: engine.settings.update(livehands=d))
+    stack.append(("live hands", desk.close, True))
+    CameraSource.hands = desk.camera
+    stack.append(("hands camera", lambda: setattr(CameraSource, "hands", None), True))      # a later Stage in this process starts clean
+    engine.attach_livehands(desk)
+    return desk
+
+
 def run(args, backend):
     """Open everything, run the frame loop, release everything. Returns the exit code (0, or 1 after a failure)."""
     library_root = Path(args.library)
@@ -1251,6 +1274,7 @@ def run(args, backend):
             CameraSource.room = senses.room
             stack.append(("room", lambda: setattr(CameraSource, "room", None), True))   # a later Stage in this process starts clean
             _quiet(lambda: attach_senses(senses), warn, "senses")
+        _quiet(lambda: attach_hands(engine, args.state, lean_prof.active, stack), warn, "live hands")
         def _select_audio(inp, c):
             dev, kind = c["device"], c.get("kind")
             if lean_prof.active and not lean_prof.microphone_allowed:
@@ -1331,6 +1355,7 @@ def run(args, backend):
         stack.append(("renderer", pipeline.release, False))
         if getattr(pipeline, "comp", None) is not None and getattr(engine, "models_dir", None) is not None:
             pipeline.comp.models_dir = engine.models_dir           # 3D model clips are read from the library's models folder
+            pipeline.comp.wall_room = getattr(getattr(engine, "mapping", None), "room", None)
         _quiet(lambda: isf_live.attach(engine, pipeline, analyzer, _say), warn, "ISF shaders")
         engine.monitor_jpeg = pipeline.monitor_jpeg
         engine.monitor_jpeg_at = getattr(pipeline, "monitor_jpeg_at", None)     # the session log's pictures (never an old one)
@@ -1750,6 +1775,9 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
                     pipeline.render_preview(plan)
                 except Exception as ex:
                     warn("draw preview", ex)
+            show = getattr(getattr(engine, "figures", None), "show", None)
+            if show is not None and hasattr(getattr(pipeline, "comp", None), "figures_monitor"):       # the Figures tab is open somewhere
+                _quiet(lambda: pipeline.comp.figures_monitor(show), warn, "figures")
             mark("preview")
             help_ = getattr(window, "help", None)
             draw_help = getattr(pipeline, "draw_help", None)
@@ -1765,6 +1793,10 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
                 qr_key = (pairing.token_version, server.display_host, server.port)
                 _quiet(lambda: draw_qr(fw, fh, qr_key, lambda: pairing_mod.qr_image(
                     server.phone_url, label=pairing_mod.overlay_label(server.display_host, server.port))), warn, "qr overlay")
+            focus = getattr(engine, "focus", None)
+            draw_focus = getattr(pipeline, "draw_focus", None)
+            if visible and not dark and draw_focus is not None and focus is not None and focus.kind(0) is not None:
+                _quiet(lambda: draw_focus(fw, fh, focus.kind(0), focus.charts), warn, "focus chart")       # over everything but a blackout
             if visible and dark:                             # the last word: whatever is ever drawn over the picture, a blackout is black
                 _quiet(getattr(pipeline, "black_out", lambda: None), warn, "blackout")
             if dark and pairing is not None and pairing.overlay:

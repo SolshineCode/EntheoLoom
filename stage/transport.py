@@ -14,7 +14,8 @@ every other control come from the slot's bank, so sound can drive them; onset ac
 reverse, random) act on the playhead directly.
 
 A launch goes through the layer's transition: cut, fade, iris (the new clip opens from the centre outward
-over the old one) or aperture (a soft opening that also fades in).
+over the old one), aperture (a soft opening that also fades in) or blocks (stage.walltrans: a wall that closes over the old scene and
+breaks open on the new one, one wall for all layers), among others.
 
 Playing clips are tracked by the layer's uid and the slot's uid and looked up in the model every frame, so
 moving layers, removing a column, undo, or replacing a playing slot never leaves the transport holding something
@@ -45,6 +46,8 @@ from . import morph as _morph
 from . import scene_physics as _scene
 from . import tempomatch as _tm
 from . import text as _text
+from .play import desk as _figures
+from . import walltrans as _wt
 from .clock import BOUNDARY_EPS, LAUNCH_UNITS, UNITS as CLOCK_UNITS, unit_beats
 from .drivers import _hash01
 
@@ -192,6 +195,7 @@ class _Play(_Cell):
         self.scene = None                # a 3D scene's simulation (stage.scene_physics), made on the first draw
         self.text_beat = 0.0
         self.text = None                 # a text cell's animation clock (stage.text.Anim), made on the first draw
+        self.figures = None              # a scene's player (stage.play.engine.Player), made on the first draw
 
 
 class _LayerState:
@@ -217,8 +221,16 @@ class Transport:
         self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
         #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
         self.lyric_line = ""             # the last heard line (stage.lyrics), for text cells that ask for it; the engine sets it
+        self.figures_wishes = []         # what acts of playing scenes ask of the show ("next"); the engine takes them
+        self.figures_room, self.figures_events = None, ()    # scenes of figures (stage.play): fn() -> (things, space, mapped), set by the engine; what happened this frame
+        self._figures_cued, self._dt, self._ticks = {}, 0.0, 0
         self._warm_texts = (None, [])
         self._layers = {}                # layer uid -> _LayerState
+        self.wall = None                 # the running `blocks` transition (stage.walltrans.Run), one for all layers
+        self.wall_shows = False          # the living wall is on the output already (the engine says so)
+        self.look_now = None             # (Room look, seconds): another look goes on now, seen by the engine
+        self._wall_look = None           # one that waits behind the wall: dict(look, armed)
+        self.wall_done = False           # the last run ended with a wall that was there before: the engine takes it away
         self._cued = {}                  # layer uid -> _Cell
         self._cue_beat = 0.0
         self._pending = []               # launches: dict(target, unit, cells {layer uid: _Cell | None}, transition, column)
@@ -231,6 +243,7 @@ class Transport:
         self._col_uids = None            # layer uids of the most recent column launch (the comp_transition signal)
         self._fader = {}                 # layer uid -> opacity base value last frame (fader start)
         self._auto = {}                  # layer uid -> the _Cell the autopilot scheduled for it (still waiting, maybe)
+        self._look_go = None
         self._go_seq, self._col_go = 0, None   # GO ids: the parts of one staggered column launch add up (H9)
         self._autopilot_on = False       # the global switch of the clip autopilot: it never runs unless this is on
         self.auto_log = collections.deque(maxlen=64)   # what the autopilot scheduled: {layer, deck, from, to, rule, unit, at_beat}
@@ -410,7 +423,7 @@ class Transport:
                     for uid in cells:
                         p["cells"].pop(uid, None)
         entry["cells"].update(cells)
-        self._pending = [p for p in self._pending if p["cells"]]
+        self._pending = [p for p in self._pending if p["cells"] or p.get("look")]
 
     # ---------------------------------------------------------------- play to the end
     def _hold_for(self, uid):
@@ -453,7 +466,7 @@ class Transport:
         play = self._hold_for(uid)
         for p in self._pending:                                           # one waiting change per layer, the latest
             p["cells"].pop(uid, None)
-        self._pending = [p for p in self._pending if p["cells"]]
+        self._pending = [p for p in self._pending if p["cells"] or p.get("look")]
         index = self._index_of()[uid]
         left = self._remaining(play, self._slot(play, index))
         end = max(target, self.beat + left) if math.isfinite(left) else BEAT_MAX
@@ -520,6 +533,30 @@ class Transport:
             self._schedule(cells, u, tr, column=column, go=self._go_seq if column is not None else None)
         self._cued = {}
 
+    def launch_look(self, look, unit=None, transition=None):
+        """Another Room look on the next boundary of `unit`, through a transition of its own (the wall of blocks unless another is named). No clip changes."""
+        unit = unit if unit is not None else self.launch_unit
+        target = self._target(unit)
+        tr = _md.clean_transition(transition if transition is not None else dict(kind="blocks", beats=8))
+        self._pending = [p for p in self._pending if not p.get("look")]                         # one waiting look, the latest
+        self._pending.append(dict(target=target, unit=unit, cells={}, transition=tr, column=None, go=None, look=dict(look)))
+
+    def _apply_look(self, look, tr, late):
+        """A look goes on with the launch that has just happened: behind the wall when there is one, else within its transition's time."""
+        tr = dict(tr or dict(kind="cut", beats=0.0, unit="beats", seconds=0.0))
+        sec = tr.get("unit") == "seconds"
+        long = float(tr["seconds"] if sec else tr["beats"])
+        if tr["kind"] == "blocks" and long > 0.0 and self.wall is None:
+            self.wall = self._new_wall(tr, sec, long, late)
+        if self.wall is None:
+            self.look_now = (look, 0.0 if tr["kind"] == "cut" else long if sec else long * 60.0 / self.bpm)
+            return
+        self._wall_look = dict(look=look, armed=self.wall.mix <= 0.0)
+        self.wall.dir = 1 if self._wall_look["armed"] else -1
+
+    def _new_wall(self, tr, sec, long, late):
+        return _wt.Run(long, sec, tr.get("back", False), self.wall_shows, late * 60.0 / self.bpm if sec else late, tr["soft"], tr["x"], tr["y"])
+
     def _pending_cell(self, uid):
         """(pending launch, its cell) holding layer `uid`, or (None, None)."""
         for p in self._pending:
@@ -530,7 +567,7 @@ class Transport:
     def _drop_pending(self, uid):
         for p in self._pending:
             p["cells"].pop(uid, None)
-        self._pending = [p for p in self._pending if p["cells"]]
+        self._pending = [p for p in self._pending if p["cells"] or p.get("look")]
 
     def launch_cell(self, deck, layer, column, unit=None, transition=None, at=None, op=None):
         """Launch one cell (an empty cell clears the layer). `op` is "down" (default) or "up" (a pad or key let go):
@@ -596,6 +633,7 @@ class Transport:
         """Advance one frame. clock: dict(beat, bpm, epoch). Returns the plan for the renderer. Never raises
         for bad clock or signal values."""
         dt = _num(dt, 0.0)
+        self._dt, self._ticks = dt, self._ticks + 1
         dt = min(max(dt, 0.0), 1.0)
         clock = clock if isinstance(clock, dict) else {}
         beat = _num(clock.get("beat"), self.beat)
@@ -663,6 +701,7 @@ class Transport:
             v = _num(clock.get(k), None)
             if v is not None:
                 sig[k] = v
+        self._wall_step(dt, dbeat)
         prog = {}
         for layer in self.comp.layers:                                      # transitions first: drivers can read their progress
             st = self._layers.setdefault(layer.uid, _LayerState())
@@ -704,7 +743,7 @@ class Transport:
             layers.append(dict(layer=i, uid=layer.uid, fx_layer=layer.fx_layer, blend=layer.blend, opacity=opacity, values=lv,
                                selection=self._selection(layer.selection, dt, lsig),
                                effects=self._effects(layer.effects, dt, lsig), draws=draws))
-        return dict(beat=beat, bpm=self.bpm, dt=dt, master=comp_vals["master"], room={k: v for k, v in comp_vals.items() if k.startswith("room_")}, layers=layers, preview=self._preview(index_of, sig),
+        return dict(beat=beat, bpm=self.bpm, dt=dt, master=comp_vals["master"], wall=self.wall.frame() if self.wall is not None else None, room={k: v for k, v in comp_vals.items() if k.startswith("room_")}, fairy={k: v for k, v in comp_vals.items() if k.startswith("fairy_")}, layers=layers, preview=self._preview(index_of, sig),
                     text_warm=self._text_warm(),
                     comp_fx=self._effects(getattr(self.comp, "effects", []), dt, sig),      # the composition's effect chain
                     audio=dict(level=_num(sig.get("level"), 0.0),                          # for the spectrum generator
@@ -783,7 +822,7 @@ class Transport:
             if st is not None and st.cur is not None:
                 st.cur.ap_done = False
         self._auto = {}
-        self._pending = [p for p in self._pending if p["cells"]]
+        self._pending = [p for p in self._pending if p["cells"] or p.get("look")]
 
     def _settle_auto(self):
         """An autopilot launch that no longer waits (taken back by a toggle's second press or a gate release, replaced
@@ -871,8 +910,23 @@ class Transport:
             if tr is None and new is not None:
                 tr = getattr(slot, "transition", None)                      # the clip's own transition, else the layer's
             self._apply_play(st, layer, new, tr, late)
+        look, first = pending.get("look"), False
         if pending.get("column") is not None:
+            first = pending.get("go") is None or pending["go"] != self._look_go                 # the parts of one GO bring their look once
+            self._look_go = pending.get("go")
             self._live_column = pending["column"]
+            deck, col = pending["column"]
+            if first and 0 <= deck < len(self.comp.decks):
+                look = self.comp.decks[deck].column_opts(col).get("room")
+                if look is None:
+                    self._wall_look = None                                  # this scene leaves the look as it is
+        if look is not None:
+            tr = pending["transition"]
+            if tr is None:                                                  # that of the launched layers, the longest
+                trs = [getattr(self._slot(c, index_of[u]), "transition", None) or self.comp.layers[index_of[u]].transition for u, c in pending["cells"].items() if u in index_of]
+                trs = [x for x in trs if x["kind"] != "cut"]
+                tr = max(trs, key=lambda x: (x["kind"] == "blocks", x["beats"]), default=None)
+            self._apply_look(look, tr, late)
 
     def _apply_play(self, st, layer, new, transition, late):
         """Make `new` (a _Play, or None to stop) the layer's clip, through `transition` or else the layer's own.
@@ -880,16 +934,74 @@ class Transport:
         tr = dict(transition or layer.transition)
         tr["sec"] = tr.get("unit") == "seconds"
         tr["len"] = float(tr.get("seconds", 0.0)) if tr["sec"] else float(tr["beats"])
+        if tr["kind"] == "blocks" and tr["len"] > 0.0 and not (new is None and st.cur is None and st.out is None):
+            self._wall_play(st, new, tr, late)
+            return
+        if st.tr is not None and st.tr["kind"] == "blocks" and self._wall_mix(st) < 0.5:
+            st.cur = st.out                                                 # what is seen is still the old clip: go on from there
         if tr["kind"] == "cut" or tr["len"] <= 0.0 or (new is None and st.cur is None):
             st.cur, st.out, st.tr = new, None, None
         else:
             tr["t"], tr["fresh"] = (late * 60.0 / self.bpm if tr["sec"] else late), True
             st.out, st.cur, st.tr = st.cur, new, tr
 
+    def _wall_mix(self, st):
+        """How far this layer has changed behind the wall. A layer launched after the change waits until the wall has closed again."""
+        return self.wall.mix if self.wall is not None and st.tr.get("armed") else 0.0
+
+    def _wall_play(self, st, new, tr, late):
+        """Make `new` the layer's clip behind the wall: the running one (made to close again when it has opened), or a new one."""
+        if self.wall is None:
+            self.wall = self._new_wall(tr, tr["sec"], tr["len"], late)
+        run = self.wall
+        if st.tr is not None and st.tr["kind"] == "blocks":
+            if 0.0 < self._wall_mix(st) < 1.0:                              # just changing: this one is next
+                st.tr["next"], run.dir = (new, tr), 1
+                return
+            if self._same_play(new, st.out):                                # the old one again: as if nothing had been launched
+                st.cur, st.out, st.tr = st.out, None, None
+                return
+            st.cur = new
+        else:
+            st.out, st.cur, st.tr = st.cur, new, dict(tr, armed=run.mix <= 0.0, fresh=False)
+        run.dir = 1 if st.tr["armed"] else -1
+
+    @staticmethod
+    def _same_play(a, b):
+        if a is None or b is None:
+            return a is b
+        return (a.deck, a.column, a.uid) == (b.deck, b.column, b.uid) and a.slot is b.slot
+
+    def _wall_step(self, dt, dbeat):
+        """Once a frame: the wall moves on, and layers whose scenes have changed let go of the old one."""
+        run = self.wall
+        if run is None:
+            return
+        run.step(dt, dbeat)
+        mine = [st for st in self._layers.values() if st.tr is not None and st.tr["kind"] == "blocks"]
+        look = self._wall_look
+        if look is not None and look["armed"] and run.mix > 0.0:            # the wall is whole: now
+            self.look_now, self._wall_look, look = (look["look"], (_wt.SWAP[1] - _wt.SWAP[0]) * run.len * (1.0 if run.sec else 60.0 / self.bpm)), None, None
+            run.looked = True
+        if run.mix <= 0.0:
+            for st in mine:
+                st.tr["armed"] = True
+            if look is not None:
+                look["armed"] = True
+            run.dir = 1 if mine or look is not None else -1                                     # nobody waits for the change any more: the blocks leave as they came
+        elif run.mix >= 1.0:
+            for st in mine:
+                if st.tr["armed"]:
+                    then, st.out, st.tr = st.tr.get("next"), None, None
+                    if then is not None:
+                        self._wall_play(st, *then, 0.0)
+        if run.over:
+            self.wall, self.wall_done = None, run.shows and run.dir > 0 and not run.looked
+
     @staticmethod
     def _tr_step(st, dt, dbeat):
         """Advance the layer's running transition by one frame (once per frame, before anything reads its progress)."""
-        if st.tr is None:
+        if st.tr is None or st.tr["kind"] == "blocks":                      # blocks: _wall_step
             return
         if st.tr.pop("fresh", False):                                       # the launch frame already holds the time since the line
             pass
@@ -898,11 +1010,12 @@ class Transport:
         if st.tr["t"] >= st.tr["len"] - EPS:
             st.out, st.tr = None, None
 
-    @staticmethod
-    def _tr_progress(st):
+    def _tr_progress(self, st):
         """0..1 through the running transition, or None when none runs."""
         if st.tr is None:
             return None
+        if st.tr["kind"] == "blocks":
+            return self.wall.p if self.wall is not None else 1.0
         return min(max(st.tr["t"] / st.tr["len"], 0.0), 1.0) if st.tr["len"] > 0.0 else 1.0
 
     def _layer_draws(self, st, layer, index, dt, dbeat, jumped, sig):
@@ -940,7 +1053,9 @@ class Transport:
             opacity, reveal = vals["opacity"], None
             if kind is not None:
                 closing = st.cur is None                                    # a stop: the old clip closes instead
-                if kind == "fade":
+                if kind == "blocks":                                        # behind the wall, while it is whole
+                    opacity *= self._wall_mix(st) if incoming else 1.0 - self._wall_mix(st)
+                elif kind == "fade":
                     opacity *= p if incoming else 1.0 - p
                 elif incoming or closing:
                     reveal = dict(kind="iris" if kind == "aperture" else kind, progress=p if incoming else 1.0 - p,
@@ -952,7 +1067,7 @@ class Transport:
                             opacity *= reveal["progress"]
                 elif kind == "dive":                                        # the old picture: the view flies into it
                     reveal = dict(kind="dive_out", progress=p, soft=st.tr["soft"], x=st.tr["x"], y=st.tr["y"])
-            out.append(dict(clip_id=slot.clip_id, name=slot.name, position=play.position,
+            out.append(dict(clip_id=slot.clip_id, uid=slot.uid, name=slot.name, position=play.position,
                             frame=min(int(play.position * slot.frames), slot.frames - 1), frames=slot.frames,
                             opacity=opacity, reveal=reveal,
                             values={k: vals[k] for k in ("scale", "x", "y", "rotate")}, motion=play.motion,
@@ -971,6 +1086,10 @@ class Transport:
                 out[-1]["scene"] = dict(models=members, at=[list(p) + [f] for p, f in zip(at, fade)])
             if slot.clip_id == _text.CLIP_ID:
                 out[-1]["text"] = self._text_draw(play, slot, out[-1]["gen"], sig)
+            if slot.clip_id == _figures.CLIP_ID:
+                play.figures = self._figures_step(play.figures, slot, out[-1], dt, sig, self.figures_events)
+                if play is st.cur and play.figures is not None and opacity > 0.01:
+                    self.figures_wishes += play.figures.wishes
             chain = _morph.members(slot)
             if chain:                    # a morph chain: the compositor places it (the `morph` control, `morph_speed`)
                 out[-1]["morph"] = dict(models=chain)
@@ -986,6 +1105,30 @@ class Transport:
         if morphing is not None and len(out) == 2:
             out = [self._morph_draw(out[0], out[1], plays, p, morphing)]
         return out
+
+    def _figures_step(self, player, slot, draw, dt, sig, events=()):
+        """One frame of a scene of figures: puts what is to be drawn into the draw, gives the player back."""
+        if not slot.figures or self.figures_room is None:
+            return player
+        things, space, mapped = self.figures_room()
+        if player is None:
+            player = _figures.Player(slot.figures)
+        elif player.scene is not slot.figures and player.scene != slot.figures:
+            player.load(slot.figures)
+        f = player.frame(self.beat, dt, sig, things, events, self.bar_len, scale=draw["gen"].get("size", 1.0), space=space)
+        if things is not None:
+            draw["figures"] = dict(show=_figures.Show(f.figures, f.marks, things, space, f.troupes), mapped=mapped)
+        return player
+
+    def _figures_preview(self, slot, draw, sig):
+        """A cued scene plays in the preview too, by itself: from GO on it begins anew."""
+        if slot.clip_id != _figures.CLIP_ID:
+            return draw
+        held = self._figures_cued.get(slot.uid)
+        now = self._figures_step(held[0] if held else None, slot, draw, self._dt, sig)
+        self._figures_cued = {k: v for k, v in self._figures_cued.items() if self._ticks - v[1] < 120}
+        self._figures_cued[slot.uid] = (now, self._ticks)
+        return draw
 
     def _text_draw(self, play, slot, gen, sig):
         """What a text cell shows this frame: its words (or the last heard line) and its animation's clock."""
@@ -1308,13 +1451,13 @@ class Transport:
     def _preview_draw(self, slot, pos, phase, sig):
         vals = slot.bank.peek()
         pm = slot.motion.bank.peek()
-        return dict(clip_id=slot.clip_id, name=slot.name, position=pos, frame=min(int(pos * slot.frames), slot.frames - 1),
+        return self._figures_preview(slot, dict(clip_id=slot.clip_id, name=slot.name, position=pos, frame=min(int(pos * slot.frames), slot.frames - 1),
                     frames=slot.frames, opacity=vals["opacity"], reveal=None,
                     values={k: vals[k] for k in ("scale", "x", "y", "rotate")},
                     motion=dict(kind=slot.motion.kind, values=pm, phase=(phase % MOTION_PERIOD) if slot.motion.kind != "none" else 0.0),
                     effects=self._effects(slot.effects, 0.0, sig, True),
                     gen=slot.gen_peek() if hasattr(slot, "gen_peek") else {},
-                    **_scene_preview(slot, sig.get("beat")), **self._morph_preview(slot), **self._text_still(slot, self.lyric_line))
+                    **_scene_preview(slot, sig.get("beat")), **self._morph_preview(slot), **self._text_still(slot, self.lyric_line)), sig)
 
     # ---------------------------------------------------------------- for the panel
     def _pending_state(self, p, index_of):

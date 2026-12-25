@@ -9,11 +9,13 @@ import { curved, warpCard, paintWarp } from './mapping_warp.js';
 import { layersCard, paintLayers } from './mapping_layers.js';
 import { autoCard, autoLive } from './mapping_auto.js';
 import { roomCard, paintRoom } from './mapping_room.js';
+import { fairiesCard, paintFairies, FAIRY_TIP, FAIRY_WORDS } from './mapping_fairies.js';
 import { LOOK_WORDS } from './room_words.js';
 import { darkNote } from './dark_note.js';
+import { focusRow } from './focus_chart.js';
 
 const CONTENT_WORDS = { main: 'Picture', glow: 'Edge glow', solid: 'Colour', black: 'Black' };
-const SOURCE_WORDS = { full: 'Whole frame', rect: 'Own part', span: 'Spanned', place: 'From the projector' };
+const SOURCE_WORDS = { full: 'Whole frame', rect: 'Own part', span: 'Spanned', place: 'From the projector', seen: 'From the viewers\' place' };
 const ROLE_WORDS = { auto: 'By itself', wall: 'Wall', ceiling: 'Ceiling', cloth: 'Cloth', object: 'Object' };
 const AROUND_WORDS = { none: 'Nothing', border: 'Border of light', isolated: 'Dark margin (isolated)' };
 const AROUND_WIDTH = { none: 0, border: 24, isolated: 5 };          // as SURROUND_WIDTH in stage/mapping/surfaces.py
@@ -102,7 +104,7 @@ function tagsOf(s) {
   const t = [];
   if (!s.enabled) t.push('off');
   if (s.content === 'glow') t.push('glow'); else if (s.content === 'solid') t.push('colour'); else if (s.content === 'black') t.push('black');
-  if (s.source && s.source.mode === 'rect') t.push('part'); else if (s.source && s.source.mode === 'span') t.push('span'); else if (s.source && s.source.mode === 'place') t.push('from the projector');
+  if (s.source && s.source.mode === 'rect') t.push('part'); else if (s.source && s.source.mode === 'span') t.push('span'); else if (s.source && s.source.mode === 'place') t.push('from the projector'); else if (s.source && s.source.mode === 'seen') t.push('from the viewers');
   if (s.shape === 'poly') t.push('mask');
   if (curved(s)) t.push('curved');
   if (s.cut && !s.cut.off) t.push('cut out');
@@ -137,10 +139,11 @@ function selectedCard() {
     'What this surface shows while the room look is on. By itself: walls show the flowing lines, things that lie on them keep the film.');
   el.role = pick('In the room', 'Role in the room', 'auto', Object.entries(ROLE_WORDS), (v) => surf('set', { id: selId(), role: v }),
     'What this surface is in the room. Looks made for walls respect it. By itself: a surface that lies on another counts as an object.');
+  el.fairy = pick('For fairies', 'This surface for the fairies', 'auto', Object.entries(FAIRY_WORDS), (v) => surf('set', { id: selId(), fairy: v }), FAIRY_TIP);
   el.around = pick('Around it', 'Around this surface', 'none', Object.entries(AROUND_WORDS), (v) => surf('set', { id: selId(), surround: v }),
     'What lies just outside this surface. Border of light: a soft rim on the wall behind it, in the surface\'s colour. Dark margin: no light beside it, so that only the thing itself is lit.');
   el.src = pick('Picture', 'Picture part', 'full', Object.entries(SOURCE_WORDS), (v) => surf('set', { id: selId(), src: v }),
-    'Whole frame: the whole picture is squeezed into the surface. Own part: only a part of the picture. From the projector: a film made for this projector\'s place, as from Blender with the exported room, lands exactly where it was made for. Spanned: all spanned surfaces are windows onto one picture, so it runs on from face to face.');
+    'Whole frame: the whole picture is squeezed into the surface. Own part: only a part of the picture. From the viewers\' place: a film made for where people sit (Room look, Seen from), carried onto each wall. From the projector: a film made for this projector\'s place, as from Blender with the exported room, lands exactly where it was made for. Spanned: all spanned surfaces are windows onto one picture, so it runs on from face to face.');
   const rect = ['x', 'y', 'w', 'h'].map((k, j) => numberField(k.toUpperCase() + ' %', 'Part of the picture, ' + { x: 'left', y: 'top', w: 'width', h: 'height' }[k] + ' in percent', 0, 100, 1, () => sendRect(),
     'The part of the picture this surface shows, in percent of the picture. y counts from the top.'));
   el.rect = rect;
@@ -164,7 +167,7 @@ function selectedCard() {
     slider('boost', 'Extra light', 1, 4, 0.05, (v) => 'x ' + v.toFixed(2), sendSet('boost'), 'For a dark cloth or a dark object: lifts the darker parts of the picture without burning out the bright ones. Not used while the flash limiter is on.'),
     slider('feather', 'Soft edge', 0, 200, 1, (v) => Math.round(v) + ' px', sendSet('feather'), 'Fade the picture out over this many pixels at the edge, so two surfaces blend.'),
     slider('inset', 'Inset', 0, 60, 0.5, (v) => v.toFixed(1) + ' px', sendSet('inset'), 'Draw this surface smaller by this many pixels all round, so that no light passes its edge.'),
-    el.around.wrap,
+    el.around.wrap, el.fairy.wrap,
     el.aroundRow = h('div', null,
       slider('surround_width', 'Width around it', 1, 200, 1, (v) => Math.round(v) + ' px', sendSet('surround_width'), 'How wide the border or the dark margin is.'),
       el.aroundLevel = slider('surround_level', 'Border brightness', 0, 1, 0.01, (v) => Math.round(v * 100) + '%', sendSet('surround_level'), 'How bright the border of light is.')),
@@ -195,7 +198,7 @@ function paintSelected() {
   const o = out();
   if (document.activeElement !== el.name && el.name.dataset.dirty !== '1') el.name.value = s.name;
   const syncSel = (p, v) => { if (document.activeElement !== p.sel) p.sel.value = v; };
-  syncSel(el.content, s.content); syncSel(el.look, s.look || 'auto'); syncSel(el.role, s.role || 'auto'); syncSel(el.around, s.surround || 'none'); syncSel(el.src, s.source.mode); syncSel(el.shape, s.shape);
+  syncSel(el.content, s.content); syncSel(el.look, s.look || 'auto'); syncSel(el.role, s.role || 'auto'); syncSel(el.around, s.surround || 'none'); syncSel(el.fairy, s.fairy || 'auto'); syncSel(el.src, s.source.mode); syncSel(el.shape, s.shape);
   el.rectRow.hidden = s.source.mode !== 'rect';
   s.source.rect.forEach((v, j) => setNumber(el.rect[j].inp, v * 100));
   el.pointRow.hidden = s.shape !== 'poly';
@@ -226,7 +229,7 @@ function aidsCard() {
     ['white', 'Find edges', 'A plain white frame, to find where the projector\'s picture really ends.']].map(([k, l, t]) =>
     btn(l, () => surf('pattern', { kind: k }), 'toggle', { 'aria-pressed': 'false', 'data-pattern': k, title: t }));
   return card('Calibration aids', darkNote(), h('div', { class: 'row-inline' }, el.aid_grid, el.aid_outline, el.aid_surface_grid),
-    h('div', { class: 'clabel', text: 'Test picture' }), h('div', { class: 'row-inline' }, el.pattern),
+    h('div', { class: 'clabel', text: 'Test picture' }), h('div', { class: 'row-inline' }, el.pattern), focusRow(),
     h('p', { class: 'dim hint', text: 'Aids show on the projector only, never in the preview or a recording, and are not saved.' }));
 }
 export function aid(k) {
@@ -264,8 +267,8 @@ function paintBlend() {
 
 // ---------------------------------------------------------------- the whole column
 export function buildSide(root) {
-  root.append(listCard(), selectedCard(), roomCard(), warpCard(), layersCard(), aidsCard(), objectCard(), autoCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
+  root.append(listCard(), selectedCard(), roomCard(), fairiesCard(), warpCard(), layersCard(), aidsCard(), objectCard(), autoCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
 }
 export function refreshSide() {
-  paintList(); paintSelected(); paintRoom(); paintWarp(); paintLayers(); paintAids(); paintObject(); paintBlend(); autoLive();
+  paintList(); paintSelected(); paintRoom(); paintFairies(); paintWarp(); paintLayers(); paintAids(); paintObject(); paintBlend(); autoLive();
 }

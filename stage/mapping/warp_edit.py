@@ -324,7 +324,7 @@ def _input(sset, s, w, c):
         if (cols, rows) == (g["cols"], g["rows"]):
             return None
         pts = L.input_points(w, t)
-    elif s["source"]["mode"] in ("span", "place"):
+    elif s["source"]["mode"] in ("span", "place", "seen"):
         raise ValueError("a spanned surface shows its place in the shared picture: choose Whole frame or Own part first")
     else:
         x, y, a, b = s["source"]["rect"] if s["source"]["mode"] == "rect" else (0.0, 0.0, 1.0, 1.0)

@@ -1,9 +1,10 @@
 // Layer launch options (Ignore column, Fader start, the layer's autopilot), the luma key sliders shown only for the key
-// blends, the global AUTOPILOT switch in the middle bar, and a column's own launch step in its header menu.
+// blends, the global AUTOPILOT switch (AI lane), and a column's own launch step in its header menu.
 // DESIGN.md "Clip and layer launch options" sections 2, 7 and 8, and "Renderer additions" (blends).
 import { h, btn, makeSelect, bind, closePopover } from './ui.js';
 import { cmd } from './api.js';
-import { S, layerView, paramInfo, on } from './state.js';
+import { S, layerView, paramInfo, paramList, baseOf, on } from './state.js';
+import { M } from './mapping_state.js';
 import { makeControl } from './control.js';
 import { nfold, unitPairs, UNIT_LABEL, AUTO_LABEL } from './clip_opts.js';
 
@@ -25,7 +26,7 @@ export function layerOptions(i) {
   const action = makeSelect(Object.entries(AUTO_LABEL).map(([k, v]) => [k, k === 'off' ? 'Off (stays on its clip)' : 'Then: ' + v.toLowerCase()]), ap().action,
     (v) => set({ autopilot: { action: v } }));
   action.el.setAttribute('aria-label', 'Autopilot, this layer');
-  action.el.title = 'Autopilot for this layer: while AUTOPILOT is on in the middle bar, it launches the next, previous, a random or the first clip of this row when the playing one has run its time.';
+  action.el.title = 'Autopilot for this layer: while AUTO PILOT is on in the AI lane, it launches the next, previous, a random or the first clip of this row when the playing one has run its time.';
   const after = h('input', { type: 'number', class: 'num', min: 1, max: 256, step: 1, 'aria-label': 'Autopilot after, this layer', title: 'After how many loops or bars the autopilot moves on (1 to 256).' });
   after.addEventListener('change', () => { const v = Math.round(Number(after.value)); if (after.value.trim() !== '' && v >= 1 && v <= 256) set({ autopilot: { after: v } }); });
   const unit = makeSelect([['loops', 'loops of the clip'], ['bars', 'bars of music']], ap().unit, (v) => set({ autopilot: { unit: v } }));
@@ -105,6 +106,24 @@ export function columnUnitGroup(deck, c) {
         { title: 'This column launches on what Launch on in the middle bar says.' }),
       unitPairs().map(([u, lab]) => btn(lab, () => { closePopover(); cmd({ cmd: 'column_set', deck, column: c, launch_unit: u }); }, cur === u ? 'on' : '',
         { title: 'Clips of this column launch ' + (u === 'now' ? 'at once' : 'on the ' + lab.toLowerCase().replace(/^next /, 'next ')) + ', unless a clip has its own setting.' }))));
+}
+// ---------------------------------------------------------------- the Room look a column brings along
+const PLACE = new Set(['room_seen', 'room_vx', 'room_vy', 'room_vz']);
+export function lookNow() {
+  const out = {};
+  for (const p of paramList('comp')) if (p.name.startsWith('room_') && !PLACE.has(p.name)) out[p.name] = baseOf('comp/' + p.name) ?? p.default;
+  const m = M.data && M.data.wall_model;
+  return m ? Object.assign(out, { model: m }) : out;
+}
+export function columnRoomGroup(deck, c) {
+  const d = S.comp && S.comp.decks[deck], o = d && d.column_opts && d.column_opts[String(c)], cur = (o && o.room) || null;
+  const send = (room) => () => { closePopover(); cmd({ cmd: 'column_set', deck, column: c, room }); };
+  const off = cur && Object.keys(cur).length === 1 && cur.room_on === 0;
+  return h('div', { class: 'menu-group colroom' }, h('span', { class: 'clabel', text: 'Room look, this column' }),
+    h('div', { class: 'row-inline' },
+      btn('Leave it as it is', send(null), cur ? '' : 'on', { title: 'Launching this column does not change the Room look.' }),
+      btn('Bring the look of now', send(lookNow()), cur && !off ? 'on' : '', { title: 'Launching this column puts the Room look on as it is set at this moment. With the Brick wall it changes behind the wall.' }),
+      btn('Take it off', send({ room_on: 0 }), off ? 'on' : '', { title: 'Launching this column switches the Room look off: the film alone.' })));
 }
 function markColumns() {
   if (!S.comp) return;

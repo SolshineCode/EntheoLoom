@@ -166,7 +166,7 @@ def test_a_cued_chain_shows_in_the_preview(env, models):
 # ---------------------------------------------------------------- the transport: transitions
 def test_the_transition_kinds_are_known_and_the_old_ones_keep_their_places():
     assert md.TRANSITIONS[:7] == ("cut", "fade", "iris", "aperture", "dive", "morph", "soup")
-    assert set(morph.KINDS) == set(md.TRANSITIONS[7:]) and morph.KINDS["morph3d"] is None
+    assert set(morph.KINDS) == set(md.TRANSITIONS[7:]) - {"blocks"} and morph.KINDS["morph3d"] is None
     assert [morph.KINDS[k] for k in ("melt3d", "unfold3d", "evert3d")] == [1, 2, 3]
     assert md.clean_transition(dict(kind="evert3d", beats=4))["kind"] == "evert3d"
 
