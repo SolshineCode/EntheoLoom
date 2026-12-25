@@ -19,7 +19,7 @@ from collections import namedtuple
 CONTROLS = ("hit", "strength", "where", "x", "y", "stream", "stir", "thickness", "color", "settle", "symmetry")
 MAX_EVENTS = 6
 RISE_MIN = 0.06                  # a rise smaller than this is a tremble, not a hit
-MEMORY_S = 0.05                  # how fast the last peak is forgotten: 10 drum hits a second are ten hits
+CREEP_S = 0.1                    # a control that rises slower than this carries its floor along: a slow swell is no hit
 JOIN_S = 0.045                   # a value still rising this soon after a hit belongs to it (a soft attack)
 PUSH_S = 0.055                   # a hit's push and ink come in over about this long, never in one frame ...
 SWELL_S = 0.22                   # ... and it swells outwards over about this long
@@ -77,26 +77,29 @@ class Hits:
     """Follows a control that is hit. step() once a frame gives the events at work, each with its share for this frame."""
 
     def __init__(self):
-        self.level, self.value, self.tired, self.count, self.events, self.age = 0.0, 0.0, 0.0, 0, [], 1e9
+        self.level, self.tired, self.count, self.events, self.age = 0.0, 0.0, 0, [], 1e9
 
     def step(self, value, strength, pos, dt, hue=0.0):
         value, dt = min(max(_num(value), 0.0), 1.0), min(max(_num(dt), 0.0), 1.0)
         self.age += dt
-        self.level = max(self.level * math.exp(-dt / MEMORY_S), self.value)
-        self.value = value
+        self.level = min(self.level, value)               # the floor the next rise is counted from
         self.tired *= math.exp(-dt / FATIGUE_S)
         rise = value - self.level
-        if rise > RISE_MIN:
+        last = self.events[-1] if self.events else None
+        same = last is not None and self.age <= JOIN_S        # still on its way up: the same hit, however softly it rises
+        if rise > (0.003 if same else RISE_MIN):
             size = rise * max(_num(strength), 0.0)
-            last = self.events[-1] if self.events else None
-            if last is not None and self.age <= JOIN_S:
-                last.add(size / (1.0 + self.tired))
+            self.age = 0.0
+            if same:
+                last.add(size / (1.0 + self.tired - min(last.size, self.tired)))
             elif size > 0.0:
                 self.count += 1
-                self.age = 0.0
                 self.events.append(Event(pos, size / (1.0 + self.tired), self.count, hue))
+            if size > 0.0:
                 self.tired += size
-        self.level = max(self.level, value)
+            self.level = value
+        else:
+            self.level += rise * (1.0 - math.exp(-dt / CREEP_S))
         for e in self.events[:-MAX_EVENTS]:               # more at once than can be drawn: the oldest are done
             self.events.remove(e)
         now = [e.step(dt) for e in self.events]
@@ -126,7 +129,7 @@ def fold(p, n):
 
 def wildness(tired, stream, stir):
     """0..1: how much is going on. A few hits a second are 0; ten a second, or everything at once, come near 1."""
-    x = min(max((tired + 0.55 * stream + 0.55 * stir - 0.75) / 0.9, 0.0), 1.0)
+    x = min(max((tired + 0.55 * stream + 0.55 * stir - 1.0) / 0.8, 0.0), 1.0)
     return x * x * (3.0 - 2.0 * x)
 
 
@@ -226,7 +229,7 @@ DROP_S = 1.0                     # a drop bobs in the water for so long: that ma
 
 
 def drop_push(age):
-    return -230.0 * math.sin(math.tau * 2.6 * age + 0.5) * math.exp(-age / 0.32)
+    return -215.0 * math.sin(math.tau * 2.3 * age + 0.5) * math.exp(-age / 0.32)
 
 
 def wave_step(rows):
@@ -238,7 +241,7 @@ def wave_loss(settle):
     return 0.35 + 5.0 * settle * settle
 
 
-def ripples_rest(settle):
+def ripples_rest(settle):                # (longer than the 3 s after which the long exposure of `ripples` ends)
     """Seconds after the last push until no ring can be seen any more."""
     return min(1.5 + 14.0 / wave_loss(settle), 20.0)
 

@@ -541,7 +541,7 @@ vec4 effect(vec4 c, vec2 t) {
     vec4 w = water(t);
     w *= calm;
     vec2 s = w.xy * 1.9 / (1.0 + 0.75 * length(w.xy));                                  // near the drop it levels off: the ring still bends far out
-    vec2 d = -s * vec2(0.5 / aspect, 0.5) * 0.20 * u_thickness;
+    vec2 d = -s * vec2(0.5 / aspect, 0.5) * 0.17 * u_thickness;
     vec4 o = SRC(mirror_uv(t + d));
     if (rich > 0.5) {
         vec2 a = d * 0.88, b = d * 1.12;

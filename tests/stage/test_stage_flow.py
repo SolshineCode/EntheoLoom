@@ -51,6 +51,18 @@ def test_a_soft_attack_over_three_frames_is_one_hit():
     assert played([0.3, 0.7, 1.0, 0.9, 0.7, 0.5, 0.3, 0.1], 60)[2] == 1
 
 
+@pytest.mark.parametrize("fps", [30, 60, 144])
+@pytest.mark.parametrize("rise,fall", [(0.0, 0.25), (0.06, 0.25), (0.09, 0.5)])
+def test_a_hit_softened_on_its_way_is_still_one_hit(fps, rise, fall):
+    y, out = 0.0, []                                      # a driver with rise and fall times between the drum and the control
+    for v in drum(fps, 3.0, 2.0, decay=0.18):
+        tau = rise if v > y else fall
+        y = v if tau == 0.0 else y + (v - y) * (1.0 - math.exp(-1.0 / fps / tau))
+        out.append(y)
+    h, pushed, count = played(out, fps)
+    assert count == 6 and pushed > 1.4
+
+
 def test_a_held_or_trembling_value_is_no_drum_roll():
     assert played([1.0] * 200, 60)[2] == 1
     assert played([0.5 + 0.02 * math.sin(i) for i in range(400)], 60)[2] == 1

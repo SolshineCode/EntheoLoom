@@ -277,6 +277,10 @@ class Flow:
             return 0.0
         if advance:
             to = _fl.wildness(inst.hits.tired, vals["stream"], vals["stir"])
+            if inst.kind == "ripples":                        # a fine picture swims to and fro under every ring: moving water is always a little soft
+                to = max(1.6 * to, 0.9 * math.exp(-inst.rest / 0.9) if inst.rest < 3.0 else 0.0, 1.6 * max(vals["stream"], vals["stir"]))
+            elif inst.kind == "apart":                        # so do the splinters while they fly off
+                to = max(to, 0.7 * math.exp(-inst.rest / 0.5) if inst.rest < 2.0 else 0.0)
             inst.wild += (to - inst.wild) * (1.0 - math.exp(-dt / 0.25))
             if to <= 0.0 and inst.wild < 0.02:
                 inst.wild = 0.0
@@ -366,7 +370,7 @@ class Flow:
                 d[2] += step
             m = len(ev)
             ev += [(0.0, 0.0, 0.0, 1.0)] * (_fl.MAX_EVENTS - m)
-            dip = 80.0 * vals["stream"] * math.sin(math.tau * 2.4 * inst.time) * step * step
+            dip = 30.0 * vals["stream"] * math.sin(math.tau * 1.3 * inst.time) * step * step
             self.run("wave", b.fbo["W1"], (b.tex["W0"],), asp=asp, grid=g, k2=k2, keep=keep, dip=dip, n_ev=m, ev=ev,
                      jet=(pos[0], pos[1], 0.0, 0.0))
             b.swap("W0", "W1")
