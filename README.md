@@ -131,7 +131,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   5 ms), so with other layers playing the show drops below 60 fps on a card of that class.
 - **Live liquid and smoke**, a real small fluid on the graphics card, made to be played: every hit pushes it and drops colour in, the pitch says
   where, a held note streams, loudness stirs, and silence settles it. Two effects go with them: **Ripples** (water that bends any picture under it) and
-  **Apart and together** (the picture bursts into splinters, or melts, and gathers again exactly as it was). About 1 ms a frame at 1920x1080 on a GTX 1650 Ti,
+  **Apart and together** (the picture bursts into splinters, or melts, and gathers again exactly as it was). One to two milliseconds a frame at 1920x1080 on a GTX 1650 Ti,
   and they run in Lean Mode too. [The controls and the numbers](docs/FLOW_SCENES.md).
 - **First steps**: a new installation opens three short steps in the panel: choose the screen (it shows which is which, and
   a choice goes back by itself unless you keep it), get the starter loops, play a show. The **?** button opens them again.

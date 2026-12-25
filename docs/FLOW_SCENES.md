@@ -30,7 +30,8 @@ drive each of them.
 | `pieces` | 0..80 | | | rows of pieces; 0 (or 1) melts | a hand |
 
 **How `hit` works.** A *rise* is a hit, as big as the rise. A drum's envelope works as it is. A pad may jump to its force and fall back; it has to fall
-before the next hit counts, and one frame is enough. Holding it does nothing more (that is what `stream` is for). A hit lands over about a twentieth
+before the next hit counts, and one frame is enough. A softened signal works too (rise and fall times on the way), but if it falls slower than
+about a quarter of a second, a roll faster than ten a second becomes one hit. Holding it does nothing more (that is what `stream` is for). A hit lands over about a twentieth
 of a second, not in one frame, and quick hits share: ten a second push, but each is smaller.
 
 **Silence.** Liquid and smoke calm down and drift back to a slowly moving resting picture, never to black. Ripples and Apart end by passing the
@@ -41,37 +42,63 @@ loudness stir. Liquid and Smoke have five presets each.
 
 ## Cost and Lean Mode
 
-Graphics card time on a GTX 1650 Ti Max-Q, `python -m stage.render.bench_flow`, median of 80 frames with a hit twice a second, a stream and
-stirring. The 95th percentile was up to 0.6 ms higher; with the card's clock down (it is nearly idle otherwise) the same work took up to three times as long.
+Graphics card time on a GTX 1650 Ti Max-Q, `python -m stage.render.bench_flow`: median of 80 frames, played hard (two hits a second, a stream, stirring).
+The 95th percentile was up to 0.6 ms higher. With the card's clock down (it is nearly idle otherwise) the same work took up to three times as long.
 
 | Size | Fields (velocity, ink) | Liquid | Smoke | Ripples | Apart, pieces | Apart, melting | Memory |
 |---|---|---|---|---|---|---|---|
-| 1920x1080 `rich` | 256x144, 1920x1080 | 1.5 ms | 0.9 | 0.4 | 0.3 | 0.5 | 70 MB liquid, 36 smoke |
-| 1280x720 `full` | 256x144, 1280x720 | 0.8 | 0.6 | 0.2 | 0.3 | 0.4 | 32, 18 |
-| 854x480 `lean` | 128x72, 640x360 | 0.17 | 0.24 | 0.10 | 0.10 | 0.17 | 5 |
-| 854x480 `lean-light` | 96x54, 480x270 | 0.14 | 0.21 | 0.08 | 0.11 | 0.16 | 3 |
-| 854x480 `lean-least` | 64x36, 320x180 | 0.13 | 0.16 | 0.10 | 0.12 | 0.16 | 2 |
+| 1920x1080 `rich` | 256x144, 1920x1080 | 1.9 ms | 1.0 | 0.8 | 0.9 | 0.7 | 86 MB liquid, 36 smoke, 17 to 20 the effects |
+| 1280x720 `full` | 256x144, 1280x720 | 1.0 | 0.5 | 0.4 | 0.5 | 0.4 | 40, 18, 8 to 10 |
+| 854x480 `lean` | 128x72, 640x360 | 0.25 | 0.16 | 0.15 | 0.17 | 0.19 | 7, 5, 2 to 3 |
+| 854x480 `lean-light` | 96x54, 480x270 | 0.21 | 0.12 | 0.14 | 0.16 | 0.18 | 5, 3, 2 |
+| 854x480 `lean-least` | 64x36, 320x180 | 0.19 | 0.10 | 0.14 | 0.16 | 0.26 | 4, 2, 2 |
 
-**A tablet with an Intel HD 4200: an estimate, not a measurement.** One liquid or smoke scene on `lean` makes about 7.6 million texture reads a frame, most
-of them from half-float pictures, in about 17 passes. That chip reads 8 texels a clock at best, half as many from half floats: 1.6 billion a second at a sustained
-400 MHz, so about 5 ms, and with the arithmetic and the passes themselves 5 to 8 ms (3 to 5 if it holds 800 MHz). Ripples 2 to 3 ms, Apart 1 to 3. The error may
-well be a factor of two. `python -m stage.render.bench_flow --lean` on the tablet gives the real numbers.
+The processor's share was about 2 to 3 ms a frame on that laptop, while it was busy with other work: 5 to 16 passes.
 
-Lean Mode runs all four live (state `DEGRADED`, budget 8 ms each) on the size `lean`. When the pictures keep coming late for two seconds the scene steps
-down, `lean` → `lean-light` → `lean-least`, and keeps its picture; it does not step up again until it is relaunched. A second scene starts one size
+**On the Venue 11 (Intel HD 4200): an estimate, not a measurement.** The speed test on the real tablet (`docs/research/venue11_speed_test_2026_12_25.md`) gives the scale:
+at 854x480 one loop (three full passes, about 1.6 million texture reads) takes 1.5 ms of graphics time, and each further loop (1.2 million reads) 0.6 to
+2.3 ms. That is 0.5 to 1.9 ms for a million reads, about 1 in the middle.
+
+| Scene on `lean` | Million reads a frame | Graphics time, middle of the estimate | Range |
+|---|---|---|---|
+| Liquid, Smoke | 7.6 | 7.5 ms | 4 to 14 |
+| Ripples | 2.9 | 3 ms | 1.5 to 5.5 |
+| Apart | 1.4, and the pieces | 2 ms | 1 to 4 |
+| Liquid or Smoke on `lean-light` / `lean-least` | 5.6 / 4.5 | 5.5 / 4.5 ms | 3 to 10 |
+
+Two things pull it up: half-float pictures and more arithmetic for each point than a loop needs. One pulls it down: many reads are from very small pictures. The
+tablet has about 33 ms a frame, of which one loop with four surfaces uses 11 to 12 altogether, so there is room even near the top of the range. The processor
+there is slower than the laptop's: expect some 4 to 8 ms more of its time. `python -m stage.render.bench_flow --lean` on the tablet gives the real numbers.
+
+Lean Mode runs all four live (state `DEGRADED`, budget 8 ms each) on the size `lean`. When the pictures of a live show keep coming late for two seconds the scene
+steps down, `lean` → `lean-light` → `lean-least`, and keeps its picture; it does not step up again until it is relaunched. A second scene starts one size
 lower, and there is room for three at a time (six in the normal mode). Bakes and video renders never step down.
 
 **Why plain passes and not compute shaders.** They were as fast here (14 pressure rounds at 256x144: 0.069 ms as passes, 0.061 as compute; carrying the ink at
-1920x1080: 0.231 against 0.271), and compute shaders need OpenGL 4.3 while Stage asks for 3.3. Without half-float render targets the resting picture stands still and
-`stats()["flow"]["issue"]` says why.
+1920x1080: 0.231 against 0.271), and compute shaders need OpenGL 4.3 while Stage asks for 3.3, which is also what the tablet reported. Without half-float
+render targets the resting picture stands still and `stats()["flow"]["issue"]` says why.
 
 ## Flashing
 
-The rule: at most 6 swings in any second, where a swing is a quarter of the picture turning brighter or darker by a tenth of full light. The scenes keep to it by
-their own design (soft hits, hits that share, a limit on the speed, bands that blur when they rush past, rings that bend less when there are many), without the flash
-limiter, which stays the performer's own switch. Measured numbers are in the table below. A picture *under* Ripples or Apart that flashes by itself still does.
+A swing is a quarter of the picture turning brighter or darker by a tenth of full light. The aim is at most 3 in any second. The scenes keep to it by their own
+design, without the flash limiter, which stays the performer's own switch: hits come in softly, quick hits share, speeds have a limit, bands that rush past blur,
+splinters turn slowly, and when much goes on (or under moving water) each picture keeps a little of the last one, like a longer exposure, where it is bright.
 
-FLASH_TABLE
+Most swings in any one second, 60 pictures a second, five seconds each, at 10 and at 2 hits a second with the place walking. "Everything up" is strength, stream, stir
+and thickness at 1:
+
+| | Usual settings, 10 / 2 a second | Everything up, 10 / 2 a second |
+|---|---|---|
+| Liquid | 0 / 0 | 0 / 0 |
+| Liquid as a mandala of 6 | 1 / 1 | 1 / 1 |
+| Smoke | 0 / 0 | 0 / 0 (a mandala of 8: 1 / 1) |
+| Ripples over a flower, a nebula, a liquid mandala | 0 / 0 | 0 / 0 |
+| Apart, pieces, over the same | 0 / 0 (strength 1: 0 / 3) | 0 / 1 |
+| Apart, melting, over the same | | 3 / 3 |
+| **Over hard white and black stripes** | Ripples 0 / 0, Apart 0 / 2, **strength 1: 1 / 5** | **Ripples 0 / 5**, Apart 2 / 1, **melting 6 / 8** |
+
+So with hard white and black stripes underneath, the strongest settings go over the aim: turn `strength` down there. The 18 second demonstration film has 2. This
+measures, it does not protect: people, screens and rooms differ. A picture *under* Ripples or Apart that flashes by itself still does.
 
 ## How it is made
 
