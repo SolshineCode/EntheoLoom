@@ -34,7 +34,8 @@ values and is scaled by 1/32768; anything else is clipped to -1..1. NaN and inf 
 Processing is hop-synchronous: the bands are computed every `hop` samples on the last `block` samples, and the
 onset detector runs every 256 samples (at 48 kHz; 5.3 ms) on the last 1024, so for chunks within the per-feed cap
 the result does not depend on how the input was chunked. A single `feed` processes at most about `max_feed`
-seconds (default 0.1) of the newest audio: older backlog is dropped and counted in `Analyzer.dropped` (samples).
+seconds (default 0.1) of the newest audio: older backlog is dropped and counted in `Analyzer.dropped` (samples);
+the beat goes on over what was left out (`Analyzer.skipped`).
 Results are computed under one lock and published as an immutable snapshot, so `features()`, `spectrum()` and
 `onset_count()` never wait for analysis.
 
@@ -452,7 +453,7 @@ class Analyzer:
         self._meter_ranges = list(zip(lo_i.tolist(), hi_i.tolist()))
         cap = int(np.ceil(max(max_feed, dt) * self.sample_rate / self.hop)) * self.hop
         self._max_pend = cap + self.hop - 1
-        self._dropped = 0
+        self._dropped, self._gone = 0, 0                 # samples never analysed; those of them the clock has yet to count
 
         # onset front end and classifier
         self._fe = OnsetFeatures(self.sample_rate, gain_window=self.gain_window, gain_floor=self.gain_floor,
@@ -533,8 +534,25 @@ class Analyzer:
 
     @property
     def dropped(self):
-        """Samples dropped because a single feed carried more than the per-feed cap."""
+        """Samples never analysed: a single feed carried more than the per-feed cap, or `skipped` told of them."""
         return self._dropped
+
+    def skipped(self, n):
+        """`n` samples were left out before the next feed (the analysis could not follow)."""
+        with self._lock:
+            self._skip(int(n))
+
+    def _skip(self, n):
+        """Sound that is left out is still time that went by. The beat is counted in analysed steps, and the tempo is fitted to the
+        last seconds of them: without the missing steps the beat is off by what was left out until the tempo has settled again.
+        They count as steps in which nothing was heard. (What the sound card itself lost cannot be told: the sound library
+        reports THAT there was a break, see `discontinuities`, but not how long it was. There the beat has to settle again.)"""
+        self._dropped += n
+        self._gone += n
+        while self._gone >= self._ohop:
+            self._gone -= self._ohop
+            self._on_hops += 1
+            self._beat_step(0.0)
 
     def feed(self, samples):
         x = self._to_mono(samples)
@@ -550,7 +568,7 @@ class Analyzer:
         with self._lock:
             pend = np.concatenate((self._pend, x)) if self._pend.size else x
             if pend.size > self._max_pend:
-                self._dropped += pend.size - self._max_pend
+                self._skip(pend.size - self._max_pend)
                 pend = pend[pend.size - self._max_pend:]
             before = dict(self._count)
             pos, n, ring = 0, pend.size, self._ring
@@ -666,12 +684,14 @@ class Analyzer:
                 fired = True
         if fired:
             self._count["onset"] += 1
+        self._beat_step(float(p[0] + 0.6 * p[1] + 0.3 * p[2]))     # the beat is where the kicks are
+
+    def _beat_step(self, v):
         if self._tempo is not None:
-            v = float(p[0] + 0.6 * p[1] + 0.3 * p[2])          # the beat is where the kicks are
             if self._on_hops % 2:
                 self._tacc = v
             else:
-                self._tempo.push(max(self._tacc, v), now)
+                self._tempo.push(max(self._tacc, v), self._on_hops * self._odt)
 
     def kick_threshold_at(self, t):
         """The kick threshold at analysis time t (seconds of audio analysed): lowered by `beat_prior` near an
@@ -843,12 +863,13 @@ def _default_capture(device, stop, feed, sample_rate, frames=512, sc=None, check
 
 class _Apart:
     """The analysis on a thread of its own, while a recording runs: blocks wait here, and all that wait go in together. When it
-    cannot follow, the oldest beyond `lag` seconds are skipped: the picture follows the newest sound, and the sound card is
-    never kept waiting."""
+    cannot follow, the oldest beyond `lag` seconds are skipped, and the analyser is told how much it was, so that the beat goes on:
+    the picture follows the newest sound, and the sound card is never kept waiting."""
 
     def __init__(self, analyzer, lag=0.06):
         self.analyzer, self.lag = analyzer, lag
         self.cond, self.blocks, self.waiting, self.feeding, self.closing = threading.Condition(), deque(), 0, False, False
+        self.left_out = 0                                    # samples skipped since the last feed
         self.thread = self.error = None
 
     def busy(self):
@@ -863,7 +884,9 @@ class _Apart:
             self.blocks.append(block)
             self.waiting += len(block)
             while len(self.blocks) > 1 and self.waiting > self.lag * self.analyzer.sample_rate:
-                self.waiting -= len(self.blocks.popleft())
+                n = len(self.blocks.popleft())
+                self.waiting -= n
+                self.left_out += n
             if self.thread is None:
                 self.closing = False
                 self.thread = threading.Thread(target=self._run, name="stage-analysis", daemon=True)
@@ -881,7 +904,10 @@ class _Apart:
                         return
                     self.cond.wait()
                 todo, self.blocks, self.waiting, self.feeding = list(self.blocks), deque(), 0, True
+                gone, self.left_out = self.left_out, 0
             try:
+                if gone:
+                    self.analyzer.skipped(gone)
                 self.analyzer.feed(todo[0] if len(todo) == 1 else np.concatenate(todo))
             except Exception as ex:   # noqa: BLE001
                 self.error = ex
