@@ -169,13 +169,15 @@ class _Worker:
 
 
 def pack(pics):
-    """{key: 2-D array} -> (one array, {key: (x, y)}): rows of letters, the tallest first."""
+    """{key: 2-D array} -> (one array, {key: (x, y)}): rows of letters, the tallest first. Both sides divide by 8, so that its
+    three smaller levels are exact halves. An odd side is each driver's own affair: NVIDIA's moved small letters by a third of a
+    pixel and took a tenth of their light."""
     if not pics:
-        return np.full((4, 4), -1.0, np.float16), {}
+        return np.full((8, 8), -1.0, np.float16), {}
     order = sorted(pics, key=lambda k: -pics[k].shape[0])
     area = sum(p.shape[0] * p.shape[1] for p in pics.values())
     width = min(MAX_SIDE, max(max(p.shape[1] for p in pics.values()), int(math.sqrt(area) * 1.1)))
-    width = (width + 3) // 4 * 4
+    width = (width + 7) // 8 * 8
     at, x, y, row = {}, 0, 0, 0
     for k in order:
         h, w = pics[k].shape
@@ -183,7 +185,7 @@ def pack(pics):
             x, y, row = 0, y + row, 0
         at[k] = (x, y)
         x, row = x + w, max(row, h)
-    out = np.full((y + row, width), -1.0, np.float16)
+    out = np.full(((y + row + 7) // 8 * 8, width), -1.0, np.float16)
     for k, (x, y) in at.items():
         h, w = pics[k].shape
         out[y:y + h, x:x + w] = pics[k]

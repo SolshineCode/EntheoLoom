@@ -744,6 +744,7 @@ class GlfwPipeline:
         self._shown = (self.ctx.screen, (fw, fh))
         if h[2] != (fw, fh):
             from OpenGL import GL as gl
+            self.ctx.screen.use()                           # first: without it Mesa loses the copy into a window that just changed size
             gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, h[1].glo)
             gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, 0)
             gl.glBlitFramebuffer(0, 0, h[2][0], h[2][1], 0, 0, int(fw), int(fh), gl.GL_COLOR_BUFFER_BIT, gl.GL_LINEAR)
