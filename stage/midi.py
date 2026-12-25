@@ -1315,6 +1315,7 @@ class MidiControl:
         self._clock_attached = None
         self._emitted = 0
         self.error = ""
+        self.quiet = False                   # True: started for "Play along" alone, so no controller gets a default job
         self.tap, self.played = None, None   # "Play along" (stage.playalong): fn(msg) for the ports fn(name) says yes to
 
     # ---------------------------------------------------------------- ports and profiles
@@ -1368,7 +1369,7 @@ class MidiControl:
 
     def _matches(self, name, typ, ch, num):
         t = self._effective(name)
-        tiers = ("user", "glob") if self.played is not None and self.played(name) else ("user", "glob", "default")
+        tiers = ("user", "glob") if self.quiet or (self.played is not None and self.played(name)) else ("user", "glob", "default")
         for tier in tiers:                       # an instrument that is played along keeps only the jobs a person gave it
             hit = [b for b in t["index"].get((tier, typ, num), ()) if b["ch"] == "any" or b["ch"] == ch]
             if hit:

@@ -1087,9 +1087,16 @@ class StageServer:
         return self._json(fn())
 
     def _midi_routes(self):
-        return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
+        return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap), "/api/play": ("GET", self.r_play),
                 "/api/automap/photo.jpg": ("GET", self.r_automap_photo), "/api/automap/view": ("POST", self.r_automap_view),
                 "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}
+
+    def r_play(self, h, q, body):
+        """What the Play along card offers (stage.playalong): the ready scenes, the MIDI instruments and sound inputs there are."""
+        fn = getattr(self.engine, "play_api", None)
+        if fn is None:
+            raise _Reply(404, "Play along is not available")
+        return self._json(fn())
 
     # ---- automatic mapping (stage.mapping.automap): where a wall scan stands, its proposals and its photo
     def r_automap(self, h, q, body):

@@ -269,6 +269,8 @@ class Engine(TimelineMixin, LooksMixin):
         self.lean_gl_audit = None
         self.lean_memory = None
         self.lean_map = None                                   # how mapping keeps up in Lean Mode (stage.lean.mapping_out)
+        from .playalong import PlayAlong                       # a person plays an instrument and the picture follows (off until chosen)
+        self.play = PlayAlong(self, now)
         # the session log (stage.obs.SessionLog), attached by the app (attach_obs); None: nothing is logged, at no cost
         self.obs = None
         self._who = {}                             # queued command id -> (source, who) for the log (under _lock)
@@ -326,6 +328,8 @@ class Engine(TimelineMixin, LooksMixin):
             cmd = self._resolve_scene_cmd(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_morph":
             cmd = self._resolve_morph_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "play":
+            cmd = self.play.resolve(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_text":
             cmd = self._resolve_text_cmd(cmd)
         with self._lock:
@@ -339,7 +343,7 @@ class Engine(TimelineMixin, LooksMixin):
                 self._q.append((cid, cmd, t))
                 # who sent it: for the session log, and for `anchors`, whose rules depend on the sender (stage.anchor_desk)
                 # with or without a log
-                if self.obs is not None or (isinstance(cmd, dict) and cmd.get("cmd") == "anchors"):
+                if self.obs is not None or (isinstance(cmd, dict) and cmd.get("cmd") in ("anchors", "play")):
                     self._who[cid] = (source, who)
                 if self.obs is not None:
                     if sent is not cmd:
@@ -827,6 +831,10 @@ class Engine(TimelineMixin, LooksMixin):
             self.mapping.flush()                         # unsaved mapping edits, written now (after queued writes)
         except Exception:
             pass
+        try:
+            self.play.close()
+        except Exception:
+            pass
         if self.midi is not None:
             try:
                 self.midi.close()
@@ -1093,6 +1101,10 @@ class Engine(TimelineMixin, LooksMixin):
                 sig.update(_ROOM_ZERO)
                 self._err(0, "senses", ex)
             sig.update(st.signals())
+            try:
+                sig.update(self.play.signals())
+            except Exception as ex:
+                self._err(0, "play", ex)
             try:
                 sig.update(self.reactor.step(sig, dt, safe=self.flash_limit_in_force()))
             except Exception as ex:
@@ -1492,6 +1504,14 @@ class Engine(TimelineMixin, LooksMixin):
             return "the autopilot is on"
         rec = self.recorder_state() if self.recorder_state is not None else None
         return "a recording is running" if isinstance(rec, dict) and rec.get("active") else ""
+
+    def _cmd_play(self, cid, c, ts):
+        """Play along (stage.playalong): what a person plays, the microphone's permission, the ready scenes. A person's alone."""
+        self.play.command(c, self._cur_who[0] if self._cur_who else None)
+
+    def play_api(self):
+        """Any thread: GET /api/play."""
+        return self.play.api()
 
     def _cmd_automap(self, cid, c, ts):
         """Automatic mapping from a webcam scan (stage.mapping.automap): only ever started by a person, never by an agent."""
@@ -3221,7 +3241,7 @@ class Engine(TimelineMixin, LooksMixin):
             mapping=dict(self.mapping.packet(), auto=self.automap.packet()),
             outputs=self.outputs.packet(), osc=self._osc_packet(),
             lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
-            lean=self.lean_packet(),
+            lean=self.lean_packet(), play=self.play.packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
             fps=_r(self._fps, 1))
 
@@ -3249,6 +3269,7 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated t
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["play"])         # Play along (stage.playalong)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap"])      # mapping from a webcam scan (stage.mapping.automap)
 
 

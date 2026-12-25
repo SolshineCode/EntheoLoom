@@ -782,8 +782,12 @@ class Compositor:
         if layers is not None and not isinstance(layers, list):
             self._skip("layers_not_list")
             layers = []
+        at = -1
         for i, layer in enumerate(layers or ()):
-            if i >= self._max_layers:
+            if self._max_layers < MAX_LAYERS and isinstance(layer, dict) and layer.get("draws") == [] and layer.get("fx_layer") is not True:
+                continue                             # Lean Mode's few layers are the ones that draw: an empty one takes no place
+            at = i if self._max_layers >= MAX_LAYERS else at + 1
+            if at >= self._max_layers:
                 self._skip("lean_layer_cap" if self._max_layers < MAX_LAYERS else "too_many_layers")
                 continue
             try:

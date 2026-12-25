@@ -189,6 +189,9 @@ COMMANDS = {
                  why="calibrating an object is done in the Mapping view"),
     "automap": _e("settings", "map the wall from a webcam scan: changing patterns on the projector, pictures from the webcam", "op", allow=False,
                   why="a scan shows changing patterns and uses the webcam: only a person starts it, in the Mapping view"),
+    "play": _e("settings", "Play along: a person plays an instrument and the picture follows", "op", allow=False,
+               why="only a person chooses what is listened to: it may open the microphone"),
+    "play_show": _e("edit", "not used", allow=False, why="the Play along card makes this"),
     "tl_add": _e("timeline", "add an item: kind block|cue|point|marker|section with its fields (see TIMELINE)", "kind",
                  "layer start end length slot deck column transition path beat value curve name hold snap", adjust=False),
     "tl_move": _e("timeline", "move an item", "id", "beat start layer value snap", adjust=False),
@@ -424,7 +427,7 @@ _EFFECT_WHAT = {
 }
 _GEN_WHAT = {
     "solid": "one colour", "gradient": "two-colour linear gradient", "radial": "two-colour radial gradient", "noise": "moving fractal noise",
-    "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
+    "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "ripples": "dark water, each of five rings with its own age, power and place", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
     "starfield": "stars flying past", "spectrum": "the sound's bands as bars or a line",
     "text": "words (slot_text); align 0 left 1 centre 2 right; anim 0 none 1 ticker 2 scroll 3 typewriter 4 words on beat 5 one word 6 fade",
     "ascend_portal": "crystalline fractal portal tunnel", "glass_torus": "3D iridescent glass sphere torus",
@@ -1263,7 +1266,7 @@ def build_manual():
             spec = dict(_dr.default_spec(k))
         common = {"kind", "mode", "amount", "depth", "lo", "hi", "curve", "invert", "enabled"}
         own = [f for f in spec if f not in common]
-        extra = {"audio": " sources: " + ", ".join(_dr.AUDIO_SOURCES) + " (voice = singing or speech heard; room.* = movement seen by a camera source, 0 without one)", "trigger": " sources: " + ", ".join(_dr.TRIGGER_SOURCES),
+        extra = {"audio": " sources: " + ", ".join(_dr.AUDIO_SOURCES) + " (voice = singing or speech heard; room.* = movement seen by a camera source, 0 without one; play.* = an instrument a person plays)", "trigger": " sources: " + ", ".join(_dr.TRIGGER_SOURCES),
                  "lfo": " shapes: " + ", ".join(_dr.LFO_SHAPES), "macro": f" (dials 0..{_dr.MACROS - 1})",
                  "transition": " source layer|comp (column launch); shape ramp|peak; 0 when idle",
                  "breath": " a weighted follower for slow music: sources as audio; never twitches; drift keeps it moving in silence"}.get(k, "")

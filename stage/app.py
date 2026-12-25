@@ -186,6 +186,7 @@ def parse_args(argv=None):
     args.program_size_given = any(a == "--program-size" or a.startswith("--program-size=") for a in raw)
     args.vram_given = any(a == "--vram" or a.startswith("--vram=") for a in raw)
     host_given = any(a == "--host" or a.startswith("--host=") for a in raw)
+    args.midi_refused = args.no_midi                                 # asked for by name: then Play along may not start MIDI either
     if args.headless:
         if not host_given:
             args.host = "0.0.0.0"
@@ -1286,6 +1287,7 @@ def run(args, backend):
             engine.sidechain_input_command = sidechain_select
             engine.sidechain_input_state = sidechain_input.state
             engine.sidechain_analyzer = sidechain_analyzer if sidechain_input.state()["kind"] != "none" else None
+        _attach_play(engine, args, lean_prof, warn, _say)
         remember = RememberWindow(window, engine, args)
         stack.append(("window place", remember.save, False))        # before the window goes (it is read from the window)
         midi = start_midi(engine, Path(args.state),
@@ -1969,6 +1971,17 @@ def start_lights(engine, args, pipeline=None, warn=None):
         if warn is not None:
             warn("lights", ex)
         return None
+
+
+def _attach_play(engine, args, lean_prof, warn, log):
+    """Play along (stage.playalong): what it may start when a person asks for it. Nothing is started or opened here."""
+    play = getattr(engine, "play", None)
+    if play is None:
+        return
+    if not getattr(args, "midi_refused", getattr(args, "no_midi", False)):
+        play.start_midi = lambda: start_midi(engine, Path(args.state), warn=warn)
+    if not args.no_audio and not getattr(args, "test_tone", None):
+        play.open_sound = lambda follower: AudioInput(follower, choice=dict(name="none", kind="none"), log=log)
 
 
 def start_midi(engine, state_dir, backend=None, enabled=True, warn=None):

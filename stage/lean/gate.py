@@ -270,7 +270,7 @@ class CapabilityGate:
             "" if p.relief_skins_enabled else "Relief/bump shading on skins disabled in Lean Mode (flat single-pass)",
             degraded_to=None if p.relief_skins_enabled else "flat-skin")
         put("midi", ON if pol["midi"] else OFF, LIVE_OK if pol["midi"] else UNAVAILABLE,
-            "" if pol["midi"] else "MIDI subsystem disabled by default in Lean Mode")
+            "" if pol["midi"] else "MIDI does not run in Lean Mode until an instrument is chosen on the Play along card")
         put("local_llm", ON if pol["assistant"] else OFF, LIVE_OK if pol["assistant"] else UNAVAILABLE,
             "" if pol["assistant"] else "Local LLM / assistant disabled by default in Lean Mode")
         put("senses", ON if pol["senses"] else OFF, LIVE_OK if pol["senses"] else UNAVAILABLE,
@@ -279,7 +279,7 @@ class CapabilityGate:
         if p.microphone_allowed:
             put("microphone", ON, LIVE_OK, "Audio input / line-in explicitly enabled via --allow-audio-input")
         else:
-            put("microphone", OFF, UNAVAILABLE, "Microphones are never opened in Lean Mode (pass --allow-audio-input for external mixer line-in)")
+            put("microphone", OFF, UNAVAILABLE, "Microphones are never opened in Lean Mode, unless you allow one for Play along (pass --allow-audio-input for external mixer line-in)")
         put("recording", ON if pol["recorder"] else OFF, LIVE_OK if pol["recorder"] else UNAVAILABLE,
             "" if pol["recorder"] else "Local video recording disabled by default in Lean Mode")
         put("extra_outputs", ON if pol["extra_outputs"] else OFF, LIVE_OK if pol["extra_outputs"] else UNAVAILABLE,

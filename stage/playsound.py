@@ -20,7 +20,7 @@ START_S = 0.35                         # the room is listened to first: no hits 
 GAP_S = 0.07                           # the least time between two hits
 MOST = 6                               # bands that must rise together: a new note in the ringing of the last one is new in a few only
 SOON_S, SOON_BY = 0.16, 1.6            # so soon after a hit a second one must be that much clearer: notes shake at first
-RISE_DB = 1.8                          # their mean rise that is a hit, at least ...
+RISE_DB = 2.1                          # their mean rise that is a hit, at least ...
 RISE_OVER = 2.2                        # ... and this many times the usual flutter
 SMOOTH = 20.0                          # how many times the background is added before comparing: more is calmer and hears less
 SLOW, SLOW_BY = (6, 7), 0.8            # a note that swells in is judged over 70 ms, a little more strictly
@@ -189,13 +189,7 @@ class SoundFollower:
             return
         best = float(seg.max())
         if best < CLEAR:                                      # several notes at once, or a bell: the strongest tone
-            i = 3 + int(np.argmax(p[3:]))
-            if i + 1 >= len(p) or p[i] < 0.12 * p.sum():
-                return
-            l, m, r = (math.log(float(v) + 1e-20) for v in p[i - 1:i + 2])
-            d = l - 2 * m + r
-            self._heard_note(t, (i + (0.5 * (l - r) / d if abs(d) > 1e-9 else 0.0)) * self._rate / (2 * PITCH_N))
-            return
+            return self._strongest(t, p, 3, len(p) - 1)
         peaks = np.nonzero((seg[1:-1] >= seg[:-2]) & (seg[1:-1] >= seg[2:]) & (seg[1:-1] > 0.9 * best))[0]
         if not peaks.size:
             return
@@ -203,7 +197,21 @@ class SoundFollower:
         l, m, r = ac[i - 1], ac[i], ac[i + 1]
         d = l - 2 * m + r
         i = i + (0.5 * (l - r) / d if abs(d) > 1e-9 else 0.0)
+        k = 2 * PITCH_N / i                                   # where that tone, and the one above it, would stand in the spectrum
+        near = [float(p[max(int(n * k) - 2, 0):int(n * k) + 4].sum()) for n in (1, 2)]
+        if sum(near) < 0.12 * p.sum():                        # nothing there: a bell's tones only seem to share it
+            return self._strongest(t, p, 3, len(p) - 1)
+        if k > 20 and near[0] > 0.2 * p.sum():
+            return self._strongest(t, p, int(k * 0.95), int(k * 1.06) + 1)       # read more exactly in the spectrum
         self._heard_note(t, self._rate / i)
+
+    def _strongest(self, t, p, a, b):
+        i = a + int(np.argmax(p[a:b]))
+        if i + 1 >= len(p) or p[i] < 0.08 * p.sum():
+            return
+        l, m, r = (math.log(float(v) + 1e-20) for v in p[i - 1:i + 2])
+        d = l - 2 * m + r
+        self._heard_note(t, (i + (0.5 * (l - r) / d if abs(d) > 1e-9 else 0.0)) * self._rate / (2 * PITCH_N))
 
     def _heard_note(self, t, hz):
         note = 69.0 + 12.0 * math.log2(hz / 440.0)

@@ -24,6 +24,7 @@ import re
 
 from . import drivers as _dr
 from . import effects as _fx
+from . import playscenes as _playscenes
 from . import text as _text
 from .clock import LAUNCH_UNITS
 from .mapping.room import CONTROLS as ROOM_CONTROLS
@@ -1478,6 +1479,55 @@ class Composition:
         if ticker and not same:
             slot.gen.set_base("y", -0.8)
         d.slots[(i, col)] = slot
+        return self.deck, i, col
+
+    # Play along (stage.playalong): the engine makes `recipe` from the table of scenes; a client never sends this
+    def play_layer(self):
+        """The index of the layer the ready scenes of Play along use, or None."""
+        return next((i for i in range(len(self.layers) - 1, -1, -1)
+                     if self.layers[i].name == _playscenes.LAYER and not self.layers[i].fx_layer), None)
+
+    def _c_play_show(self, c):
+        """{recipe: stage.playscenes.recipe(...)}: that scene into a cell of the "Play along" layer of the deck on view, making the layer the
+        first time (below the text). ONE undo step. Returns (deck, layer, column). A cell that already holds the scene is used as it was left."""
+        r = c.get("recipe")
+        if not isinstance(r, dict):
+            raise ValueError("play_show: only the Play along card makes this")
+        i = self.play_layer()
+        if i is None and len(self.layers) >= MAX_LAYERS:
+            raise ValueError(f"Play along needs a layer of its own and there are {MAX_LAYERS} already; remove one")
+        slot = ClipSlot(r["clip"])                       # everything that can fail, fails here, before anything changes
+        slot.name = r["name"]
+        bank = lambda k: slot.gen if k.startswith("gen/") else slot.bank      # noqa: E731
+        for k, v in r["set"].items():
+            bank(k).set_base(k.split("/")[-1], v)
+        for k, spec in r["follow"]:
+            bank(k).add_driver(k.split("/")[-1], spec)
+        for e in r["effects"]:
+            fx = Effect(e["type"])
+            for k, v in e["set"].items():
+                fx.bank.set_base(k, v)
+            for k, spec in e["follow"]:
+                fx.bank.add_driver(k, spec)
+            slot.effects.append(fx)
+        d, live = self.decks[self.deck], self._live_uids()
+        mine = {col: s for (l, col), s in d.slots.items() if l == i} if i is not None else {}
+        same = [col for col, s in sorted(mine.items()) if s.clip_id == slot.clip_id and s.name == slot.name]
+        empty = [col for col in range(d.columns) if col not in mine]
+        old = sorted((col for col, s in mine.items() if s.uid not in live), key=lambda col: mine[col].uid)
+        if not (same or empty or old):
+            raise ValueError("the Play along layer has no free cell in this deck; clear one")
+        col = (same or empty or old)[0]
+        if i is None:
+            i = self._c_layer_add({})
+            self.layers[i].name, self.layers[i].blend, self.layers[i].ignore_column = _playscenes.LAYER, "alpha", True
+            text = self.text_layer()
+            if text is not None:
+                self._c_layer_move(dict(layer=i, to=text))
+                i = text
+        if not same:
+            slot.uid = self._alloc_slot_uid()
+            d.slots[(i, col)] = slot
         return self.deck, i, col
 
     def _c_layer_remove(self, c):
