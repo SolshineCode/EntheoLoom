@@ -165,6 +165,7 @@ class _PlayHost:
     comp = property(lambda s: s.m.comp)
     transport = property(lambda s: s.m.transport)
     showpilot = property(lambda s: s.m.showpilot)
+    mapping = property(lambda s: s.m.mapping)
     midi = property(lambda s: s.m.midi, lambda s, v: setattr(s.m, "midi", v))
 
     def live(self):
@@ -178,6 +179,9 @@ class _PlayHost:
 
     def _cmd_showpilot(self, cid, c, ts):
         self.m.dispatch(dict(c, cmd="showpilot"))
+
+    def _cmd_wall_look(self, cid, c, ts):
+        self.m.dispatch(dict(c, cmd="wall_look"))
 
 
 class Mock(TimelineMixin, LooksMidiMixin):

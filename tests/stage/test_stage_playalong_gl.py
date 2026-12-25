@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 moderngl = pytest.importorskip("moderngl")
 from stage import playscenes as ps  # noqa: E402
+from stage.bake.flashes import Meter  # noqa: E402
 from stage.lean import profile as lp  # noqa: E402
 from stage.render import Compositor  # noqa: E402
 from stage.render.flashlimit import FlashCounter  # noqa: E402
@@ -20,7 +21,8 @@ from test_stage_playalong import rig  # noqa: E402,F401
 from test_stage_render import FakeCache, ctx  # noqa: E402,F401
 
 W, H = 320, 180
-SCENES = [s["id"] for s in ps.load()[0] if s["clip"]]
+SCENES = [s["id"] for s in ps.load()[0] if s["clip"] and not ps.wall_name(s["clip"])]
+WALLS = [(s["id"], lean) for s in ps.load()[0] if ps.wall_name(s["clip"]) for lean in (False, True) if not lean or ps.wall_name(s["clip"]) in ps.LEAN_WALL]
 
 
 class Show:
@@ -80,6 +82,59 @@ def flashes(rows, fps=30):
     return out
 
 
+class Wall:
+    """A ready-made wall look on two mapped shapes, drawn by the output pass."""
+
+    def __init__(self, r, ctx, sid, lean):  # noqa: F811
+        from stage.mapping import surfaces as S
+        from stage.mapping.output_pass import MappingOutput
+        self.r, st = r, r.e.mapping
+        st.attach_output(None, (W, H))
+        box = lambda a, b, c, d: [[a, b], [c, b], [c, d], [a, d]]      # noqa: E731
+        st.command(dict(cmd="surf", op="replace", surfaces=[dict(S.new_surface(1, (W, H)), corners=box(6, 6, W - 6, H - 6), name="Wall"),
+                                                            dict(S.new_surface(2, (W, H)), corners=box(90, 40, 230, 150), name="Cloth")]))
+        if lean:
+            st.room.lean = "simple"
+        r.be.add_port("Orba 2 0")
+        r.send(op="source", source="orba")
+        assert r.send(op="scene", id=sid) == []
+        self.out = MappingOutput(ctx, st, program_size=(W, H))
+        self.fbo = ctx.simple_framebuffer((W, H))
+        for _ in range(240):                                     # it has come up, and its shapes are worked out
+            self.frame()
+            time.sleep(0.004)
+        assert st.room.ready == ps.wall_name(next(s for s in ps.load()[0] if s["id"] == sid)["clip"])
+
+    def render(self, plan, target, dt=None):
+        target.use()
+        target.clear(0.1 * plan["master"], 0.1 * plan["master"], 0.1 * plan["master"], 1.0)
+
+    def frame(self):
+        self.r.run()
+        self.out.render(self, dict(master=1.0), self.fbo, W, H, 1 / 30)
+        return np.frombuffer(self.fbo.read(components=3), np.uint8).reshape(H, W, 3)[::-1]
+
+    hit = Show.hit
+
+
+def drum(s, rate, seconds=4, seed=5):
+    """The pictures while somebody drums that fast, anywhere from low to high, hard."""
+    rng, due, out = np.random.default_rng(seed), 0.0, []
+    for k in range(int(30 * seconds)):
+        if k / 30 >= due:
+            s.hit(int(rng.integers(36, 90)), int(rng.integers(90, 128)))
+            due += 1 / rate
+        out.append(s.frame().copy())
+    return out
+
+
+def strict(pictures):
+    m = Meter()
+    for x in pictures:
+        m.add(x)
+    return m.result(30, loops=False)
+
+
 def shot(name, img):
     folder = os.environ.get("PLAY_SHOTS")
     if folder:
@@ -106,18 +161,28 @@ def test_a_hit_is_seen_in_every_scene(show, sid, lean):
 @pytest.mark.parametrize("lean", [True, False])
 @pytest.mark.parametrize("sid", SCENES)
 def test_fast_drumming_never_flashes_the_picture(show, sid, lean):
-    s, worst = show(sid, lean), []
-    rng = np.random.default_rng(5)
+    judge(show(sid, lean), sid, lean)
+
+
+def judge(s, sid, lean):
+    worst, hard = [], []
     for rate in (2.5, 4, 8, 15):
-        rows, due = [], 0.0
-        for k in range(30 * 4):
-            if k / 30 >= due:
-                s.hit(int(rng.integers(36, 90)), int(rng.integers(90, 128)))
-                due += 1 / rate
-            rows.append(light(s.frame()))
-        worst.append(flashes(rows))
-    print(sid, "lean" if lean else "full", "flashes in a second, a quarter of the picture / its mean:", worst)
+        pictures = drum(s, rate)
+        worst.append([float(x) for x in flashes([light(x) for x in pictures])])
+        r = strict(pictures)
+        hard.append((r["swings"], r["flashes"], r["area"], r["safe"]))
+    print(sid, "lean" if lean else "full", "flashes, a quarter / the mean:", worst, "| strict (swings, flashes, area, safe):", hard)
     assert max(q for q, _ in worst) <= 3.0 and max(m for _, m in worst) <= 2.5, worst
+    assert all(x[3] for x in hard), hard
+
+
+@pytest.mark.parametrize("sid, lean", WALLS)
+def test_a_wall_look_answers_the_player_and_never_flashes(rig, ctx, sid, lean):  # noqa: F811
+    s = Wall(rig(lean=lean), ctx, sid, lean)
+    before = s.frame().copy()
+    shot(f"{sid}_{'lean' if lean else 'full'}", before)
+    assert before.max() > 60
+    judge(s, sid, lean)
 
 
 def test_a_scene_over_four_empty_layers_is_drawn_in_lean_mode(show):

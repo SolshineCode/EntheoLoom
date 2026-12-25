@@ -22,6 +22,7 @@ from .playsound import Permit, SoundFollower
 MACHINES = frozenset(("agent", "assistant", "mcp", "showpilot", "demopilot", "copilot", "autopilot"))
 CRYSTAL = "play_along_crystal"
 FADE = dict(kind="fade", beats=2)
+WALL_COMES_S = 10.0                    # a wall look comes by dimming, four beats: until then it counts as on
 NO_MIDI = "MIDI is not running here (Stage was started with --no-midi, or MIDI support is not installed)."
 NO_SOUND = "Sound is not running here (Stage was started with --no-audio)."
 
@@ -43,7 +44,8 @@ class PlayAlong:
         self._input, self._device, self._inputs, self._error = None, "", [], ""
         self._lock, self._job, self._gen = threading.Lock(), None, 0
         self.scenes, self.problems = _ps.load()
-        self.scene = None
+        self.scene = None                    # (its id, the cell's uid), or (its id, None) for a wall look
+        self._wall = None                    # the wall look that is played: dict(name, set, follow: [(control, Param, spec, DriverRuntime)], until)
         self._look = 0.0
 
     # ---------------------------------------------------------------- commands
@@ -193,10 +195,10 @@ class PlayAlong:
             return c
         try:
             s = self._find(c.get("id"))
-            why = _ps.why_not(s, self.e.lean_gate)
+            why = _ps.why_not(s, self.e.lean_gate, self._mapped())
             if why:
                 raise ValueError(why)
-            c["_clip"] = self._clip(s["clip"])
+            c["_clip"] = self._clip(s["clip"]) if _ps.wall_name(s["clip"]) is None else {}
         except ValueError as ex:
             c["_why"] = str(ex)
         except Exception as ex:                              # noqa: BLE001
@@ -257,6 +259,10 @@ class PlayAlong:
         e = self.e
         if e.showpilot.on:                                   # the person takes the picture: the Full show would soon put its own clips over it
             e._cmd_showpilot(0, dict(on=False), None)
+        if _ps.wall_name(s["clip"]) is not None:
+            self._put_wall(s)
+            return
+        self._wall_off()                                     # else the mapped shapes would go on showing the look, and this scene behind it would not be seen
         d, l, col = e.comp.apply(dict(cmd="play_show", recipe=_ps.recipe(s, c["_clip"], e.lean_gate)))
         text = e.comp.text_layer()
         for li in [int(k) for k in e.transport.state()["playing"]]:
@@ -265,7 +271,46 @@ class PlayAlong:
         e._cmd_launch_cell(0, dict(deck=d, layer=l, column=col, unit="now", transition=FADE), None)
         self.scene = (s["id"], e.comp.slot(d, l, col).uid)
 
+    # ---- a ready-made wall look (stage.mapping.wall_looks) in place of a clip
+    def _mapped(self):
+        """Are there mapped shapes to draw on?"""
+        m = getattr(self.e, "mapping", None)
+        return m is not None and bool(m.output(None).set.enabled())
+
+    def _put_wall(self, s):
+        from .drivers import DriverRuntime
+        name, params = _ps.wall_name(s["clip"]), _ps._params(s["clip"])
+        lean = self.e.lean_gate is not None and self.e.lean_gate.profile.active
+        parts = [s] if lean else [s, s["rich"]]
+        l = self.e.comp.play_layer()
+        if l is not None and str(l) in self.e.transport.state()["playing"]:
+            self.e._cmd_stop_layer(0, dict(layer=l, unit="now", transition=FADE), None)
+        self.e._cmd_wall_look(0, dict(name=name, unit="now"), None)
+        self._wall = dict(name=name, until=self.now() + WALL_COMES_S, set={k: v for p in parts for k, v in p["set"].items()},
+                          follow=[(k, params[k], spec, DriverRuntime(spec)) for p in parts for k, spec in p["follow"]])
+        self.scene = (s["id"], None)
+
+    def on_wall(self, values, dt, signals):
+        """The Room look's values of this frame, moved by what is played while the look this scene put on is the one that is on. The show's own controls
+        are not touched: as soon as a person changes one, or another look comes, theirs count."""
+        w = self._wall
+        if w is None or not isinstance(values, dict) or self.e.mapping.room.ready != w["name"]:
+            return
+        values.update(w["set"])
+        for k, p, spec, run in w["follow"]:
+            values[k] = p.clean(p.lo + (spec["lo"] + (spec["hi"] - spec["lo"]) * run.step(dt, signals)) * p.span)
+
+    def _wall_off(self):
+        """The Room look goes, by dimming; its other controls stay as they are, so whoever switches it on again finds them."""
+        self._wall = None
+        if self.e.comp.bank.base("room_on") > 0.002:
+            self.e.transport.launch_look(dict(room_on=0.0), "now", FADE)
+
     def _do_stop(self, c):
+        if self._wall is not None and self.scene is not None:
+            self._wall_off()
+            self.scene = None
+            return
         l = self.e.comp.play_layer()
         if l is None or str(l) not in self.e.transport.state()["playing"]:
             raise ValueError("play: no scene is playing")
@@ -330,6 +375,10 @@ class PlayAlong:
         """The button is lit while the scene really is on the picture, or about to be."""
         if self.scene is None:
             return
+        if self.scene[1] is None:
+            if self._wall is None or self.e.mapping.room.ready != self._wall["name"] and self.now() > self._wall["until"]:
+                self.scene = self._wall = None
+            return
         hit = self.e.comp.find_slot(self.scene[1])
         st = self.e.transport.state()
         if hit is None or not (st["playing"].get(str(hit[1]), {}).get("cell") == [hit[0], hit[2]] or st["pending_all"]):
@@ -337,10 +386,10 @@ class PlayAlong:
 
     def api(self):
         """Any thread: GET /api/play, what the card offers."""
-        gate = self.e.lean_gate
+        gate, mapped = self.e.lean_gate, self._mapped()
         rows = []
         for s in self.scenes:
-            why = _ps.why_not(s, gate)
+            why = _ps.why_not(s, gate, mapped)
             rows.append(dict(id=s["id"], name=s["name"], words=s["words"], ready=not why, why=why))
         return dict(scenes=rows, problems=self.problems, inputs=list(self._inputs), midi=self.e.midi is not None or self.start_midi is not None,
                     sound=self.open_sound is not None,

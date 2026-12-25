@@ -880,8 +880,9 @@ uniform float u_calm, u_width, u_hue, u_spread, u_lift, u_age1, u_age2, u_age3, 
 float ripple(vec2 q, float age, float power, float place, inout float tint) {
     if (power <= 0.0 || age >= 1.0) return 0.0;
     vec2 c = vec2((place - 0.5) * 1.7 * u_spread * aspect, 0.35 * u_spread * sin(place * 9.4));
-    float x = (length(q - c) - 3.4 * age) / (0.05 + 0.25 * u_width);
-    float h = cos(1.9 * x) * exp(-0.5 * x * x) * power * (1.0 - age) * (1.0 - age);
+    float front = 3.4 * age, x = (length(q - c) - front) / (0.05 + 0.25 * u_width);
+    // the wider a ring, the weaker, as on water: a wide bright one sweeps a quarter of the picture in a fifth of a second, and a few of them are a flicker
+    float h = cos(1.9 * x) * exp(-0.5 * x * x) * power * (1.0 - age) * (1.0 - age) / sqrt(1.0 + 2.8 * front * front);
     tint += h * h * (place - 0.5);
     return h;
 }

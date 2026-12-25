@@ -1788,6 +1788,7 @@ class Engine(TimelineMixin, LooksMixin):
             self.comp.apply(dict(cmd="set", path="comp/room_on", value=0.0))
         room.bar = (self._plan.get("beat") or 0.0) / 4.0
         room.drop.clock(self._plan.get("beat"), self.transport.bar_len, self.transport.bpm)
+        self.play.on_wall(self._plan.get("room"), dt, sig)
         room.frame(self._plan.get("room") or {}, dt, wall=wall, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
         if room.due is not None:

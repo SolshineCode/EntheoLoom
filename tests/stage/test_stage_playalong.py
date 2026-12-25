@@ -222,13 +222,15 @@ def test_nonsense_is_refused_in_words(rig):
 # ---------------------------------------------------------------- scenes
 def test_every_line_of_the_table_is_sound():
     good, bad = ps.load()
-    assert bad == [] and [s["id"] for s in good] == ["ripples", "mandala", "apart", "object", "liquid", "smoke"]
+    assert bad == [] and [s["id"] for s in good] == ["ripples", "mandala", "apart", "object", "wall_eye", "wall_mandala", "wall_hands", "liquid", "smoke"]
 
 
 @pytest.mark.parametrize("change, words", [
     (dict(follow=[["gen/lift", "play.hit", 0, 1]]), "play.light"), (dict(follow=[["opacity", "play.level", 0, 1]]), "play.light"),
     (dict(follow=[["gen/hue", "play.hit", 0, 1, {"fall_ms": 10}]]), "250"), (dict(follow=[["gen/nope", "play.hit", 0, 1]]), "no control"),
     (dict(follow=[["gen/hue", "play.nope", 0, 1]]), "no signal"), (dict(follow=[["gen/hue", "play.turn", 0, 3]]), "from 0 to 1"),
+    (dict(clip="wall:nope"), "no wall look"), (dict(clip="wall:eye", follow=[["room_strength", "play.hit", 0, 1]]), "play.light"),
+    (dict(clip="wall:eye", follow=[["room_vx", "play.pitch", 0, 1]]), "no control"), (dict(clip="wall:eye", effects=[{"type": "hue"}]), "no effects"),
     (dict(clip="gen:nope"), "no generator"), (dict(clip="file.mov"), "clip is"), (dict(effects=[{"type": "strobe"}]), "flashes"),
     (dict(effects=[{"type": "nope"}]), "no effect"), (dict(set={"gen/hue": "x"}), "number"), (dict(extra=1), "unknown entry"),
     (dict(name=""), "name"), (dict(follow=[["gen/hue", "play.turn", 0, 1], ["gen/hue", "play.pitch", 0, 1]]), "one signal")])
@@ -243,7 +245,7 @@ def test_a_wrong_line_says_what_is_wrong_and_takes_no_other_with_it(tmp_path, ch
 def test_what_lean_mode_gets_runs_live_there():
     gate = lg.CapabilityGate(lp.get_preset("venue11"))
     for s in ps.load()[0]:
-        if s["clip"] is None:
+        if s["clip"] is None or ps.wall_name(s["clip"]):
             continue
         r = ps.recipe(s, dict(id="x"), gate)
         assert ps.why_not(s, gate) == "" and len(r["effects"]) <= 2, s["id"]
@@ -331,6 +333,132 @@ def test_undo_takes_the_scene_out_in_one_step_and_the_text_stays_on_top(rig):
     r.e.submit(dict(cmd="undo"))
     r.run()
     assert len(r.e.comp.layers) == n
+
+
+# ---------------------------------------------------------------- the ready-made wall looks as scenes
+def map_a_wall(r):
+    r.e.mapping.attach_output(None, (640, 360))
+    r.e.submit(dict(cmd="surf", op="add"))
+    r.run()
+    assert r.e.mapping.output(None).set.enabled(), r.e.live()["errors"]
+
+
+def test_a_wall_look_wants_a_mapping_and_lean_mode_has_the_eye_alone(rig):
+    r = rig(lean=True)
+    ready = lambda: {s["id"]: (s["ready"], s["why"]) for s in r.e.play_api()["scenes"] if s["id"].startswith("wall_")}      # noqa: E731
+    assert not any(ok for ok, _ in ready().values()) and "Map the wall first" in ready()["wall_eye"][1]
+    assert "Map the wall first" in r.send(op="scene", id="wall_eye")[0]
+    map_a_wall(r)
+    assert ready()["wall_eye"][0] and "Too heavy" in ready()["wall_mandala"][1] and "Too heavy" in ready()["wall_hands"][1]
+
+
+def test_a_wall_look_is_played_and_the_shows_own_controls_stay_as_they_are(rig):
+    from stage.mapping import wall_looks
+    r = rig()
+    map_a_wall(r)
+    r.be.add_port("Orba 2 0")
+    r.send(op="source", source="orba")
+    r.send(op="scene", id="ripples")
+    r.run(2)
+    assert r.send(op="scene", id="wall_eye") == [] and r.live["scene"] == "wall_eye"
+    r.run(4)
+    room, bank = r.e.mapping.room, r.e.comp.bank
+    assert room.ready == "eye" and r.live["scene"] == "wall_eye" and r.playing() == set()
+    seen = []
+    for note in (30, 94):
+        r.be.emit("Orba 2 0", "note_on", 0, note, 120)
+        r.run(2)
+        seen.append((room.values["room_x"], room.values["room_hue"]))
+    assert seen[0][0] < 0.2 and seen[1][0] > 0.8 and seen[1][1] > seen[0][1] and room.values["room_watch"] == 1.0
+    assert {k: bank.base(k) for k in wall_looks.values("eye")} == wall_looks.values("eye") and not bank.drivers("room_x")
+    r.e.submit(dict(cmd="set", path="comp/room_hue", value=0.11))                     # a person takes a control: theirs counts, and the playing lets go
+    r.run(1)
+    assert room.values["room_hue"] == pytest.approx(0.11) and room.ready == ""
+
+
+def test_another_scene_or_stop_takes_the_wall_look_away_and_it_is_seen(rig):
+    r = rig()
+    map_a_wall(r)
+    on = lambda: r.e.comp.bank.base("room_on")      # noqa: E731
+    for _ in range(2):
+        r.send(op="scene", id="wall_mandala")
+        r.run(4)
+        assert on() == 1 and r.live["scene"] == "wall_mandala"
+        r.send(op="scene", id="mandala")
+        r.run(4)
+        assert on() == 0 and r.playing() == {"Mandala"} and r.live["scene"] == "mandala"
+    r.send(op="scene", id="wall_hands")
+    r.run(4)
+    assert r.send(op="stop") == []
+    r.run(4)
+    assert on() == 0 and r.live["scene"] is None and r.playing() == set()
+
+
+def test_a_blackout_stays_black_on_the_wall_too(rig):
+    r = rig()
+    map_a_wall(r)
+    r.be.add_port("Orba 2 0")
+    r.send(op="source", source="orba")
+    r.send(op="scene", id="wall_mandala")
+    r.run(4)
+    r.e.submit(dict(cmd="blackout", op="on"))
+    r.run()
+    for _ in range(30):
+        r.be.emit("Orba 2 0", "note_on", 0, 60, 127)
+        r.run()
+        assert r.e.mapping.room.level == 0.0 and r.plan["master"] == 0.0
+
+
+# ---------------------------------------------------------------- beside live hands, the picture check and the wall looks' own MIDI
+def test_the_hands_signals_stand_beside_the_players(rig):
+    from stage import drivers as dr
+    from stage.player import SIGNALS
+    assert not set(dr.HAND_SOURCES) & set(SIGNALS) and set(dr.HAND_SOURCES) | set(SIGNALS) <= set(dr.AUDIO_SOURCES)
+    r = rig()
+    r.be.add_port("Orba 2 0")
+    r.send(op="source", source="orba")
+    r.be.emit("Orba 2 0", "note_on", 0, 60, 120)
+    r.run()
+    assert r.e._last_signals["play.hit"] > 0.5 and r.e._last_signals["hand.seen"] == 0.0
+
+
+def test_a_controller_keeps_its_wall_look_pads_while_the_instrument_is_played(rig):
+    r = rig(midi="now")
+    map_a_wall(r)
+    for p in ("Pad box 0", "Orba 2 0"):
+        r.be.add_port(p)
+    r.run(0.3)
+    r.e.submit(dict(cmd="midi_learn", target="wall_look:eye"))
+    r.run()
+    r.be.emit("Pad box 0", "note_on", 0, 50, 100)
+    r.run()
+    r.e.submit(dict(cmd="midi_learn", target="wall_look:mandala"))
+    r.run()
+    r.be.emit("Orba 2 0", "note_on", 0, 51, 100)
+    r.run()
+    r.e.submit(dict(cmd="settings", launch_unit="now"))
+    r.send(op="source", source="orba")
+    r.be.emit("Pad box 0", "note_on", 0, 50, 100)
+    r.run(4)
+    assert r.e.mapping.room.ready == "eye", r.e.live()["errors"]
+    r.be.emit("Orba 2 0", "note_on", 0, 51, 100)                                      # a pad of the instrument that a person bound: it does its job and is heard
+    r.run(4)
+    assert r.e.mapping.room.ready == "mandala" and r.live["hits"] == 1
+    r.be.emit("Orba 2 0", "note_on", 0, 40, 100)                                      # any other does nothing to the show
+    r.run(1)
+    assert r.live["hits"] == 2 and r.playing() == set()
+
+
+def test_the_picture_check_runs_with_an_instrument_chosen(rig):
+    r = rig()
+    r.be.add_port("Orba 2 0")
+    r.send(op="source", source="orba")
+    r.be.emit("Orba 2 0", "note_on", 0, 40, 100)
+    before = r.e.live()["errors"]
+    r.e.submit(dict(cmd="check_picture"), source="panel")
+    r.run(0.5)
+    new = [x for x in r.e.live()["errors"] if x not in before]
+    assert not any("play" in str(x["error"]).lower() for x in new) and r.live["hits"] == 1
 
 
 def test_the_flash_limiter_is_never_switched_on_by_it(rig):

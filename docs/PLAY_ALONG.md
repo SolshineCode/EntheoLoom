@@ -72,8 +72,10 @@ However fast somebody drums, a scene must never flash the whole picture.
 
 - Brightness follows one signal only, `play.light`. It never rises more than 2.5 times a second.
 - Every other movement springs up softly and falls back slowly.
-- Measured with drumming at 2.5, 4, 8 and 15 hits a second, in all four scenes, for Lean Mode and the full program: at most 2 flashes in any second
-  over a quarter of the picture (the safety rules allow 3), and none of the picture as a whole.
+- Rings that follow each other quickly are weaker, and a ring fades as it grows.
+- Measured with hard drumming at 2.5, 4, 8 and 15 hits a second, in all scenes, for Lean Mode and the full program, with the program's strict flash meter
+  (`stage/bake/flashes.py`). It allows 3 swings a second over a quarter of the picture; two swings are one flash. Ripples, Mandala, 3D object and the eye: 0. Apart and together: up to 2.
+  Mandala on the wall: 1. Mandala with hands: up to 2.
 
 This does not switch the flash limiter on: that stays your own choice, in Setup. If you change a scene or build your own, the measurement no longer
 speaks for it.
@@ -86,12 +88,19 @@ speaks for it.
 | Mandala | A round pattern that turns while you play and opens with each hit. |
 | Apart and together | A 3D object flies apart and comes back together. |
 | 3D object | A 3D object that turns, leans with the pitch bend and grows with each hit. |
+| Eye on the wall | One great eye on the mapped wall looks where you play. |
+| Mandala on the wall | Neon patterns on the mapped shapes, which breathe and change colour. |
+| Mandala with hands | Two large hands reach out of the wall, neon patterns behind them. |
 | Liquid, Smoke | Not in this version yet. |
 
 The two 3D scenes take the 3D model that is on the picture when you tap them. Without one they use a crystal that EntheoLoom makes itself.
 In the full program the scenes are richer (glow, colours that shift); Lean Mode leaves out what is too heavy.
 
-A scene is an ordinary clip in a layer called "Play along". You can change it like any clip, and Undo takes it away. It takes the place of
+The three wall scenes need a mapped wall. They are the ready-made wall looks of the Mapping view, moved gently by what is played. Your own settings of
+the Room look are not changed by the playing: as soon as you move one of its controls, yours counts and the playing lets go. In Lean Mode there is the eye
+alone. A wall look covers the clips on the mapped shapes, so tapping another scene dims it.
+
+Every other scene is an ordinary clip in a layer called "Play along". You can change it like any clip, and Undo takes it away. It takes the place of
 whatever was playing, except a text. It also stops the automatic show.
 
 ---
@@ -148,11 +157,14 @@ One entry in [`stage/play_scenes.json`](../stage/play_scenes.json) is one button
 
 | Entry | |
 |---|---|
-| `clip` | `gen:<generator>`, `model:any`, `model:<name>`, `loop:<tag>` (a library loop with that tag, for baked pictures), or `null`: the button is there and says "Not in this version yet" |
+| `clip` | `gen:<generator>`, `model:any`, `model:<name>`, `loop:<tag>` (a library loop with that tag, for baked pictures), `wall:<look>` (a ready-made wall look, see below), or `null`: the button is there and says "Not in this version yet" |
 | `set` | the values a control starts with. `gen/...` are the generator's or model's own controls; without it they are the clip's (`scale`, `x`, `rotate`) |
 | `follow` | `[control, signal, value at 0, value at 1, {rise_ms, fall_ms, curve}]`, the values in the control's own units; the last part may be left out |
 | `effects` | effects on the clip, each with its own `set` and `follow` (control names without `gen/`) |
 | `rich` | added in the full program only |
+
+With `wall:<look>` the controls are those of the Room look (`room_hue`, `room_strength`, ...) without `gen/`, there are no effects, and nothing is written
+into the show: the values are moved on their way to the wall, and only while that look is the one that is on. `wall_eye` in the table is an example.
 
 Two rules are checked, and a line that breaks one is left out with a message, without harm to the others:
 

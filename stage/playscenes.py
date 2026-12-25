@@ -15,15 +15,29 @@ from . import player as _pl
 FILE = Path(__file__).with_name("play_scenes.json")
 LAYER = "Play along"
 LIGHT = frozenset(("opacity", "brightness", "gamma", "fill", "edges", "rim", "glow", "lift", "gain", "master", "level", "xray", "echo", "scan", "skin_gain",
-                   "r", "g", "b", "r1", "g1", "b1", "r2", "g2", "b2", "saturation", "duty", "density", "mix"))
+                   "r", "g", "b", "r1", "g1", "b1", "r2", "g2", "b2", "saturation", "duty", "density", "mix",
+                   "room_strength", "room_walls", "room_edge", "room_width", "room_fine", "room_near", "room_far", "room_pass", "room_mix", "room_film", "room_music", "room_lift",
+                   "room_cloth_light", "room_rest_light", "room_blink"))
 FALL_MS, RISE_MS = 250.0, 60.0
 STEPS = frozenset(("play.held",) + _pl.TRIGGERS)
 FX_MAX = 4
+LEAN_WALL = ("eye",)                   # what Lean Mode draws of the ready-made wall looks; the neon ones would be plain lines there (stage.mapping.output_pass)
 _KEYS = {"id", "name", "words", "clip", "set", "follow", "effects", "rich", "beats"}
 
 
+def wall_name(clip):
+    """"eye" of "wall:eye", a ready-made wall look (stage.mapping.wall_looks) in place of a clip, or None."""
+    return clip[5:] if isinstance(clip, str) and clip.startswith("wall:") else None
+
+
 def _params(clip):
-    """The controls of a cell that holds `clip`: {"gen/x": Param, "scale": Param}."""
+    """The controls of a cell that holds `clip`: {"gen/x": Param, "scale": Param}; those of the Room look for a wall look."""
+    if wall_name(clip) is not None:
+        from .mapping import room, wall_looks
+        from .params import Param
+        if wall_name(clip) not in wall_looks.NAMES[:-1]:
+            raise ValueError(f"there is no wall look {wall_name(clip)!r}")
+        return {c[0]: Param(*c[:4]) for c in room.CONTROLS if c[0] not in room.PLACE + ("room_on", "room_kind")}
     from .model import CLIP_PARAMS
     out = {p.name: p for p in CLIP_PARAMS}
     name = _fx.MODEL_BANK if clip.startswith("model:") else clip[4:] if clip.startswith("gen:") else None
@@ -107,8 +121,8 @@ def check(raw):
         out = dict(id=sid, name=raw["name"], words=raw["words"], clip=raw.get("clip"))
         if out["clip"] is None:
             return out
-        if not isinstance(out["clip"], str) or not out["clip"].startswith(("gen:", "model:", "loop:")):
-            raise ValueError('clip is "gen:<generator>", "model:any", "model:<name>", "loop:<tag>" or null')
+        if not isinstance(out["clip"], str) or not out["clip"].startswith(("gen:", "model:", "loop:", "wall:")):
+            raise ValueError('clip is "gen:<generator>", "model:any", "model:<name>", "loop:<tag>", "wall:<look>" or null')
         params, rich = _params(out["clip"]), raw.get("rich") or {}
         if not isinstance(rich, dict) or set(rich) - {"set", "follow", "effects"}:
             raise ValueError("rich may hold set, follow and effects")
@@ -123,6 +137,8 @@ def check(raw):
             seen = [c for c, _ in rows]
             if len(seen) != len(set(seen)):
                 raise ValueError("a control follows one signal only")
+        if wall_name(out["clip"]) is not None and out["effects"] + out["rich"]["effects"]:
+            raise ValueError("a wall look has no effects: it is drawn on the mapped shapes, after the clips")
         if len(out["effects"]) + len(out["rich"]["effects"]) > FX_MAX:
             raise ValueError(f"at most {FX_MAX} effects")
         return out
@@ -148,11 +164,15 @@ def load(path=None):
     return good, bad
 
 
-def why_not(scene, gate=None):
-    """"" when this scene can be drawn here, else why not, in plain words. `gate`: stage.lean.gate.CapabilityGate, or None."""
+def why_not(scene, gate=None, mapped=False):
+    """"" when this scene can be drawn here, else why not, in plain words. `gate`: stage.lean.gate.CapabilityGate, or None. mapped: are there mapped shapes?"""
     clip = scene["clip"]
     if clip is None:
         return "Not in this version yet."
+    if wall_name(clip) is not None:
+        if gate is not None and gate.profile.active and wall_name(clip) not in LEAN_WALL:
+            return "Too heavy for this computer."
+        return "" if mapped else "Map the wall first: it is drawn on the mapped shapes."
     if gate is not None and clip.startswith("gen:") and gate.classify_generator(clip[4:]).state == "OFF":
         return "Too heavy for this computer."
     return ""

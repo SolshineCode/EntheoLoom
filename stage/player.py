@@ -27,6 +27,7 @@ SINCE_S = 4.0
 STUCK_S = 20.0                         # a held note nothing is heard of for this long is let go
 BUSY_S, BUSY_FULL = 1.5, 8.0
 RING_S, RING_GAP_S = 1.6, 0.2          # how long a ring runs, and the least time between two: a sixth ring never cuts a bright one
+RING_FULL_S = 0.5                      # so long after the last one a ring has its full strength again
 LIGHT_GAP_S, LIGHT_RISE_S, LIGHT_FALL_S = 0.4, 0.1, 0.5      # 2.5 rises a second at most: below the 3 flashes the safety rules allow
 SETTINGS_CC = frozenset((0, 6, 32, 38, 96, 97, 98, 99, 100, 101)) | frozenset(range(120, 128))     # the MIDI standard's own meanings
 SOURCES = ("none", "orba", "midi", "sound")
@@ -159,7 +160,8 @@ class Player:
         self.hit_t, self.hit_v = t, max(v, left)
         self.rate += 1.0 / BUSY_S
         if t - self.ring_t >= RING_GAP_S - 1e-3:
-            self.rings[self.ring_i] = (t, v, self.pitch)
+            fresh = min(max((t - self.ring_t) / RING_FULL_S, 0.0), 1.0)      # rings that follow closely are weaker: many bright ones at once flicker
+            self.rings[self.ring_i] = (t, v * (0.4 + 0.6 * fresh), self.pitch)
             self.ring_i, self.ring_t = (self.ring_i + 1) % RINGS, t
         peak = 0.4 + 0.6 * hard
         if t - self.light_t >= LIGHT_GAP_S and peak > self.light:

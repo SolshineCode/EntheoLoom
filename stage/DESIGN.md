@@ -4028,3 +4028,6 @@ One person plays an instrument, by MIDI or heard through a sound input, and the 
   port, scene, words}, or without the numbers while the source is none. `GET /api/play`: {scenes, problems, inputs, ports, midi, sound}.
 - Lean Mode: MIDI and the sound input start when they are chosen and end when they are not. The layer limit counts layers that draw: before, four
   empty layers of a new show kept the fifth from being drawn.
+- A wall look as a scene (`clip: "wall:<look>"`): `wall_look` puts it on, `PlayAlong.on_wall` then moves the values of `plan["room"]` in place, before `mapping.room.frame`, while
+  `room.ready` is that look. The composition's controls and drivers are never touched, so the look keeps its name and a person's change ends the playing.
+- `stage/player.py` is a person who plays an instrument; `stage/play/` are figures; `mapping.room.play` are the drawn hands that play with the room. Three things with nearly one name.

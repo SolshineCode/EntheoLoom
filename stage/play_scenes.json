@@ -68,6 +68,40 @@
       "rich": {"set": {"gen/iridescence": 0.4, "gen/glow": 0.25}}
     },
     {
+      "id": "wall_eye",
+      "name": "Eye on the wall",
+      "words": "One great eye on the mapped wall looks where you play: low notes left, high ones right.",
+      "clip": "wall:eye",
+      "set": {"room_watch": 1},
+      "follow": [
+        ["room_x", "play.pitch", 0.05, 0.95, {"rise_ms": 250, "fall_ms": 250}],
+        ["room_y", "play.level", 0.4, 0.75, {"rise_ms": 250, "fall_ms": 900}],
+        ["room_hue", "play.pitch", 0.4, 0.75, {"rise_ms": 900, "fall_ms": 900}],
+        ["room_strength", "play.light", 0.7, 0.9]
+      ]
+    },
+    {
+      "id": "wall_mandala",
+      "name": "Mandala on the wall",
+      "words": "Neon patterns on the mapped shapes. They breathe and change colour with what you play.",
+      "clip": "wall:mandala",
+      "follow": [
+        ["room_size", "play.hit", 115, 135, {"rise_ms": 150, "fall_ms": 1000}],
+        ["room_hue", "play.pitch", 0, 0.5, {"rise_ms": 900, "fall_ms": 900}],
+        ["room_strength", "play.light", 0.85, 1.1]
+      ]
+    },
+    {
+      "id": "wall_hands",
+      "name": "Mandala with hands",
+      "words": "Two large hands reach out of the mapped wall, with neon patterns behind them.",
+      "clip": "wall:mandala_hands",
+      "follow": [
+        ["room_hue", "play.pitch", 0, 0.5, {"rise_ms": 900, "fall_ms": 900}],
+        ["room_strength", "play.light", 0.85, 1.1]
+      ]
+    },
+    {
       "id": "liquid",
       "name": "Liquid",
       "words": "Flowing colour that each hit stirs.",
