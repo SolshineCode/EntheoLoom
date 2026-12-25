@@ -94,7 +94,7 @@ def test_browser_ready_looks_are_one_press_and_say_which_is_on_and_which_is_cued
     base = lambda: {k: mock.comp.bank.base(k) for k in R.NAMES}
     for n in ("mandala_hands", "eye"):
         row.get_by_role("button", name="Wall look " + W.LOOKS[n].label.lower(), exact=True).click()
-        assert tw(lambda: W.which(base()) == n), n
+        assert tw(lambda: W.which(base().__getitem__) == n), n
         assert mock.log[-1] == dict(cmd="wall_look", name=n)
         mock.mapping.room.ready = n
         assert tw(lambda: row.locator("button.on").all_inner_texts() == [W.LOOKS[n].label])

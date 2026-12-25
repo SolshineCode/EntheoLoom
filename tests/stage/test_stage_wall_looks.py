@@ -41,9 +41,19 @@ def test_every_look_has_words_and_names_every_control_so_that_nothing_is_left_fr
 
 
 def test_the_look_that_is_on_is_known_by_its_values():
+    of = lambda v: W.which(v.__getitem__)
     v = {**R.DEFAULTS, **W.values("mandala")}
-    assert W.which(v) == "mandala" and W.which({**v, "room_vx": 0.7}) == "mandala", "where people sit does not count"
-    assert W.which({**v, "room_strength": 0.3}) == "" and W.which(dict(R.DEFAULTS)) == "off"
+    assert of(v) == "mandala" and of({**v, "room_vx": 0.7}) == "mandala", "where people sit does not count"
+    assert of({**v, "room_strength": 0.3}) == "" and of(dict(R.DEFAULTS)) == "off"
+    assert all(of({**R.DEFAULTS, **W.values(n)}) == n for n in W.NAMES)
+
+
+def test_while_no_ready_look_is_on_hardly_anything_is_asked():
+    asked = []
+    get = lambda v: lambda k: asked.append(k) or v[k]
+    assert W.which(get(dict(R.DEFAULTS))) == "off" and len(asked) == 1
+    asked.clear()
+    assert W.which(get({**R.DEFAULTS, "room_on": 1.0, "room_kind": 7.0})) == "" and len(asked) <= 1 + len(W.NAMES)
 
 
 def test_what_is_a_cloth():
