@@ -98,7 +98,7 @@ kind of step, you can stop it at any moment, and one fader says how much it may 
 |---|---|---|
 | **Stage** | `stage/` | The live performance program: a grid of clips in layers and columns, a browser control panel, sound analysis, effects, transitions, timeline, MIDI, OSC, recording, projection mapping. |
 | **Loop Studio** | `studio/` | Makes the loops. A look is a shader plus parameters, driven only by loop phase and a seed, so every loop closes exactly. Batch export by seed and palette. Engine and command line only for now. |
-| **loopkit** | `loopkit/` | The loop library both programs share: the clip format, seam checking, and import of any outside video or image (crossfade, ping-pong or exact loops; cut-outs and depth maps). |
+| **loopkit** | `loopkit/` | The loop library both programs share: the clip format, seam checking, and import of any outside video or image (crossfade, ping-pong or exact loops; cut-outs and depth maps; neon from a drawing). |
 | **`entheoloom`** | `entheoloom/` | One command for all of it: play, make loops, import, list, check the machine, stop. See [The command](#the-command). |
 
 ## Stage

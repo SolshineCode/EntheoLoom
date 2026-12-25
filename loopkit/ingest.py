@@ -44,6 +44,7 @@ from . import encode as _enc
 from . import ingest_loops as il
 from . import ingest_media as im
 from . import library, seam, sidecar, stills
+from . import neon as _neon
 from . import tempo as _tempo
 from . import vision as _vision
 from .encode import LoopWriter
@@ -181,7 +182,7 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: Optional[float
            extra_provenance: Optional[dict] = None, detail_note: str = "",
            max_side: int = stills.DEFAULT_MAX_SIDE, cutout=False, matting=None,
            cutout_points=None, origin: Optional[str] = None, credit: Optional[str] = None,
-           read_motion: bool = False, vision_events: str = "off", keep_bpm: bool = False, whole: str = "auto") -> List[IngestedClip]:
+           read_motion: bool = False, vision_events: str = "off", keep_bpm: bool = False, whole: str = "auto", neon=None) -> List[IngestedClip]:
     """Write up to `max_clips` loop clips from `source` into the library and return them. See the module docstring.
 
     frame_rounding "auto" (the default) uses whole-frame beat lengths when one fits; when none does (29.97, 59.94
@@ -205,6 +206,7 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: Optional[float
     A still image is routed to ingest_image (one clip; beats is the first of beat_lengths, max_side applies).
     `cutout` (True or "force") removes the background of a still image (see apply_cutout); it is refused for a
     video, whose cut-outs are made by loopkit.cutout_video.
+    `neon` ("still" or "run") draws a still image as neon (loopkit.neon); it is refused for a video.
     `origin` (made, owned or external; None = unknown) and `credit` go in provenance, and the origin is also a tag
     (FORMAT.md, "Where a clip came from").
     `whole` "auto" (default): when the whole source already loops (loopkit.natural verdict "match", no pinned start,
@@ -213,6 +215,7 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: Optional[float
     """
     who = sidecar.origin_fields(origin, credit)     # a bad origin is refused before anything is read or written
     vision_mode = _vision.parse_backend(vision_events)
+    neon = _neon.parse_mode(neon)
     if whole not in WHOLE:
         raise ValueError(f"whole must be one of {WHOLE}, got {whole!r}")
     if frame_rounding not in il.ROUNDINGS:
@@ -230,7 +233,9 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: Optional[float
         return [ingest_image(source, library_root, name=name, tags=tags, max_side=max_side,
                              beats=float(beat_lengths[0]) if beat_lengths else 4.0, bpm=bpm, ffmpeg=ff,
                              program=program, extra_provenance=extra_provenance, cutout=cutout,
-                             matting=matting, cutout_points=cutout_points, origin=origin, credit=credit)]
+                             matting=matting, cutout_points=cutout_points, origin=origin, credit=credit, neon=neon)]
+    if neon:
+        raise ValueError("neon is made from a still image, not from a video")
     if cutout:
         raise ValueError("--cutout works on still images here; for a video use python -m loopkit.cutout_video")
     info = im.probe(source, ff)
@@ -492,8 +497,11 @@ def ingest_image(source, library_root, name: Optional[str] = None, tags: Sequenc
                  max_side: int = stills.DEFAULT_MAX_SIDE, beats: float = 4.0, bpm: float = 120.0,
                  ffmpeg: Optional[str] = None, program: str = PROGRAM,
                  extra_provenance: Optional[dict] = None, cutout=False, matting=None,
-                 cutout_points=None, origin: Optional[str] = None, credit: Optional[str] = None) -> IngestedClip:
+                 cutout_points=None, origin: Optional[str] = None, credit: Optional[str] = None, neon=None) -> IngestedClip:
     """Write one library clip from a still image: a single-frame Hap Alpha video with a normal sidecar.
+
+    `neon` ("still" or "run"): the picture is drawn as neon first (loopkit.neon). "run" makes a loop of `beats` beats at 60 frames a
+    second in which light runs along the tubes.
 
     The picture is decoded to straight RGBA, scaled down (never up) so its longer side is at most `max_side`, and
     padded with transparent pixels, centred, to a multiple of 4 on each side. The colour of transparent pixels is
@@ -503,10 +511,15 @@ def ingest_image(source, library_root, name: Optional[str] = None, tags: Sequenc
     from bad input is a ValueError and leaves the library as it was.
     """
     who = sidecar.origin_fields(origin, credit)
+    neon = _neon.parse_mode(neon)
     max_side = stills.check_max_side(max_side)
+    if neon == "run":
+        max_side = min(max_side, _neon.RUN_SIDE)
     beats = _beats.finite(beats, "beats", positive=True)
     bpm = _beats.finite(bpm, "bpm", positive=True)
-    fps = _beats.fps_fraction(Fraction(bpm).limit_denominator(10 ** 4) / (60 * Fraction(beats).limit_denominator(10 ** 4)))
+    loops = Fraction(bpm).limit_denominator(10 ** 4) / (60 * Fraction(beats).limit_denominator(10 ** 4))      # a second
+    count = max(int(round(60 / loops)), 2) if neon == "run" else 1
+    fps = _beats.fps_fraction(loops * count)
     finfo = _enc.find_ffmpeg([ffmpeg] if ffmpeg else None)
     if not finfo.path:
         raise RuntimeError("no working ffmpeg found")
@@ -523,6 +536,10 @@ def ingest_image(source, library_root, name: Optional[str] = None, tags: Sequenc
                          f"frames, so it is not a still image: ingest it as a video")
     rgba = stills.decode_still(source, ff, max_side, info)
     rgba, cut_rec = apply_cutout(rgba, cutout, matting, cutout_points)   # before the slug is reserved: a failure leaves no folder
+    moving = None
+    if neon:
+        moving = _neon.frames(rgba, count, max_side) if neon == "run" else None
+        rgba = next(moving) if moving is not None else _neon.neonize(rgba, side=max_side)
     sh, sw = rgba.shape[:2]
     ow, oh = stills.oriented_source_size(info, sw, sh)
     canvas = stills.fit_canvas(sw, sh, max_side)._replace(src_w=ow, src_h=oh)
@@ -534,11 +551,13 @@ def ingest_image(source, library_root, name: Optional[str] = None, tags: Sequenc
     slug = library.unique_slug(library_root, name if name else source.stem)
     try:
         paths = library.clip_paths(library_root, slug, _enc.codec_ext("hap_alpha"))
-        with LoopWriter(ff, paths.video, (canvas.width, canvas.height), fps, "hap_alpha", 1) as wr:
+        with LoopWriter(ff, paths.video, (canvas.width, canvas.height), fps, "hap_alpha", count) as wr:
             wr.write(frame)
+            for more in moving or ():
+                wr.write(stills.pad_to_canvas(more, canvas))
         im.write_thumbnail(stills.composite_on_backdrop(frame), ff, paths.thumbnail, width=320)
         sha, nbytes = sidecar.fingerprint(paths.video)
-        detail = (f"still image, single frame; source {canvas.src_w}x{canvas.src_h}; scaled "
+        detail = (f"still image, {'neon, ' + str(count) + ' frames' if moving is not None else 'single frame'}; source {canvas.src_w}x{canvas.src_h}; scaled "
                   f"{canvas.scaled_w}x{canvas.scaled_h} (max_side {max_side}); padded with transparent pixels to "
                   f"{canvas.width}x{canvas.height} (left {canvas.pad_left}, right {canvas.pad_right}, top "
                   f"{canvas.pad_top}, bottom {canvas.pad_bottom}); transparent colour dilated "
@@ -546,6 +565,8 @@ def ingest_image(source, library_root, name: Optional[str] = None, tags: Sequenc
         cut_applied = bool(cut_rec and cut_rec.get("applied"))
         if cut_applied:
             detail += f"; background removed ({cut_rec['model']})"
+        if neon:
+            detail += "; drawn as neon" + (", light runs along the tubes" if moving is not None else "")
         prov = {"program": program, "source_hash": src_hash, "source_name": source.name, "closure_detail": detail,
                 **who}
         if extra_provenance:
@@ -553,10 +574,10 @@ def ingest_image(source, library_root, name: Optional[str] = None, tags: Sequenc
         if cut_rec is not None:
             prov["cutout"] = cut_rec
         data = sidecar.new_sidecar(
-            video=paths.video_name, width=canvas.width, height=canvas.height, fps=fps, frames=1, beats=beats,
+            video=paths.video_name, width=canvas.width, height=canvas.height, fps=fps, frames=count, beats=beats,
             codec="hap_alpha", loop_closure="exact", alpha="channel", alpha_premultiplied=False, seam=None,
             video_sha256=sha, video_bytes=nbytes,
-            tags=sidecar.with_origin_tag(["image", "ingest"] + (["cutout"] if cut_applied else []) + [t for t in tags],
+            tags=sidecar.with_origin_tag(["image", "ingest"] + (["cutout"] if cut_applied else []) + (["neon"] if neon else []) + [t for t in tags],
                                          who.get("origin")), palette=palette,
             thumbnail=paths.thumbnail_name, provenance=prov)
         saved = sidecar.save(paths.sidecar, data)
@@ -738,6 +759,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--cutout-at", action="append", default=[], metavar="X,Y",
                     help="with --cutout: where the subject is, as fractions of width and height from the top left "
                          "(repeat for several subjects); without it the model chooses")
+    ap.add_argument("--neon", nargs="?", const="still", default=None, choices=_neon.MODES,
+                    help="still images only: draw the picture as neon tubes on black (black strokes become lines, large black areas "
+                         "outlines, the colour comes from beside them). --neon=run also lets light run along the tubes, as a loop of "
+                         "the first --beats length")
     ap.add_argument("--vision-events", choices=_vision.BACKENDS, default="off", metavar="local|agy|both|off",
                     help="OPT-IN, off by default: a vision model labels each new clip's key moments (impact, reveal, "
                          "transition, peak...) and ties them to the clip's beat grid, stored in the sidecar's additive "
@@ -798,7 +823,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                        overlap_beats=a.overlap_beats, codec=a.codec, max_clips=a.max_clips, tags=a.tag,
                        max_side=a.max_side, cutout=parse_cutout(a.cutout) or bool(a.cutout_at),
                        cutout_points=[_parse_point(t) for t in a.cutout_at] or None, origin=a.origin,
-                       credit=a.credit, vision_events=a.vision_events, keep_bpm=a.keep_bpm, whole=a.whole)
+                       credit=a.credit, vision_events=a.vision_events, keep_bpm=a.keep_bpm, whole=a.whole, neon=a.neon)
     except Exception as e:  # one line and exit 1 whatever went wrong; expected kinds print just the message
         print(error_line(e), file=sys.stderr)
         return 1

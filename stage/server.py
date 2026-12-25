@@ -742,7 +742,7 @@ class StageServer:
 
         try:
             jid = self.importer.begin(filename, one("name"), one("tags") or "", one("beats"), one("bpm"), one("closure"),
-                                      one("origin"), one("credit"), one("vision_events"), one("confirm_external"), one("keep_bpm"))
+                                      one("origin"), one("credit"), one("vision_events"), one("confirm_external"), one("keep_bpm"), one("neon"))
         except _imp.QueueFull as ex:
             raise _Reply(429, str(ex)) from None
         except ValueError as ex:
