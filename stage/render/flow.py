@@ -280,7 +280,7 @@ class Flow:
             if inst.kind == "ripples":                        # a fine picture swims to and fro under every ring: moving water is always a little soft
                 to = max(1.6 * to, 0.9 * math.exp(-inst.rest / 0.9) if inst.rest < 3.0 else 0.0, 1.6 * max(vals["stream"], vals["stir"]))
             elif inst.kind == "apart":                        # splinters flicker sooner than ink does
-                to = _fl.wildness(1.35 * inst.hits.tired, vals["stream"], vals["stir"])
+                to = _fl.wildness(1.7 * inst.hits.tired, vals["stream"], vals["stir"])
             inst.wild += (to - inst.wild) * (1.0 - math.exp(-dt / (0.1 if to > inst.wild else 0.25)))
             if to <= 0.0 and inst.wild < 0.02:
                 inst.wild = 0.0

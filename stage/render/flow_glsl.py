@@ -359,8 +359,8 @@ uniform sampler2D aux3;                              // the last picture, as it 
 uniform float hold;
 vec4 exposed(vec4 now, vec2 t) {
     if (hold <= 0.0) return now;
-    float light = luma(to_enc(textureLod(aux3, t, 6.0)).rgb);                          // how bright it is round here: fine lines on black stay crisp
-    return mix(now, to_enc(textureLod(aux3, t, 0.0)), hold * smoothstep(0.12, 0.32, light));
+    float light = dot(to_enc(textureLod(aux3, t, 6.0)).rgb, vec3(0.3333));                          // how bright it is round here: fine lines on black stay crisp
+    return mix(now, to_enc(textureLod(aux3, t, 0.0)), hold * smoothstep(0.10, 0.26, light));
 }
 """
 
