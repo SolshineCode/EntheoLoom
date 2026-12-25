@@ -64,6 +64,7 @@ export const ROOM = {
   room_hand_skin: ['Hand skin', 'What is drawn on the hands: 0 arcs over the back and the knuckles, lit from above, black below; 1 rings round each finger, with an outline; 2 level slices through the whole hand.'],
   room_play: ['Hands play with the room', '1 the hands turn to the real things and touch them on the beat, and the light there answers. With Neon or Blocks; it brings a pair of hands along.'],
   room_play_life: ['How lively', '0 now and then with long rests, 1 often.'],
+  room_play_dark: ['Hand in the dark', 'How much light the hands have of their own while they touch: 0 hardly any, for a black room; more where some light is in the room.'],
   room_play_knock: ['Knock', 'How often they knock or tap: rings run through the lines, blocks sink in and spring back.'],
   room_play_stroke: ['Stroke leaves', 'How often a finger strokes a leaf and lets it tremble.'],
   room_play_drum: ['Drum', 'How often the fingers drum on the table or another upper edge.'],

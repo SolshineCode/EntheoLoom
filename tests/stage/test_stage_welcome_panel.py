@@ -269,3 +269,23 @@ def test_narrow_windows(new, size):
     assert page.evaluate(fits)
     shot(page, f"narrow-{size[0]}-2")
     assert not bad, bad
+
+
+GROUPS = [dict(id="depth", title="Depth and figures", words="moving blocks, a jaguar, neon hands", lean=False, clips=10, mb=700.0),
+          dict(id="depth-small", title="Depth and figures, small", words="for Lean Mode", lean=True, clips=10, mb=300.0)]
+
+
+def test_further_groups_are_ticked_one_by_one_and_never_by_themselves(new):
+    page, m, bad = new()
+    m.starter_groups = [dict(g) for g in GROUPS]
+    click(page, "Skip this step") if page.locator(".wl").get_by_role("button", name="Skip this step").count() else page.locator(".wl").get_by_role("button", name="Next").click()
+    has(page, "Depth and figures, 10 loops")
+    t = text(page)
+    assert "Together 124 MB" in t and "for Lean Mode" not in t, "only the pack itself is ticked, and the small versions are not offered here"
+    shot(page, "2-groups")
+    page.locator(".wl-pick", has_text="Depth and figures").click()
+    has(page, "Together 824 MB")
+    page.locator(".wl-pick", has_text="free loops").click()
+    has(page, "Together 700 MB")
+    click(page, "Download the loops")
+    assert wait_for(lambda: m.starter_asked == dict(groups=["depth"], base=False)) and not bad

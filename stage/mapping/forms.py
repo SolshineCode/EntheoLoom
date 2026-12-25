@@ -33,6 +33,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from . import looptime as _time
 from .blocks import _FULL, _bound, _colour
 
 KINDS = ("lamp", "waves", "crystals")
@@ -181,7 +182,7 @@ _COMMON = """#version 330
 uniform vec4 lens;             // focal, centre, output px per cell
 uniform vec2 cells;            // cells across and down
 uniform float T;
-float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+""" + _time.GLSL + """float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float hash3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float noise(vec3 p){ vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(hash3(i), hash3(i + vec3(1,0,0)), u.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), u.x), u.y),
@@ -197,10 +198,10 @@ void main(){
   vec2 px = gl_FragCoord.xy * lens.w; vec4 f = texture(form, gl_FragCoord.xy / cells);
   vec3 P = ray(px) * f.g;
   // bulges as wide as a hand that wander slowly, and long ridges that heave a little against each other
-  float big = noise(P * vec3(7.0, 4.0, 7.0) + vec3(0.0, T * 0.16, T * 0.11)) * noise(P * vec3(3.0, 1.7, 3.0) - vec3(T * 0.07, T * 0.10, 0.0)) * 2.2;
-  float bark = 1.0 - abs(2.0 * noise(P * vec3(26.0, 6.5, 26.0) + vec3(0.0, 0.0, T * 0.05)) - 1.0);
+  float big = noise(P * vec3(7.0, 4.0, 7.0) + drift(vec3(0.0, 0.16, 0.11), T)) * noise(P * vec3(3.0, 1.7, 3.0) - drift(vec3(0.07, 0.10, 0.0), T)) * 2.2;
+  float bark = 1.0 - abs(2.0 * noise(P * vec3(26.0, 6.5, 26.0) + drift(vec3(0.0, 0.0, 0.05), T)) - 1.0);
   float fine = f.r - f.g; fine *= 1.0 + swell.x * fine * fine / (fine * fine + 4e-6);        // what is no more than the scan's own noise is not made stronger
-  float z = f.g + fine - swell.z * big - swell.y * bark * (0.55 + 0.45 * sin(T * 0.5 + 9.0 * P.x + 4.0 * P.y));
+  float z = f.g + fine - swell.z * big - swell.y * bark * (0.55 + 0.45 * sin(T * turns(0.5) + 9.0 * P.x + 4.0 * P.y));
   o = vec4(z, f.b, big, 0.0);
 }"""
 
@@ -259,13 +260,13 @@ void main(){
   vec2 px = vec2(gl_FragCoord.x, rows - gl_FragCoord.y) * reach; float here = texture(shape, at(px)).g;
   if (here < 0.004) { o = vec4(0.0); return; }
   vec3 p = spot(px), n = facing(px, 1.5 * lens.w), v = normalize(-p), q = p - middle;
-  float bend = (noise(p * 3.0 + vec3(0.0, T * 0.06, 0.0)) - 0.5) * 0.8;
+  float bend = (noise(p * 3.0 + drift(vec3(0.0, 0.06, 0.0), T)) - 0.5) * 0.8;
   float x = dot(q, axis) / band.x + bend - band.y, w = clamp(fwidth(x), 0.0, 1.0);
   if (w > 0.45) w = 0.45;
   float d = abs(fract(x) - 0.5) * 2.0, on = smoothstep(1.0 - band.z - 0.03 - w, 1.0 - band.z + 0.03 + w, d);      // crisp, and more than half of it dark
   float y = (q.z * 1.0) / (band.x * 0.42), wy = clamp(fwidth(y), 1e-4, 0.5), line = smoothstep(0.09 + wy, 0.05, abs(fract(y) - 0.5)) * (1.0 - smoothstep(0.25, 0.5, wy)) * band.w;
-  float round_ = 0.20 + 0.80 * pow(max(dot(n, v), 0.0), 1.4), side = 0.50 + 0.50 * dot(n, normalize(vec3(0.9 * sin(T * 0.23), -0.6, -0.4)));
-  float h = hue.x + hue.y * (0.05 * sin(2.4 * floor(x + 0.5)) + 0.10 * q.y);
+  float round_ = 0.20 + 0.80 * pow(max(dot(n, v), 0.0), 1.4), side = 0.50 + 0.50 * dot(n, normalize(vec3(0.9 * sin(T * turns(0.23)), -0.6, -0.4)));
+  float h = hue.x + hue.y * (0.05 * sin(2.4 * floor(x + band.y + 0.5)) + 0.10 * q.y);
   vec3 a = mix(pure(h), vec3(1.0, 0.85, 0.6), 0.06);
   vec3 c = a * on * (0.60 + 0.40 * smoothstep(1.0 - band.z, 1.0, d)) * 1.35 + a * line * (1.0 - on) * 0.16;
   c *= round_ * (0.25 + 1.15 * side * side) * (0.85 + 0.45 * hue.w);
@@ -290,7 +291,7 @@ void main(){
   vec3 p = spot(c), up = facing(c, max(0.22 * grow.x, lens.w));
   up = normalize(up + 0.45 * (vec3(hash(own + 3.1), hash(own + 5.7), hash(own + 9.2)) - 0.5));
   float wide = 0.58 * grow.x * p.z / lens.x * mix(0.7, 1.0, min(n / 30.0, 1.0)) * (0.66 + 0.55 * hash(own + 33.0));
-  float swell = 0.5 + 0.5 * sin(9.0 * p.x + 6.0 * p.y - grow.z * 0.9 + 6.28 * 0.25 * hash(own + 1.7));
+  float swell = 0.5 + 0.5 * sin(9.0 * p.x + 6.0 * p.y - grow.z * turns(0.9) + 6.28 * 0.25 * hash(own + 1.7));
   float own_ = hash(own + 13.0), tall = 0.40 + 1.55 * own_ * own_ + 0.65 * swell + 0.55 * grow.w;
   for (int i = 0; i < 2; i++) tall += 0.10 * rings[i].y * exp(-pow((length(p - middle) - rings[i].x) / 0.08, 2.0));
   base = vec4(p, wide); stand = vec4(up, wide * tall * grow.y);
@@ -301,7 +302,7 @@ out vec4 o; uniform vec3 ember; uniform float reach;
 void main(){                                                                  // between the crystals the surface itself glows a little
   vec2 px = vec2(gl_FragCoord.x, rows - gl_FragCoord.y) * reach; float here = texture(shape, at(px)).g;
   if (here < 0.004) { o = vec4(0.0); return; }
-  float f = noise(spot(px) * vec3(40.0, 22.0, 40.0) + vec3(0.0, T * 0.25, 0.0));
+  float f = noise(spot(px) * vec3(40.0, 22.0, 40.0) + drift(vec3(0.0, 0.25, 0.0), T));
   o = vec4(tamed(ember * (0.08 + 0.70 * f * f)) * here, 1.0);
 }"""
 
@@ -442,7 +443,7 @@ class Forms:
         ctx, back = self.ctx, _bound(self.ctx)
         ctx.disable(self.mgl.BLEND)
         rows, cols = f.data.shape[:2]
-        common = dict(lens=(f.focal, *f.centre, f.step), cells=(float(cols), float(rows)), T=s["T"], middle=s["middle"], rings=np.array(s["rings"], float), reach=f.size[0] / size[0], rows=float(size[1]))
+        common = dict(lens=(f.focal, *f.centre, f.step), cells=(float(cols), float(rows)), T=s["T"], loop_=getattr(s["T"], "loop", 0.0), middle=s["middle"], rings=np.array(s["rings"], float), reach=f.size[0] / size[0], rows=float(size[1]))
         shape = self._target("shape", (cols, rows), (("f4", 4),))
         self.texture(f).use(0)
         self._run("shape", shape[1], (cols, rows), form=0, swell=s["swell"][kind], **common)
@@ -478,9 +479,9 @@ def settings(v, f, t, phase, beat, calm=False):
     k = CALM if calm else 1.0
     bass, level = k * beat["bass"], k * beat["level"]
     push = v["room_depth"] / 0.09
-    a = t * 0.33
+    a = t * _time.rate(t, 0.33)
     # the lamp goes round the thing, just before it: always from the side, so that it grazes the surface and never flattens it
-    side, up, near = wide * 0.75 + 0.17, high * 0.65 + 0.17, 0.10 + 0.03 * math.sin(a * 0.53)
+    side, up, near = wide * 0.75 + 0.17, high * 0.65 + 0.17, 0.10 + 0.03 * math.sin(t * _time.rate(t, 0.33 * 0.53))
     lamp = np.array([x + side * math.sin(a), y - up * math.cos(a), front - near])
     other = np.array([x - 1.1 * side * math.sin(a + 0.4), y + up * math.cos(a + 0.4), front - 0.20])
     h = v["room_hue"]
@@ -488,9 +489,9 @@ def settings(v, f, t, phase, beat, calm=False):
     if h > 0.004:
         warm, cold, ember = 0.22 + 0.78 * _colour(h), 0.12 + 0.88 * _colour(h + 0.5 * v["room_range"]), 0.05 + 0.95 * _colour(h + 0.12)
     power = 0.95 * v["room_strength"] * (0.85 + 0.40 * level)
-    breath = 0.5 + 0.5 * math.sin(t * 0.55)
+    breath = 0.5 + 0.5 * math.sin(t * _time.rate(t, 0.55))
     cell = min(max(1.95 * v["room_size"], f.size[0] / (SEEDS[0] - 2), f.size[1] / (SEEDS[1] - 2)), 420.0)
-    axis = np.array([0.35 * math.sin(t * 0.09), -0.45, -0.85])
+    axis = np.array([0.35 * math.sin(t * _time.rate(t, 0.09)), -0.45, -0.85])
     rings = sorted(((r * 0.45, k * s * math.exp(-1.8 * r)) for r, s in beat["rings"] if s > 0), key=lambda q: -q[1])[:2]
     rings = [(*q, 0.0, 0.0) for q in rings + [(9.0, 0.0)] * (2 - len(rings))]
     return dict(T=t, middle=(x, y, 1.0), rings=rings, lamps=[lamp, other], lights=dict(lamp=[warm * power * 0.60, cold * power * v["room_light2"] * 0.06], waves=[warm, cold], crystals=[warm * power, cold * power * v["room_light2"] * 0.9]),

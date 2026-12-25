@@ -191,7 +191,9 @@ It is optional. Without it the co-pilot uses its own ideas and everything else w
 - **The Assistant's Local model tool refuses a launch, a stop or the tempo.** It only prepares NEXT. Press GO
   yourself, or choose Claude Code or Antigravity as the tool for those.
 - **I want another model.** `.\entheoloom model --model NAME`, then start with `.\entheoloom --local-model NAME`. Only
-  the default has been measured here.
+  the default has been tried in shows here. `.\entheoloom model --list` shows the others that were measured, with size, licence
+  and result; `--pick NAME` fetches one, and `--use NAME` makes it the one that is asked from the next start (`--use default`
+  goes back). Close Stage before `--use`.
 - **To remove it:** `ollama rm hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M`.
 - **The Assistant with the tool "Local model" answers "Holding" and does nothing, or changes the wrong thing.** That
   happens for about one request in three with a model this small. Say it with the words the panel uses ("the 3D
@@ -263,3 +265,19 @@ line when the frame time stays above 20 ms for a few seconds.
   choose the best performance power mode. Nothing in the show needs changing.
 - **Recording costs time too.** Stop a recording, or pick a lower quality in its settings, if frames drop while
   recording.
+
+## `entheoloom ctl` does not do what I ask
+
+- **"EntheoLoom is not running" (exit 3).** Start the show with `entheoloom`. If it was started with `--state FOLDER`, give ctl
+  the same option.
+- **"ctl does not have the panel's key" (exit 4).** `entheoloom` keeps it for ctl while the show runs; `python -m stage` does
+  not. Set `ENTHEOLOOM_TOKEN` to the part after `k=` in the panel address.
+- **It refuses (exit 2).** ctl may only touch PREVIEW and NEXT until you add `--allow-live` (GO and live edits), `--allow-safety`
+  (blackout and freeze), `--allow-camera` or `--allow-mapping`. The message names the one that is missing.
+- **"ctl only reaches a Stage on this computer".** Run it on the computer that plays the show, for example
+  `ssh stage-pc entheoloom ctl state`.
+
+## A clip will not play in Lean Mode
+
+`.\entheoloom lean status` lists what Lean Mode reduces or switches off and names every clip and 3D model that has to be baked
+first, with the reason. It only looks. `.\entheoloom lean check --pack DIR` checks a pack before you travel.

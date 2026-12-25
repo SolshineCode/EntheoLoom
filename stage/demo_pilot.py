@@ -504,6 +504,12 @@ def build_parser():
     return ap
 
 
+def pilot_model(o, state_dir=None):
+    """--model, else the one `entheoloom model --use NAME` chose, else the default."""
+    from . import localmodel as lm
+    return o.model or lm.chosen_model(state_dir)
+
+
 def parse_args(argv):
     return build_parser().parse_args(argv)
 
@@ -640,7 +646,7 @@ def run_demo(o):
         _err(f"{len(names)} clips do not fit {o.layers} layers of 8 columns: use fewer clips or --layers")
         return 2
     from . import localmodel as lm
-    model = o.model or lm.DEFAULT_MODEL
+    model = pilot_model(o)
     try:
         asker = OllamaAsk(model)
         if not asker.plan.allowed:

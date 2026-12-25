@@ -359,6 +359,7 @@ which. JSON bodies are capped at 256 KB; a POST carries at most 64 commands.
 | `GET /api/recordings` | `{"recordings": [{name, bytes, mb, secs, mtime}]}`: the last 20 recordings, newest first (see "Recording a performance") |
 | `GET /api/isf` | `{"folder": "isf", "shaders": [{name, label, kind, credit, controls, state, reason?, ms?}], "issues": [{name, file, reason}]}`: the ISF shaders of the library (see "ISF shaders"); `state` is ready, checking, failed or unchecked |
 | `GET /api/models` | `{"models": [{id, name, size}]}`: the 3D model clips, `.glb` files in `<library>/models` (see "3D model clips") |
+| `GET /api/loopsets` | `{"sets": [stage.loopsets, each with missing], "scenes": [{id, title, beats, tags}]}`: sets of loops, and the scenes that can be harvested |
 | `GET /api/sources[?cameras=1]` | `{"sources": [{id, name, kind, size: [w, h], ok, reason?}]}`: live video inputs (see "Live sources") |
 
 ### `stage/panel/` (browser, no build step)
@@ -877,8 +878,8 @@ Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source
   (`deck_select`, wrapping), `T` tap, `R` resync, `H` the key list (held, or toggled by a quick tap). `Ctrl+R` is still
   record. Only a plain press counts (no repeat, release, Ctrl, Alt or Super); `Esc` and everything else do nothing.
 - **Blackout** is one state in the engine: `{"cmd": "blackout", "op": "toggle" | "on" | "off"}`. A press on a lit master stores it and
-  sets master to 0; the next press restores the stored value; a master lit by other means forgets the stored value (so the
-  next press blacks out again); a press on a master that is at 0 already is a blackout as well
+  sets master to 0; the next press restores the stored value; a master moved by other means during a blackout (a fader,
+  MIDI, a script, an undo) becomes the stored value and the wall stays dark: only the blackout command ends a blackout; a press on a master that is at 0 already is a blackout as well
   (so that the calibration aids go dark too): the next press ends it and leaves the master at 0, so a
   press never raises a dark master that has nothing stored. A picture held by FREEZE is not shown in a blackout, nor is
   anything else: what is switched on for the operator comes back with the end of it. MIDI's blackout action, the keys
@@ -2725,7 +2726,8 @@ untested there.
   new lens, else the free fit when its leave-one-out error is under half the lens fit's (keystone is on). The gating
   number is the leave-one-out error, never the RMS.
 - **What a fit says about itself.** `lens_sure` (the lens is kept for later objects only when the points' depth
-  share is at least 0.2 and the focal length's standard error at most 15 %); "this face can be read two ways" (a
+  share is at least 0.2, the focal length's standard error at most 15 %, and more than one point is off the face the
+  others share); "this face can be read two ways" (a
   flat point set is refined from its mirrored reading too; the lower error wins and a near tie warns);
   "keystone seems to be on"; "the lens seems to have changed"; a point behind the projector is refused.
 - **The camera, `stage/render/models.py`.** `pose_view(p, size, points)` turns P into `mv` (GL axes) and `proj`
@@ -3773,6 +3775,30 @@ over LAN, while leaving standard mode unchanged when Lean Mode is OFF:
   `entheoloom lean-pack` / `entheoloom pack`). See [`docs/LEAN_BAKE.md`](../docs/LEAN_BAKE.md).
 - Unified user guide & target verification status: [`docs/LEAN_MODE.md`](../docs/LEAN_MODE.md).
 
+## Captured scenes, sets of loops, harvesting (2026-12-23)
+
+What it is for: [docs/CAPTURED_SCENES.md](../docs/CAPTURED_SCENES.md).
+
+| Part | What it does |
+|---|---|
+| `stage/mapping/looptime.py` | the closing clock: `State.loop` seconds, 0 in a show, where nothing changes; speeds snap to whole turns, drifts become circles |
+| `stage/bake/scene.py`, `beatgrid.py` | draws a look full screen, supersampled, from an exact made-up beat; no surface, no measured room |
+| `stage/bake/harvest.py` | the list of scenes, their sizes and parts, and the set made of the small ones |
+| `stage/bake/flashes.py` | measures flashing while the pictures go by |
+| `stage/bake/runner.py` `render_scene(keep, seconds)` | draws a long scene in pieces; `Unfinished` means call again |
+| `stage/loopsets.py` | `<library>/sets/<id>.json`: clips, blend, opacity and what each layer listens to |
+| `stage/bake/job.py` | a harvest from inside Stage: another process at low priority, one at a time |
+| `tools/starter_group.py` | the starter pack's further groups: checks, zips, checksums, manifest; uploads nothing |
+
+Commands: `"loopset"` `{id, column?, launch?}` becomes ordinary commands on the sender's thread (`engine._submit_loopset`), so each is checked, logged and undone like one
+sent by hand; `column` left out means the first one empty on the layers it needs. `"bake"` `{op: "harvest", scene, size?, bpm?, beats?, anyway?}` and `op: cancel`; the live
+packet's `bake` says how it goes. A harvest is refused in Lean Mode, and while a show performs unless `anyway` is true.
+
+Starter pack: the manifest's `groups` are fetched only when asked for (`POST /api/library/starter/start {groups, base}`). `clips` is unchanged, so older versions work on.
+
+Tests: `test_stage_loop_time.py`, `test_stage_loopsets.py`, `test_stage_bake_pieces.py`, `test_stage_bake_scene_gl.py`, `test_stage_harvest_job.py`, `test_stage_loops_panel.py`,
+`tests/entheoloom/test_starter.py`, `test_starter_group.py`.
+
 ## Measuring a wall: `stage/rig` (2026-12-22)
 
 A program of its own (`python -m stage.rig`, `entheoloom rig`). Stage imports it only when a person starts a wall scan (next
@@ -3923,6 +3949,33 @@ normal launch. The first rule takes five taps: figure, thing, act, moment, wall.
 ![On a tablet](../docs/img/figures_tablet.jpg)
 
 *Real pictures of the tab, in the made-up room (`tools/figures_tab.py`).*
+## Room scenes (`stage/scenes/`, 2026-12-23, steps a to c of four)
+
+What is on the wall now, kept by ROLE instead of by place, and put onto any other mapping. "Scene" alone also means a scene of figures, so the panel says **Room scene**. No AI in it.
+
+- **Kept** (`pack.capture`): the main picture (what of the program picture was `seen`, what of it is `safe` and has to be seen anywhere, how `wide` a square of it was), the styles of the other surfaces by kind
+  (`things.KINDS`: wall, cloth, ceiling, leaf, plant, pot, ledge, thing), the layers and clips that play with all their controls, effects and drivers, the Room look and the fairies, the tempo. Never corners, cuts, masks, grids or
+  measurements, and nothing that belongs to a room's material (role, inset, border, extra light, feather).
+- **Fitted** (`pack.fit`, no engine, no graphics card): the main surface is the largest one that is really seen, less what lies in front of it; one of the kind the scene was made for counts four times. The safe part of the picture
+  is seen whole wherever the surface allows it, in its own proportions if they fit; how far it was stretched is said, and controls named in a layer's `proportion` (such as `gen/wide`) make up for it. A surface never shows more than the
+  whole picture (`source.rect`). Other surfaces take their kind's styles in turn, or those of the nearest kind; what is missing on either side is said in plain sentences.
+- **Put on** (`desk.py`): command `scene_pack` `{op, ...}`: `save {name, private?, proportion?}`, `put {id, main?, unit?}`, `back`, `rename {id, name}`, `remove {id}`. The clips go into a column of the deck "Room scenes", on layers of
+  its own on top (`model.scene_put`, one undo step), so nothing in the grid is replaced. Fitting runs beside the show; if the mapping changed meanwhile, nothing happens. The tempo is set only while nothing else sets it. Master and
+  BLACKOUT are never touched. Not while the Full show plays.
+- **Back to before**: mapping, grid, Room look, what played (from its beginning) and the tempo, in one step, and one sentence says what came back. Kept in `<state>/scenes/before/`, the newest ten; the oldest of them is never dropped,
+  so whoever tries twenty scenes still comes back to where the evening began.
+- `GET /api/scenes?rev=` lists them; the live packet's `scenes` says which is on, how many ways back there are, and the sentences.
+- **A look before** (`look {id, main?}`, `picture.py`): the program picture of the evening the scene was saved, on the shapes of this room, worked out beside the show without the graphics card and never on the projector. The Room look and
+  figures are not in it. It follows the mapping while somebody looks. The Library's section **Room scenes** (`room_scenes.js`) shows it with the sentences and up to six surfaces to choose as the main one.
+- **As one file** (`files.py`, `.roomscene`, a zip): scene.json, still.jpg, files.json, CREDITS.txt and the loops, 3D models and shaders with their pictures that the scene needs, each with its checksum and credit. `take()` reads one with care:
+  names, kinds, counts, sizes and checksums; nothing in it is run, a shader goes through `stage.isf` like any other. Files go into folders of their own, and where a name is taken the scene asks for the new one, so nobody's file is replaced.
+- **Private** is what nobody has said anything else about: a scene when it is saved or taken in, and a file without a known licence. `files.export` is the ONE place where a scene leaves the program, and it refuses while the scene or one file is
+  private. A person lifts the mark of the scene (`share`) and of each file (`mark`), each after a question. The mark of a file goes by its contents (`<state>/scenes/marks.json`), so it holds in any scene and under any name, and a file that was
+  changed afterwards is private again. Agents get the names and the marks, never pictures or files (`GET /api/scenes/picture.jpg`, `/api/scenes/file`, `POST /api/scenes/import` want the panel).
+- Recording a private scene is allowed; `<video>.private.txt` beside the video says what it is. A clip in the deck "Room scenes" that nobody remembers putting there counts as private.
+
+Still to come: (d) agents, the Figures tab, a guide. Only the main output. A saved scene does not carry its files until it is exported: on another computer what is missing stays dark, and is named.
+
 ## Live hands (`stage/livehands/`, 2026-12-23)
 
 A person's two hands, seen by a camera, move the hands that `stage/mapping/hands.py` draws. User's guide: `docs/LIVE_HANDS.md`. Package map: the docstring of
@@ -3934,8 +3987,12 @@ thread takes it: `track.Tracker` finds up to two hands (21 points each, in space
 render thread. The render thread calls `LiveHands.frame(dt)` once a frame, which eases between readings, and `Hands.live` asks
 `LiveHands.live(n)`. `drive.py` is the only file that knows the 25 numbers, `arm` and `whole` of "THE ONE WAY IN" in `stage/mapping/hands.py`.
 
-**The networks.** `hand_landmarker.task` holds two TFLite networks. OpenCV's `dnn` runs both, so `mediapipe` is needed only for `tools/eval/livehands_compare.py`. The palm network
-runs while fewer than two hands are followed, at most every 0.35 s when one is; a followed hand's square comes from its points in the picture before. On a slow computer (two hands
+**A process of its own.** `apart.Apart` starts `python -m stage.livehands.apart` when the camera goes on and ends it when it goes off; it does all the work on a picture (`desk.look`) and sends
+back finished numbers. The picture lies in shared memory. Inside Stage the same work halved the frame rate (58 to 26). If the process dies it is started again, once; it ends with Stage.
+
+**The networks.** `hand_landmarker.task` holds two TFLite networks. Over there `track.Quick` runs them with the package `mediapipe` where it is installed (39 ms for two hands on one core), else
+`track.Tracker` with OpenCV's `dnn` (about 110 ms on two, both hands at once, one thread each). The setup file brings only OpenCV. With OpenCV the palm network runs while fewer than two hands are
+followed, at most every 0.35 s when one is; a followed hand's square comes from its points in the picture before. Where hands are not looked at in pairs (two
 over 40 ms) the hands are taken in turns, one a picture, so that every reading is fresh. The file is pinned by size and SHA-256 in `model.py` and `installer/windows/pins.json` (a test keeps them equal).
 
 **Retargeting.** Directions of bones, not places: Gauss-Newton over 17 numbers (15 joints, spread, opposition) with a warm start from the last picture; a touching pair of tips adds the
@@ -3945,7 +4002,7 @@ a forearm for which the wrist bends little.
 **Gestures.** `gesture.fits` gives each shape the value of its worst part; a shape needs 0.64 and 0.15 more than the next one, else it is `unsure`, which never starts anything.
 `check.Check` is the guided series; `signs.References.learn` takes a person's own open hand, fist and touches from it, and refuses what makes no sense.
 
-**The command** `livehands`: {on, camera, mode: free|follow|mudra, mirror, follow: both|left|right, smoothing, reach, push_casts, mudra, trigger: {gesture, hand, do:
+**The command** `livehands`: {on, camera, mode: free|follow|mudra, mirror, follow: both|left|right, smoothing, reach, push_casts, forecast, mudra, trigger: {gesture, hand, do:
 column|next|look|cast|none, column, transition, look, to}, record: name|false, play: name|"", delete, ask, check: start|short|stop, reference: use|forget}. Checked whole before anything changes.
 `on: true` and `camera` only from the panel or the keyboard. Anybody else (an agent, the Assistant, a script that does not say who it is) gets only on: false, mode, mudra, trigger, record, play and
 ask (`desk._may`): nothing that takes the hands away while a person's hands hold them, no camera off while a hand is in the picture, nothing a person has set, recorded or is recording. Settings keep everything but `on`. The live packet's `livehands` is words and numbers. A trigger's commands are submitted with

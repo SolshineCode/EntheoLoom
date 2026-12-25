@@ -21,6 +21,7 @@ When Lean Mode is **OFF** (`--lean off`, or `--lean auto` on capable hardware), 
 
 ## Deep-Dive Guides
 
+- **Projection mapping on the tablet itself (touch, camera scan, speed test, tablet zip):** [`docs/LEAN_MAPPING.md`](LEAN_MAPPING.md) (not run on the target yet)
 - **Core profile, budgets, capability gate & OpenGL 4.3 audit:** [`docs/LEAN_CORE.md`](LEAN_CORE.md)
 - **Headless launch, QR pairing, token security & phone control surface:** [`docs/LEAN_PHONE.md`](LEAN_PHONE.md)
 - **Offline baking, `.glb` mesh decimation & Lean Pack bundler:** [`docs/LEAN_BAKE.md`](LEAN_BAKE.md)
@@ -141,6 +142,9 @@ What this single command does:
 | `entheoloom bake decimate IN.glb OUT.glb` | Pure-NumPy `.glb` mesh decimation + Pillow embedded texture resize (keeping skin UVs). |
 | `entheoloom pack --out DIR [options]` | Alias for `entheoloom lean-pack`: bundle clips, decimated models, shows, and credits with manifest + SHA-256 checksums. |
 | `entheoloom bake verify-pack DIR` | Verify every file size, path safety, SHA-256 digest, and budget in a Lean Pack. |
+| `entheoloom lean-pack verify DIR` | The same check under the other name. |
+| `entheoloom lean status [--preset NAME] [--library DIR] [--json]` | Look only: the saved Lean setting, the preset's limits, every feature as ON, DEGRADED or OFF with the reason, and each clip and 3D model as `live-ok`, `baked-only` or unavailable. |
+| `entheoloom lean check [--preset NAME] [--library DIR \| --pack DIR] [--json]` | The same as a yes or no: it exits 1 when something must be baked first or a pack is damaged. Run it on a pack before you travel. |
 
 ---
 
@@ -153,6 +157,7 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **Output flash limiter** | unchanged | `live-ok` | Lean never switches it on or off: it stays the performer's opt-in switch (off by default). When on, Lean never weakens it and keeps its floating-point measurement targets. |
 | **Hap / baked video loops** (<= 480p, within clip VRAM cap) | **ON** | `live-ok` | Up to `3` active layers, `224 MB` texture cache cap (`RGBA8` working targets). |
 | **Output resolution & frame rate** | **DEGRADED** | `live-ok` | Capped to `854x480` at `30 fps` (or `--fps-cap 24`). |
+| **Projection mapping** | **ON** | `live-ok` | Surfaces are drawn within `960x540` and stretched once; looks, layers and that size are turned down before pictures come late, the mapping never ([LEAN_MAPPING.md](LEAN_MAPPING.md)). **Verified on Venue 11 Pro (`1280x720` Mini-HDMI):** holds `29.3–29.4 fps` up to 3 loops + 4 flat surfaces + simple room look. |
 | **Cheap single-pass post-FX** (color/key/hue/etc.) | **DEGRADED** (`cheap-only`) | `live-ok` | Max `2` effects per owner; multi-pass & feedback effects blocked. |
 | **3D `.glb` models & skins** | **DEGRADED** (`single-pass`) | `live-ok` | Single-pass shading (aura shells & model bloom off); `<= 50,000` triangles (auto-decimated via pure NumPy), `<= 1024 px` textures, `150,000` draw-triangle cap, background corridor search off. |
 | **Basic transitions** (`cut`, `fade`, `iris`, `aperture`) | **ON** | `live-ok` | Run live normally. |
@@ -167,7 +172,7 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **MSAA** | **OFF** | `unavailable` | Stage uses `samples=0`; kept `0` in Lean Mode. |
 | **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs, Spout output** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. |
 | **Live hands** | **OFF** | `unavailable` | Not made at all in Lean Mode: no camera, no model file, no networks. A Lean Pack holds clips and models only; the view says "Live hands needs the full program". |
-| **Microphone & webcam access** | **OFF (strictly blocked by default)** | `unavailable` | Webcams are never opened in Lean Mode. Microphones/line-in are blocked by default (saved mic inputs are sanitized to `none`); pass `--allow-audio-input` explicitly to enable external USB DJ mixer line-in. |
+| **Microphone & webcam access** | **OFF (strictly blocked by default)** | `unavailable` | The camera is never opened in Lean Mode, unless you allow it for mapping: per session, with a notice, off again by itself ([LEAN_MAPPING.md](LEAN_MAPPING.md)). Microphones/line-in are blocked by default (saved mic inputs are sanitized to `none`); pass `--allow-audio-input` explicitly to enable external USB DJ mixer line-in. |
 
 ---
 
@@ -185,4 +190,4 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | Dell Venue 11 Pro 7130 live 3-layer 720p HAP soak (6 min + 15s crossfades + Flash Limiter + 4 Hz phone poll) | `30.24–30.36 FPS` mean (`29.7–29.9` p05, `28.5` min), `34.0 ms` mean p95 frame time, `2.9%` steady / `6.2%` crossfade 4-thread CPU, `210.9 / 224 MB` VRAM cache, `0` API errors; live WASAPI loopback + 3 active 720p HAP layers verified at `30.00 FPS` (`audio_level_mean=0.804`) | **Verified on physical Venue 11 Pro 7130** (headless hidden GL window; Mini-HDMI fullscreen still **UNTESTED ON THE TARGET**) |
 | Whole-process RSS under `< 1.2 GB` on 4 GB Windows 10 shared RAM | `386–388 MB` steady Stage `python.exe` RSS (`545 MB` transient clip-preload peak, zero leak over 6 min), `1,680–1,741 MB` mean system Free RAM (`1,583 MB` min) | **Verified on physical Venue 11 Pro 7130** |
 | Haswell-Y (`i5-4210Y`) thermal throttling under 6-min 3-layer live load | `1,500 MHz` locked across 21/22 samples (`0` throttled samples via Win10 `CallNtPowerInformation`) | **Verified on physical Venue 11 Pro 7130** (with AC power + ThrottleStop `-40 mV` / `PL1=10W`) |
-| Real phone camera QR scan, phone hotspot / Windows Firewall, Mini-HDMI fullscreen, mobile Safari/Chrome touch ergonomics | Localhost `/?phone=1&k=<token>` cookie auth (`200 OK`), static security, and Node logic tests verified; field Wi-Fi/hotspot & HDMI output pending | **UNTESTED ON THE TARGET** |
+| Real phone camera QR scan, phone hotspot / Windows Firewall, finger mapping ergonomics (`touchmap.js`), tablet camera room scan | Localhost `/?phone=1&k=<token>` cookie auth (`200 OK`), static security, and Node logic tests verified; `1280x720` Mini-HDMI projection mapping speed test verified (`29.3–29.4 fps` up to 3 loops + `room`); field Wi-Fi/hotspot, touch mapping, and camera scan pending | **UNTESTED ON THE TARGET** |

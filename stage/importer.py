@@ -143,6 +143,15 @@ def parse_closure(text):
     return text
 
 
+def parse_neon(text):
+    """A picture as neon: still or run; None = off. ValueError for anything else."""
+    if text is None or text in ("", "off"):
+        return None
+    if text not in ("still", "run"):
+        raise ValueError("neon must be still, run or off")
+    return text
+
+
 def _clip_names(lines):
     """The clip names in the ingest tool's output. A clip line starts at column 0 with its name; indented lines (vision and
     tempo detail) and `label: ...` lines (note:, error:, cut-out:) are not clips."""
@@ -158,10 +167,11 @@ def _clip_names(lines):
 
 
 class _Job:
-    def __init__(self, jid, filename, name, tags, beats, bpm, closure, origin=None, credit="", vision="off", confirm=False, keep_bpm=False):
+    def __init__(self, jid, filename, name, tags, beats, bpm, closure, origin=None, credit="", vision="off", confirm=False, keep_bpm=False, neon=None):
         self.id, self.filename, self.name = jid, filename, name
         self.tags, self.beats, self.bpm, self.closure = tags, beats, bpm, closure
         self.origin, self.credit, self.vision, self.confirm, self.keep_bpm = origin, credit, vision, confirm, keep_bpm
+        self.neon = neon
         self.bpm_given = True            # False: none was typed, so ingest reads the tempo from the picture
         self.state, self.clips, self.lines, self.error = "uploading", [], [], None
         self.path = None
@@ -217,7 +227,7 @@ class Importer:
 
     # ------------------------------------------------------------------ jobs
     def begin(self, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None,
-              vision_events=None, confirm_external=None, keep_bpm=None):
+              vision_events=None, confirm_external=None, keep_bpm=None, neon=None):
         """Register an upload in progress and return its job id. Raises QueueFull and ValueError."""
         filename = clean_filename(filename)
         if extension_of(filename) is None:
@@ -226,11 +236,14 @@ class Importer:
                  parse_origin(origin), clean_credit(credit), parse_vision(vision_events))
         if clean[-1] in ("agy", "both") and not _truthy(confirm_external):
             raise ValueError("vision events with agy send the frames outside this computer: confirm_external is required")
+        neon = parse_neon(neon)
+        if neon and extension_of(filename) not in IMAGE_EXTS:
+            raise ValueError("neon is made from a picture, not from a video")
         with self._cond:
             waiting = sum(1 for j in self._jobs.values() if j.state in ("uploading", "queued"))
             if waiting >= self.max_waiting:
                 raise QueueFull(f"at most {self.max_waiting} imports may wait")
-            job = _Job(next(self._ids), filename, *clean, confirm=_truthy(confirm_external), keep_bpm=_truthy(keep_bpm))
+            job = _Job(next(self._ids), filename, *clean, confirm=_truthy(confirm_external), keep_bpm=_truthy(keep_bpm), neon=neon)
             job.bpm_given = not (bpm is None or str(bpm).strip() == "")
             self._jobs[job.id] = job
             self._trim()
@@ -258,9 +271,9 @@ class Importer:
                 self._finish(job, "failed")
 
     def add(self, path, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None,
-            vision_events=None, confirm_external=None, keep_bpm=None):
+            vision_events=None, confirm_external=None, keep_bpm=None, neon=None):
         """Queue a file that is already on disk. Returns the job id."""
-        jid = self.begin(filename, name, tags, beats, bpm, closure, origin, credit, vision_events, confirm_external, keep_bpm)
+        jid = self.begin(filename, name, tags, beats, bpm, closure, origin, credit, vision_events, confirm_external, keep_bpm, neon)
         self.queue(jid, path)
         return jid
 
@@ -362,6 +375,8 @@ class Importer:
                 argv.append("--confirm-external")
             if job.keep_bpm:                         # the person's "keep my BPM" box: the key points do not replace the tempo
                 argv.append("--keep-bpm")
+        if job.neon:
+            argv.append(f"--neon={job.neon}")
         if job.credit:
             argv.append(f"--credit={job.credit}")    # glued to its option: a credit starting with '-' stays a value
         return argv

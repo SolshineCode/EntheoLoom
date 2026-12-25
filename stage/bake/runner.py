@@ -8,6 +8,7 @@ OpenGL context (no window opened, preview disabled, output flash limiter off unl
 Tests inject a pure-Python `frame_renderer` (or a fake `Compositor` + `fbo`) and a fake `popen` factory, so no GPU
 and no real ffmpeg binary are required during automated testing.
 """
+import hashlib
 import shutil
 import subprocess
 import time
@@ -169,6 +170,60 @@ class StageCompositorRenderer:
             ctx.release()
 
 
+class Unfinished(Exception):
+    """The time was up. What is drawn is kept; the same call goes on from there."""
+
+
+def _drawn_by():
+    """A short name for the code that draws: pieces drawn before a change to it are not joined with pieces drawn after."""
+    here, h = Path(__file__).resolve().parent, hashlib.sha256()
+    for p in [here / "scene.py", here / "beatgrid.py", here / "casting.py", *sorted((here.parent / "mapping").glob("*.py"))]:
+        h.update(p.read_bytes())
+    return h.hexdigest()[:8]
+
+
+def _without_alpha(f):
+    """The picture's three colours, whole in memory: numpy hands on a view with gaps, and whoever measures, keeps or packs it pays for them each time (0.03 s a picture of 1920 x 1080)."""
+    try:
+        import cv2
+        return cv2.cvtColor(np.ascontiguousarray(f), cv2.COLOR_RGBA2RGB)
+    except ImportError:
+        return np.ascontiguousarray(f[..., :3])
+
+
+def render_scene(library_root, models_dir=None, keep=None, seconds=None):
+    """The renderer for recipes of kind "scene": the live looks themselves, full screen, without any mapping (stage.bake.scene).
+    keep: a folder for the finished pictures, so that a long scene can be drawn in pieces of `seconds`; it is emptied when the clip is done."""
+    def run(rec, size, fps, frames):
+        if keep is None:
+            yield from draw(rec, size, fps, frames)
+            return
+        at = Path(keep) / f"{rec.recipe_key()[:20]}-{_drawn_by()}"
+        at.mkdir(parents=True, exist_ok=True)
+        path = lambda i: at / f"{i:05d}.npy"      # noqa: E731                not packed: packing took longer than drawing
+        have = next((i for i in range(frames) if not path(i).is_file()), frames)
+        end = time.monotonic() + (1e9 if seconds is None else seconds)
+        if have < frames:
+            for i, f in enumerate(draw(rec, size, fps, frames, have), have):
+                np.save(at / "part.npy", f if f.shape[2] == 4 and rec.alpha else np.ascontiguousarray(f[..., :3]))      # (in one go: a view would be written bit by bit)
+                (at / "part.npy").replace(path(i))
+                if time.monotonic() >= end and i + 1 < frames:
+                    raise Unfinished(f"{i + 1} of {frames} pictures")
+            if seconds is not None and end - time.monotonic() < 0.7 * seconds:      # packing them into the film takes a while too: that begins with the next call
+                raise Unfinished(f"all {frames} pictures, not packed yet")
+        for i in range(frames):
+            yield np.load(path(i))
+        shutil.rmtree(at, ignore_errors=True)
+
+    def draw(rec, size, fps, frames, start=0):
+        s = _rec.scene_of(rec.params, rec.beats, rec.bpm)
+        if s.count(fps) != frames:
+            raise ValueError("the recipe and the scene count different frames")
+        for f in s.frames(size, fps, models_dir or Path(library_root) / "models", start=start):
+            yield f if rec.alpha else _without_alpha(f)
+    return run
+
+
 def _resolve_ffmpeg(ffmpeg: Optional[str], has_hap: Optional[bool]) -> Tuple[str, bool]:
     if ffmpeg is not None and has_hap is not None:
         return ffmpeg, bool(has_hap)
@@ -203,7 +258,7 @@ def bake_one(
     frames = rec.frames()
     want_alpha = codec == "hap_alpha"
 
-    renderer = frame_renderer if frame_renderer is not None else StageCompositorRenderer(lib_root, flash_limit=flash_limit)
+    renderer = frame_renderer if frame_renderer is not None else render_scene(lib_root) if rec.kind == "scene" else StageCompositorRenderer(lib_root, flash_limit=flash_limit)
     slug = _lk_lib.unique_slug(lib_root, rec.slug_base())
     paths = _lk_lib.clip_paths(lib_root, slug, _lk_enc.codec_ext(codec))
     try:

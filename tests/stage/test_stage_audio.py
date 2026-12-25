@@ -1104,3 +1104,138 @@ def test_the_default_capture_counts_glitches_of_a_fake_device(fake_soundcard):
     audio._default_capture(None, stop, feed, 48000, sc=sc)
     assert fed == [512] * 4 and audio.discontinuities() == n0 + 4 and fake_soundcard == []
     assert opened["numframes"] == 512 and opened["blocksize"] == 512         # the device buffer is as it was
+
+
+# ---------------------------------------------------------------- a recording never waits for the analysis
+class _SlowAnalyzer:
+    sample_rate = 48000
+
+    def __init__(self, takes=0.0):
+        self.takes, self.got, self.gone = takes, [], []
+
+    def feed(self, block):
+        time.sleep(self.takes)
+        self.got.append(np.array(block))
+
+    def skipped(self, n):
+        self.gone.append((sum(map(len, self.got)) + sum(g for _, g in self.gone), n))     # (where in the sound, how much)
+
+
+def _numbered(n, blk=480):
+    return [np.arange(i * blk, (i + 1) * blk, dtype=np.float32)[:, None] for i in range(n)]
+
+
+def test_a_recording_gets_every_block_at_once_however_slow_the_analysis_is():
+    """Half the time of a block went into the analysis, more on a busy computer, and the recording got the block after it: the sound
+    card's buffer (a block or two) ran over meanwhile, and there were holes in what was recorded."""
+    from stage.recorder import TapSource
+    an, took, heard = _SlowAnalyzer(0.1), [], []
+
+    def capture(device, stop, feed, sample_rate):
+        for b in _numbered(40):
+            t = time.perf_counter()
+            feed(b)
+            took.append(time.perf_counter() - t)
+            time.sleep(0.005)
+        stop.wait(5)
+    src = LoopbackSource(an, log=lambda *a: None, capture=capture)
+    tap = TapSource(src)
+    tap.add(lambda b, t: heard.append(b))
+    src.start()
+    end = time.time() + 20
+    while len(heard) < 40 and time.time() < end:
+        time.sleep(0.01)
+    src.stop()
+    tap.close()
+    assert np.array_equal(np.concatenate(heard), np.concatenate(_numbered(40))) and np.median(took) < 0.01
+    x = np.concatenate(an.got)[:, 0]
+    assert (np.diff(x) > 0).all() and x[-1] == 40 * 480 - 1, "it skips what it cannot follow and hears the newest"
+    jumps = np.nonzero(np.diff(x) > 1)[0]
+    assert an.gone and [(int(x[i]) + 1, int(x[i + 1] - x[i]) - 1) for i in jumps] == an.gone, "and is told of each gap in its place"
+
+
+def test_without_a_recording_the_analysis_stays_on_the_capture_thread_and_the_order_holds_when_one_ends():
+    from stage.recorder import TapSource
+    an, who, blocks = _SlowAnalyzer(0.004), [], _numbered(30)
+    real = an.feed
+    an.feed = lambda b: (who.append((threading.current_thread(), len(b))), real(b))
+    src = LoopbackSource(an, log=lambda *a: None)
+    src._apart.lag = 10.0                                             # (a slow computer may skip some: not what this is about)
+    tap, me = TapSource(src), threading.current_thread()
+    src.taps.append(lambda b, t: None)                                # any other listener changes nothing
+    for i, b in enumerate(blocks):
+        if i == 10:
+            tap.add(lambda b, t: None)
+        if i == 20:
+            tap.close()
+        src._feed(b)
+        time.sleep(0.006)
+    src.stop()
+    assert np.array_equal(np.concatenate(an.got), np.concatenate(blocks)), "every block once, in order"
+    assert all(t is me for t, _ in who[:10]) and who[-1][0] is me and any(t is not me for t, _ in who)
+
+
+
+# ---------------------------------------------------------------- sound that was left out is still time that went by
+def _click_track(seconds, bpm=120.0):
+    x, burst = np.zeros(int(seconds * SR)), kick_burst()
+    for k in range(int(seconds * bpm / 60.0)):
+        i = int(k * 60.0 / bpm * SR)
+        x[i:i + burst.size] += burst[:x.size - i]
+    return x
+
+
+def _off_the_click(an, at, bpm=120.0):
+    """How far the beat is from the click track's, in beats, when `at` seconds of it have gone by."""
+    te = an._tempo
+    return ((te.phase(an._on_hops * an._odt) - at * bpm / 60.0) + 0.5) % 1.0 - 0.5
+
+
+@pytest.mark.parametrize("how", ["skipped", "one feed too long", "many small ones"])
+def test_the_beat_stays_on_the_click_when_sound_is_left_out(how):
+    """The tempo's phase counts the samples it was given: 200 ms left out moved the beat by 0.4 of a beat at 120, until the tempo had
+    settled again. A recording on a busy laptop leaves some out, just when somebody films the show."""
+    an, x, i, off, usual = Analyzer(sample_rate=SR, now=lambda: 0.0), _click_track(24), 0, [], []
+    holes = {"skipped": [(12.1, 0.2)], "one feed too long": [(12.1, 0.3)], "many small ones": [(12.0 + 0.31 * k, 0.03) for k in range(20)]}[how]
+    while i < x.size:
+        if holes and i >= holes[0][0] * SR:
+            n = int(holes.pop(0)[1] * SR)
+            if how == "one feed too long":                            # it analyses the newest 100 ms of it
+                before = an.dropped
+                an.feed(x[i:i + n])
+                assert an.dropped - before > 0.15 * SR
+            else:
+                an.skipped(n)
+            i += n
+        an.feed(x[i:i + 480])
+        i += 480
+        if i > 8 * SR:
+            assert an._tempo.bpm == pytest.approx(120.0, rel=0.01), i / SR
+            (usual if i < 12 * SR else off).append(_off_the_click(an, min(i, x.size) / SR))
+    base = float(np.median(usual))
+    assert np.abs(np.array(usual) - base).max() < 0.04 and np.abs(np.array(off) - base).max() < 0.05, (base, np.min(off), np.max(off))
+
+
+def test_what_the_analysis_thread_leaves_out_is_told_in_its_place():
+    import stage.audio as A
+    heard, gate = [], threading.Event()
+
+    class An:
+        sample_rate = 48000
+
+        def feed(self, b):
+            gate.wait(10)
+            heard.append(("feed", len(b)))
+
+        def skipped(self, n):
+            heard.append(("skipped", n))
+    ap = A._Apart(An())                                               # 0.06 s may wait: six blocks
+    ap.put(np.zeros((480, 1), np.float32))
+    end = time.time() + 10
+    while not ap.feeding and time.time() < end:                       # the first is being analysed, and that takes long
+        time.sleep(0.001)
+    for _ in range(16):
+        ap.put(np.zeros((480, 1), np.float32))
+    gate.set()
+    ap.close()
+    assert heard == [("feed", 480), ("skipped", 10 * 480), ("feed", 6 * 480)]

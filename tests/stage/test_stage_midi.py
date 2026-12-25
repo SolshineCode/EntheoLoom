@@ -901,14 +901,11 @@ def test_blackout_follows_the_panel_rules(rig):
     rig.cmd(dict(cmd="set", path="comp/master", value=0.0))
     rig.press(97)                                          # master already dark and nothing stored: a press never raises it
     assert rig.master() == 0.0
-    rig.cmd(dict(cmd="set", path="comp/master", value=0.8))
+    rig.cmd(dict(cmd="set", path="comp/master", value=0.8))    # moved while blacked out: it stays dark
+    assert rig.master() == 0.0 and rig.packet()["blackout"] is True
+    rig.cmd(dict(cmd="set", path="comp/master", value=0.3))
     rig.press(97)
-    assert rig.master() == 0.0
-    rig.cmd(dict(cmd="set", path="comp/master", value=0.3))    # lit by other means while blacked out
-    rig.press(97)
-    assert rig.master() == 0.0                             # a fresh blackout, not a restore to 0.8
-    rig.press(97)
-    assert rig.master() == pytest.approx(0.3)
+    assert rig.master() == pytest.approx(0.3)              # the press restores, to the level set meanwhile, not to 0.8
 
 
 def test_blackout_momentary_restores_on_release(rig):

@@ -555,7 +555,7 @@ class RingSink:
 
 def resample(a, n):
     """Linear-interpolation resample of one block to n samples: drift steering without a splice (no click on tonal
-    material; a 3 % pitch bend for 10 ms is inaudible)."""
+    material; the pitch bends by a few cents at most, see AudioSync)."""
     m = len(a)
     if n == m or m < 2 or n < 1:
         return a
@@ -578,17 +578,70 @@ class AudioSync:
     """Places captured audio blocks on the recording's timeline (sample 0 = t0 on the monotonic clock).
 
     d = (t_arrival - t0) * sr - (pos + n) is how far the stream would be behind real time after this block. Delays
-    only ever add to d, so the minimum of d over a one-second window is the honest clock error; it is steered to zero
-    a few samples per block (device clock drift, ~100 ppm, is corrected long before it adds up to a frame). The first
-    block (and the first one after a fill) is aligned exactly. A device gap (d above `gap` s, or nothing at all for
-    `gap` s, seen by tick) becomes silence."""
+    only ever add to d, so the minimum of d over a one-second window is the honest clock error. A sound card's clock is off
+    by 100 ppm or so: that is steered to zero by `bend` (0.2 percent, 4 cents: nobody hears it) and never by more. What is
+    further out than `jump` s was put in the wrong place and is put right in one step:
+      ahead    a block cannot come before it was heard, so the track IS too long: that much sound is left out at once, over
+               a short crossfade. (A busy computer handed the start over late; the first `hold` s are kept back and placed
+               by the least delayed block, but all of them may be late.)
+      behind   may only be a stretch of late blocks, which needs nothing: a hole is worse to hear than sound that is a
+               little out. Only when it is over `lost` s for `sure` windows on end were blocks lost: a hole of that length.
+    A device gap (no block at all for `gap` s, seen by the next one or by tick) becomes silence. Blocks that come later and
+    later, but come, are none: taken for one, a busy laptop's recording had a quarter second of silence every second."""
 
-    def __init__(self, t0, sink, sr=SR, gap=0.25, soft=0.002, step=16):
+    FADE = 480                                             # samples of a crossfade
+
+    def __init__(self, t0, sink, sr=SR, gap=0.25, soft=0.002, bend=0.002, hold=0.2, jump=0.03, lost=0.1, sure=5):
         self.t0, self.sink, self.sr = t0, sink, sr
-        self.gap, self.soft, self.step = gap * sr, soft * sr, step
+        self.gap, self.soft, self.bend, self.jump, self.sure = gap * sr, soft * sr, bend, jump * sr, sure
+        self.lost, self.quiet, self.last = lost * sr, gap, t0        # `last`: when the last block came
         self.pos, self.align = 0, True
         self.m_cur, self.m_win, self.win_t = math.inf, None, None
         self.silence = 0
+        self.hold, self.held, self.held_n, self.held_t, self.first = hold, [], 0, 0.0, math.inf
+        self.cut, self.over, self.behind = 0, [], 0        # samples to leave out, the sound that waits for it; windows behind
+
+    def _place(self, t):
+        """Write what was held back: its first sample goes where the least delayed block says."""
+        if not self.held:
+            return
+        a, k = np.concatenate(self.held), int(round(self.first)) - self.pos
+        self.held, self.held_n, self.first = [], 0, math.inf
+        if k > 0:
+            self._silence(k)
+        a = a[max(0, -k):]                                 # from before the start, or already covered
+        if len(a):
+            self.sink.write(a)
+            self.pos += len(a)
+            self.align = False
+            self._fresh(t)
+
+    def _fresh(self, t):
+        self.m_cur, self.m_win, self.win_t, self.behind = math.inf, None, t, 0
+
+    def _leave_out(self, t):
+        """Go on `cut` samples later in the sound, from the old place into the new one over FADE samples."""
+        a, k, f = np.concatenate(self.over), self.cut, self.FADE
+        self.cut, self.over = 0, []
+        if len(a) >= k + f:
+            up = np.linspace(0.0, 1.0, f, dtype="f4")[:, None]
+            a = np.concatenate([a[:f] * (1.0 - up) + a[k:k + f] * up, a[k + f:]])
+        self._write(a)
+        self._fresh(t)
+
+    def _hole(self, a, k, t):
+        """`k` samples of silence before this block, faded on both sides."""
+        f = min(self.FADE, len(a), k)
+        up = np.linspace(0.0, 1.0, f, dtype="f4")[:, None]
+        self._write(a[:f] * (1.0 - up))
+        self._silence(k - f)
+        self._write(np.concatenate([a[:f] * up, a[f:]]))
+        self._fresh(t)
+
+    def _write(self, a):
+        if len(a):
+            self.sink.write(a)
+            self.pos += len(a)
 
     def _silence(self, n):
         n = int(n)
@@ -602,50 +655,84 @@ class AudioSync:
         n = len(a)
         if n == 0:
             return
+        came, self.last = t - self.last, t
+        if self.held and t - self.held_t >= self.hold:
+            self._place(t)
+        if self.cut:
+            self.over.append(a)
+            waits = sum(map(len, self.over))
+            self.cut = max(self.cut, int(round(self.pos + waits - (t - self.t0) * self.sr)))     # still catching up: further out
+            if waits >= self.cut + self.FADE:
+                self._leave_out(t)
+            return
         d = (t - self.t0) * self.sr - (self.pos + n)
-        if self.align or d > self.gap:
-            if d >= 0:
-                self._silence(round(d))
-            else:
-                k = int(round(-d))
-                if k >= n:
-                    return                                 # all of it is from before the start / already covered
-                a = a[k:]
-            self.align = False
-            self.m_cur, self.m_win, self.win_t = math.inf, None, t
-        else:
-            self.m_cur = min(self.m_cur, d)
-            if self.win_t is None:
-                self.win_t = t
-            if t - self.win_t >= 1.0:
-                self.m_win, self.m_cur, self.win_t = self.m_cur, math.inf, t
-            if self.m_win is not None and abs(self.m_win) > self.soft:
-                k = int(min(self.step, abs(self.m_win), max(1, len(a) // 8)))
-                if self.m_win > 0:                         # behind: stretch this block by k samples
-                    a = resample(a, len(a) + k)
-                    self.m_win -= k
-                    self.m_cur -= k
-                else:                                      # ahead (device clock fast): squeeze it by k
-                    a = resample(a, len(a) - k)
-                    self.m_win += k
-                    self.m_cur += k
-        if len(a):
-            self.sink.write(a)
-            self.pos += len(a)
+        if self.align or (d > self.gap and came > self.quiet):
+            self.align = True
+            if not self.held:
+                self.held_t = t
+            self.held.append(a)
+            self.held_n += n
+            self.first = min(self.first, (t - self.t0) * self.sr - self.held_n)
+            return
+        if d < -self.jump:
+            self.cut, self.over = int(round(-d)), [a]
+            return
+        self.m_cur = min(self.m_cur, d)
+        if self.win_t is None:
+            self.win_t = t
+        if t - self.win_t >= 1.0:
+            self.m_win, self.m_cur, self.win_t = self.m_cur, math.inf, t
+            self.behind = self.behind + 1 if self.m_win > self.lost else 0
+            if self.behind >= self.sure:
+                self._hole(a, int(round(self.m_win)), t)
+                return
+        if self.m_win is not None and abs(self.m_win) > self.soft:
+            k = int(min(max(1, n * self.bend), abs(self.m_win)))
+            k = k if self.m_win > 0 else -k                # behind: stretch this block by k samples; ahead: squeeze it
+            a = resample(a, n + k)
+            self.m_win -= k
+            self.m_cur -= k
+        self._write(a)
 
     def tick(self, now):
         """No audio at all for a while (device unplugged, nothing captured): keep the timeline moving with silence."""
+        if self.held:
+            if now - self.held_t < self.hold:
+                return
+            self._place(now)
         behind = (now - self.t0) * self.sr - self.pos
-        if behind > self.gap * 1.2:
+        if behind > self.gap * 1.2 and now - self.last > self.quiet:
+            if self.cut:                                   # the device went while sound was waiting for a cut
+                self._leave_out(now)
+                behind = (now - self.t0) * self.sr - self.pos
             self._silence(behind - 0.1 * self.sr)
             self.align = True
 
     def finish(self, n_total):
+        self._place(0.0)
+        if self.cut:
+            self._leave_out(0.0)
         if self.pos < n_total:
             self._silence(n_total - self.pos)
         elif self.pos > n_total:
             self.sink.truncate(n_total)
             self.pos = n_total
+
+
+class _Tap:
+    """A listener that must not wait for the analysis (stage.audio.LoopbackSource looks for `no_wait`). Equal to its function."""
+    no_wait = True
+
+    def __init__(self, fn):
+        self.fn = fn
+
+    def __call__(self, block, t):
+        self.fn(block, t)
+
+    def __eq__(self, other):
+        return self is other or self.fn == other
+
+    __hash__ = None
 
 
 class TapSource:
@@ -657,7 +744,7 @@ class TapSource:
 
     def add(self, fn):
         self.fns.append(fn)
-        self.source.taps.append(fn)
+        self.source.taps.append(_Tap(fn))
 
     def remove(self, fn):
         for lst in (self.fns, self.source.taps):
@@ -1585,11 +1672,15 @@ class Recorder:
             else:
                 self.notice(f"recording {s.name} ({s.source}, {s.fps} fps, {s.s['res']}, {s.encoder}{extra})", "info")
 
-    def _write_credits(self, name, lines):
+    def _write_credits(self, name, lines, kind="credits"):
         try:
-            (self.dir / (Path(name).stem + ".credits.txt")).write_text("\n".join(lines) + "\n", encoding="utf-8")
+            (self.dir / (Path(name).stem + f".{kind}.txt")).write_text("\n".join(lines) + "\n", encoding="utf-8")
         except Exception as ex:
-            self._log(f"[rec] credits: {ex}")
+            self._log(f"[rec] {kind}: {ex}")
+
+    def private_note(self, name, lines):
+        """Render thread: <name>.private.txt beside a take that shows something private (stage.scenes)."""
+        self._bg(self._write_credits, name, list(lines), "private") if self.start_async else self._write_credits(name, list(lines), "private")
 
     def _start_replay(self):
         if not self._disk_ok():

@@ -64,6 +64,7 @@ def test_the_drawn_fingertip_is_on_the_thing_when_it_touches_and_on_the_beat(do,
             near = min(math.hypot(f[0] - x, f[1] - y) for k, f in enumerate(tips) if k % 5 == 1)
             got.append((s.beat - beat, near, name, sid))
     run(s, 28, look)                                                    # an act takes 6 to 8 s, from the wall and back into it
+    assert s.r.play.error == ""
     assert len(got) >= 3, "it plays"
     assert all(-1e-9 <= late < 0.07 for late, *_ in got), "on the beat, to a frame"
     assert max(near for _, near, *_ in got) < 1.0, "to a pixel"
@@ -173,6 +174,48 @@ def test_the_hands_take_the_walls_colour_slowly_and_as_soon_as_it_is_seen():
         return abs(math.remainder(a - b, 1.0))
     assert off(old, goal) > 0.02 and off(new[-1], goal) < 0.002
     assert off(new[0], old) < 0.05 * off(old, goal), "no jump"
+
+
+def test_an_arm_is_drawn_from_where_it_leaves_the_wall():
+    s, seen = Stand(room_play_life=1.0), []
+
+    def look():
+        play, n = s.r.play, len(s.bodies)
+        d = dict(touches=None, bodies=s.bodies, held=0.0, tone=(0.2, 0.5), steps=1, fronts=[-9.0])
+        play.dress(d)
+        for i, (_, m), root in zip((0, 1)[-n:] if n else (), s.bodies, d["roots"] or ()):
+            if play.shots[i] is not None and root < -2.0:
+                at = m[:3, 3] + m[:3, 1] * root                         # that far down the forearm
+                seen.append(float(np.linalg.norm(at - play.shots[i].root.at)) / np.linalg.norm(m[:3, 1]))
+    run(s, 12, look)
+    assert len(seen) > 60 and max(seen) < 0.5, "to half a centimetre"
+
+
+def test_no_arm_comes_out_of_a_corner():
+    p, n = anatomy.Play("corner", bpm=112.0, room_play_life=1.0), 0
+    for _ in range(60 * 30):
+        p.beat += 112.0 / 60 / 30
+        p.r.frame(p.v, 1 / 30, sig=dict(beat=p.beat, bpm=112.0, beats_per_bar=4, phrase_beats=16, level=0.5))
+        space = p.r.space(p.size)
+        for q in p.r.play.plans.values():
+            off = space.normals @ q.root.at - space.off
+            assert abs(off[q.root.wall]) < 0.2 * q.root.k and off[space.normals @ space.normals[q.root.wall] < 0.8].min(initial=9.0) > 2.4 * q.root.k
+            n += 1
+    assert n > 100
+
+
+def test_no_act_on_a_wall_that_is_seen_edge_on():
+    s, n = Stand(room_play_life=1.0), 0
+
+    def look():
+        nonlocal n
+        eye = s.r.space((W, Hh)).eye
+        for p in s.r.play.plans.values():
+            d = eye - p.root.at
+            assert p.root.n @ d / np.linalg.norm(d) > 0.6
+            n += 1
+    run(s, 40, look)
+    assert n
 
 
 def test_a_bare_wall_is_enough_and_so_is_a_mapping_without_shapes():
@@ -450,6 +493,9 @@ def test_blocks_sink_in_where_they_are_knocked_and_hands_stand_before_them(ctx):
         show.frame(values=v, dt=1 / 60, settle=False)
     assert (heights() - a).max() > 0.1, "then a wave runs out"
     v["room_play"] = 1.0
+    st.room.play.threaded = False                                        # on a slow computer it would still be thinking when we look,
+    st.room.things = T.Finder(threaded=False)                            # or looking for what is in the room
+    st.room.things.want(st.output().set)
     st.room.touches.each.clear()
     for _ in range(90):
         pic = show.frame(values=v, dt=1 / 60, settle=False)

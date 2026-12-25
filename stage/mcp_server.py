@@ -84,7 +84,7 @@ _CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_fr
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",
-         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_figures", "stage_fly", "stage_hands", "stage_hands_play", "stage_check", "stage_anchors", "stage_safety", "stage_broadcast")
+         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_figures", "stage_fly", "stage_hands", "stage_hands_play", "stage_check", "stage_anchors", "stage_loops", "stage_safety", "stage_broadcast")
 MANUAL_SECTIONS = {"paths": "CONTROL PATHS", "commands": "COMMANDS", "effects": "EFFECTS", "generators": "GENERATORS",
                    "motions": "MOTIONS", "selections": "SELECTIONS", "timeline": "TIMELINE", "blends": "BLENDS",
                    "drivers": "DRIVERS", "examples": "EXAMPLES"}
@@ -298,13 +298,16 @@ class Hub:
             out += [n for n in names if n not in out]
         return [self.stages[n] for n in out]
 
+    def _open(self, req):
+        return urllib.request.urlopen(req, timeout=self.timeout_s)
+
     def _http(self, s, path, body=None, raw=False):
         req = urllib.request.Request(s.url + path, method="GET" if body is None else "POST",
                                      data=None if body is None else json.dumps(body).encode("utf-8"),
                                      headers={"X-Token": s.token, "Content-Type": "application/json", "X-Agent": "mcp",
                                               "X-Agent-Info": json.dumps(self._info(s))})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
+            with self._open(req) as r:
                 data = r.read()
                 ctype = r.headers.get("Content-Type", "")
         except urllib.error.HTTPError as ex:
@@ -1126,6 +1129,38 @@ class Hub:
         L.append("as data: " + json.dumps(d["scene"], separators=(",", ":")))
         return "\n".join(L)
 
+    def tool_loops(self, stage=None, action="list", id=None, column=None, launch=True, size="small", bpm=120.0, beats=None):
+        self.caller(tool="stage_loops")
+        s = self.stage(stage)
+        if action == "list":
+            d = self._http(s, "/api/loopsets")
+            b = self.live(s).get("bake") or {}
+            lines = [f"set {x['id']}: {x['name']}, {x['bpm']:g} bpm, {x['beats']:g} beats, {len(x['layers'])} layers" + (f", {x['missing']} CLIPS MISSING" if x.get("missing") else "") for x in d.get("sets", [])] or ["no sets yet"]
+            lines += [f"can be harvested: {x['id']} ({x['title']}, {x['beats']} beats)" for x in d.get("scenes", [])]
+            lines.append("harvest: " + (b.get("words") or "none running"))
+            return f"stage {s.name}:\n" + "\n".join(lines)
+        if not isinstance(id, str) or not id:
+            raise StageError(f"action {action} needs id (see action list)", category="invalid")
+        if action == "load":
+            c = dict(cmd="loopset", id=id, launch=bool(launch))
+            if column is not None:
+                c["column"] = column
+            what = "stage_loops load (it puts clips into the grid" + (" and launches them)" if launch else ")")
+        else:
+            c = dict(cmd="bake", op="harvest", scene=id, size=size, bpm=bpm)
+            if beats is not None:
+                c["beats"] = beats
+            what = "stage_loops harvest (minutes of work on the graphics card the show runs on)"
+        try:
+            self._need_live(s, what)
+        except StageError as ex:
+            self._refused(s, str(ex), [c], category="permission")
+            raise
+        text, failed = self.run(s, [], extra=[c])
+        if failed:
+            raise StageError(text)
+        return text
+
     def tool_theme(self, stage=None, action="state", theme=None, chapters=None, chapter_bars=None, advance=None, planner=None, plan=None,
                    order=None, seconds=None, music=None, loop=None):
         self.caller(tool="stage_theme")
@@ -1598,6 +1633,23 @@ def build_server(hub, name="entheoloom-stage"):
         refused; do not retry, wait. The drawn hands are only visible with comp/room_on 1, comp/room_kind 6 and
         comp/room_hands 1 or 2, or while a clip made with the generator room_hands plays. state and ask are always allowed; the rest needs a live-allowed stage."""
         return guard(hub.tool_hands, stage, action, mode, mudra, gesture, hand, do, column, transition, look, to, name, ctx=ctx)
+
+    @server.tool()
+    def stage_loops(action: Annotated[Literal["list", "load", "harvest"], Field(description="list, load or harvest.")] = "list",
+                    stage: StageName = None,
+                    id: Annotated[Optional[str], Field(description="load: a set's id; harvest: a scene's id. Both are in the list.")] = None,
+                    column: Annotated[Optional[int], Field(ge=0, description="load: the column (from 0); left out: the first one empty on the layers it needs.")] = None,
+                    launch: Annotated[bool, Field(description="load: start it at once, on the launch unit (default), or only put it there.")] = True,
+                    size: Annotated[Literal["small", "hd", "full"], Field(description="harvest: small 852x480 at 30 fps with a set that listens (Lean Mode), hd 1280x720 at 30, full 1920x1080 at 60.")] = "small",
+                    bpm: Annotated[float, Field(ge=60, le=200, description="harvest: the tempo it is drawn for; Stage follows any other tempo by playing it faster or slower.")] = 120.0,
+                    beats: Annotated[Optional[Literal[4, 8, 16, 32]], Field(description="harvest: its length; left out: as the scene is meant.")] = None,
+                    ctx: Ctx = None):
+        """Loops that belong together, and scenes that can be turned into loops. A set is two or three clips of one length that lie on each other: a calm base, a layer of
+        light whose opacity follows the bass of the live music, sometimes a figure before them. The movement in the pictures was drawn to a beat and follows Stage's tempo;
+        only the opacity listens. `load` puts a set into a column with its mix and its reactions. `harvest` draws one of the listed scenes (moving blocks, a jaguar, brick
+        transitions, neon hands) into the library: it takes minutes, shares the graphics card with the show, is refused while a show performs and in Lean Mode, and only
+        makes sense when the person asked for it. load and harvest need a live-allowed stage."""
+        return guard(hub.tool_loops, stage, action, id, column, launch, size, bpm, beats, ctx=ctx)
 
     @server.tool()
     def stage_theme(action: Annotated[Literal[THEME_ACTIONS], Field(description="state, plan, set, start, stop, skip, back, hold, release, reorder or record.")],

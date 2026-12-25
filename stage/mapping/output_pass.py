@@ -270,6 +270,7 @@ class OutputView:
         self.program_size = (int(program_size[0]), int(program_size[1]))
         self.program_tex = program_tex
         self.surf = SurfaceRenderer(ctx)
+        self.surf_full = None                              # the aids' own renderer while the picture is drawn smaller (`limit`)
         self._over, self._warmed, self._ran = None, False, False       # the wall of a `blocks` transition, which may lie over any look
         self._blocks, self.block_rays = None, 2            # the living wall: made when it is first shown; samples a pixel
         self._ill = None                                   # the illusions on a measured room, made when one is first shown
@@ -291,6 +292,7 @@ class OutputView:
         self.aids = _out.Aids()
         self.gate = S.OutputGate()
         self.t = 0.0
+        self.limit = None                                  # Lean Mode: the mapped picture is drawn within this size, then stretched once
         self._full = None                                  # (size, SurfaceSet): the implicit full-frame surface
         self._wrapped = None                               # an external texture this view made (for_window)
         self._cross = None                                 # the crosshair aid's last points (kept while it fades out)
@@ -336,7 +338,7 @@ class OutputView:
         return mode
 
     def release(self):
-        for obj in (self.surf, self.painter):
+        for obj in (self.surf, self.surf_full, self.painter):
             if obj is not None:
                 obj.release()
         if self._near_tex is not None:
@@ -838,14 +840,15 @@ class OutputView:
         try:
             if self.gate.fails >= self.gate.MAX_FAILS and now < self.gate.retry_at:
                 raise _Waiting()
-            self.surf.room = self._room(draw_set, (int(fw), int(fh)))
+            size = _out.bounded(self.limit, fw, fh) if self.limit else (int(fw), int(fh))      # everything on the wall is drawn at this one size
+            self.surf.room = self._room(draw_set, size)
             self._film_place(draw_set)
             self.surf.steady = bool(getattr(self.store, "limited", False))
-            if blend_on:
-                tex, fbo = self._mapped_target(fw, fh)
-                self.surf.render(draw_set, self.program_tex, fbo, (fw, fh), self.t)
-                self._fairies(fbo, fw, fh, o)
-                self._over_all(fbo, (int(fw), int(fh)))        # before the edge blend: where two projectors overlap, it has to dim them, too
+            if blend_on or size != (fw, fh):
+                tex, fbo = self._mapped_target(*size, smooth=size != (fw, fh))
+                self.surf.render(draw_set, self.program_tex, fbo, size, self.t)
+                self._fairies(fbo, *size, o)
+                self._over_all(fbo, size)                      # before the edge blend: where two projectors overlap, it has to dim them, too
                 w, g, lift = blend_uniforms(o, fw, fh)
                 if level <= DARK:                          # at master 0 the audience sees nothing: the lifted black goes out too
                     lift = (0.0,) * 4
@@ -876,7 +879,7 @@ class OutputView:
             self._full = (tuple(size), st)
         return self._full[1]
 
-    def _mapped_target(self, fw, fh):
+    def _mapped_target(self, fw, fh, smooth=False):
         if self.mapped is None or self.mapped[0] != (fw, fh):
             tex = self.ctx.texture((fw, fh), 4)            # the new one first: a failure leaves the old one usable
             try:
@@ -890,6 +893,9 @@ class OutputView:
             if old is not None:
                 old[2].release()
                 old[1].release()
+        want = moderngl.LINEAR if smooth else moderngl.NEAREST
+        if self.mapped[1].filter != (want, want):
+            self.mapped[1].filter = (want, want)
         return self.mapped[1], self.mapped[2]
 
     def _safe_aids(self, target, fw, fh, levels, sset):
@@ -940,12 +946,22 @@ class OutputView:
                 self.ctx.disable(moderngl.BLEND)
                 self.ctx.blend_func = moderngl.DEFAULT_BLENDING
         if levels["grid"] > 0.0 and any(_warp.active(s) for s in sset.surfaces):
-            self.surf.render_test_grid(sset, target, (fw, fh), levels["grid"])
+            self._over_picture(fw, fh).render_test_grid(sset, target, (fw, fh), levels["grid"])
         if levels["heat"] > 0.0 and any(_warp.active(s) for s in sset.surfaces):
-            self.surf.render_heat(sset, target, (fw, fh), levels["heat"], self.program_tex)
+            self._over_picture(fw, fh).render_heat(sset, target, (fw, fh), levels["heat"], self.program_tex)
         if levels["outline"] > 0.0 and sset.surfaces:
-            self.surf.render_overlay(sset, target, (fw, fh), levels["outline"], self.store.aids.get("surface_grid", False))
+            self._over_picture(fw, fh).render_overlay(sset, target, (fw, fh), levels["outline"], self.store.aids.get("surface_grid", False))
 
+
+    def _over_picture(self, fw, fh):
+        """The renderer of the outlines and grids over the picture. They are drawn at the window's size; one renderer for both sizes
+        would work out every surface twice a frame."""
+        if not self.limit or _out.bounded(self.limit, fw, fh) == (fw, fh):
+            return self.surf
+        if self.surf_full is None:
+            self.surf_full = SurfaceRenderer(self.ctx)
+            self.surf_full.later = self.surf.later
+        return self.surf_full
 
     def _wall(self, target, fw, fh):
         """The pictures of a wall scan, over everything; the other projectors go black meanwhile."""

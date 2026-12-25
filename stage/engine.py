@@ -265,6 +265,8 @@ class Engine(TimelineMixin, LooksMixin):
         self.mapping.models_dir = self.models_dir
         from .play.desk import Desk
         self.figures = Desk(self, self.state_dir / "figures.json")       # figures that play with the room (stage.play)
+        from .scenes.desk import Desk as ScenesDesk
+        self.scenes = ScenesDesk(self, self.state_dir / "scenes")        # what is on the wall, kept by role, for any other room (stage.scenes)
         self.mapping.room.room_file = self.state_dir / "room3d.json"      # the measured room, put there by `entheoloom rig room --use`
         self.mapping.room.form_file = self.state_dir / "form.npz"        # the measured form of trunks and the like: `entheoloom rig form --use`
         self._wall_look_rev = None
@@ -282,6 +284,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.lean_gate = None
         self.lean_gl_audit = None
         self.lean_memory = None
+        self.lean_map = None                                   # how mapping keeps up in Lean Mode (stage.lean.mapping_out)
         # the session log (stage.obs.SessionLog), attached by the app (attach_obs); None: nothing is logged, at no cost
         self.obs = None
         self._who = {}                             # queued command id -> (source, who) for the log (under _lock)
@@ -325,6 +328,8 @@ class Engine(TimelineMixin, LooksMixin):
             t = self._now()
         except Exception:
             t = None
+        if isinstance(cmd, dict) and cmd.get("cmd") == "loopset" and "steps" not in cmd:
+            return self._submit_loopset(cmd, source, who)
         sent = cmd                                        # as it was sent: the session log writes this, not what it became
         if isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_library":
             cmd = self._resolve_library_cmd(cmd)
@@ -368,6 +373,45 @@ class Engine(TimelineMixin, LooksMixin):
                 if source in AUTO_SOURCES:
                     self._auto_ids.add(cid)              # an automatic driver: protected clips play to their end first
         return cid
+
+    def _submit_loopset(self, c, source, who):
+        """Sender's thread: {cmd: loopset, id, column?, launch?} becomes the ordinary commands that put a set of loops into an empty column, each clip with its
+        mix and what it listens to (stage.loopsets), so each is checked, logged and undone like one sent by hand."""
+        from . import loopsets as LS
+        try:
+            d = LS.get(self.library_root, c.get("id"))
+            layers = [i for i, l in enumerate(self.comp.layers) if not l.fx_layer][:len(d["layers"])]
+            deck = self.comp.deck
+            col = c.get("column")
+            if col is None:
+                col = LS.free_column(self.comp, layers, deck)
+                if col is None:
+                    raise ValueError("no column is empty on these layers: say which one")
+            elif isinstance(col, bool) or not isinstance(col, int) or not 0 <= col < self.comp.decks[deck].columns:
+                raise ValueError("there is no such column")
+            steps = LS.commands(d, layers, col, deck, launch=c.get("launch", True) is True)
+        except (ValueError, IndexError, AttributeError) as ex:
+            return self.submit(dict(cmd="loopset", steps=0, error=str(ex)[:200]), source, who)
+        return [self.submit(s, source, who) for s in steps][-1]
+
+    def _cmd_loopset(self, cid, c, ts):
+        """Only reached when a set could not be put in place; what went well arrived as ordinary commands."""
+        raise ValueError(c.get("error") or "the set could not be loaded")
+
+    def room_look_now(self):
+        """The Room look as its controls stand, for harvesting: {room_...: number, model}, without the place it is seen from."""
+        from .mapping import room as R
+        d = {k: self.comp.bank.base(k) for k in R.NAMES if k not in R.PLACE}
+        return dict(d, model=self.mapping.room.model) if self.mapping.room.model else d
+
+    def list_loopsets(self):
+        """Any thread: the sets of loops in the library, with how many of their clips are missing. Never raises."""
+        from . import loopsets as LS
+        try:
+            lib = self._get_library()
+            return LS.listed(self.library_root, has=lambda i: lib.get(i) is not None)
+        except Exception:                                      # noqa: BLE001
+            return []
 
     def _resolve_library_cmd(self, c):
         """HTTP thread: look the clip up in the library and turn the command into a `slot_set` the render thread can
@@ -1079,6 +1123,7 @@ class Engine(TimelineMixin, LooksMixin):
                 failed = f"{type(ex).__name__}: {ex}" if not isinstance(ex, ValueError) else ex
                 self._err(cid, label if isinstance(label, str) else "?", failed, logged=True)
             self._cur_who = None
+            self._guard("blackout", self._settle_blackout, cmd if failed is None else None)      # before the picture is planned
             if who is not None and not isinstance(cmd, _Loaded):
                 self._guard("changes", self.changes.note, who[0], who[1], sent if isinstance(sent, dict) else cmd, failed is None, t)
             if name == "humanfly" and failed is None and _HF_KEYS_ONLY.issuperset(cmd):
@@ -1133,6 +1178,7 @@ class Engine(TimelineMixin, LooksMixin):
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
             self._guard("text", self._text_lyric)
+            self._guard("scenes", self.scenes.frame)
             self._guard("figures", self.figures.frame, st, dt, sig)
             self.transport.pose_for = self.mapping.objcal.pose_for  # `projector` on a calibrated model (objects)
             self.transport.wrap_for = self.mapping.objcal.wrap_for  # `mapping` 4: what each face shows
@@ -1782,6 +1828,14 @@ class Engine(TimelineMixin, LooksMixin):
         x = _over.Item("hands", dict(clip_id=s.clip_id, uid=s.uid, gen=s.gen_values(0.0, {})), much, layer.get("blend") if layer.get("blend") in _over.BLENDS else "alpha", s.uid, i)
         n = sum(y.layer <= i for y in out)
         return [*out[:n], x, *out[n:]]
+
+    def _cmd_scene_pack(self, cid, c, ts):
+        """{op: save|put|back|rename|remove, ...}: room scenes (stage.scenes.desk)."""
+        self.scenes.command(c, self._cur_who)
+
+    def scenes_api(self):
+        """Any thread: (revision, json text) for `GET /api/scenes`."""
+        return self.scenes.text
 
     def _cmd_figures(self, cid, c, ts):
         """{op, ...}: the Figures tab's working scene (stage.play.desk)."""
@@ -2738,7 +2792,7 @@ class Engine(TimelineMixin, LooksMixin):
         return "the wall scan is using it" if am is not None and am.running else ""
 
     def _cmd_livehands(self, cid, c, ts):
-        """{on?, camera?, mode?: free|follow|mudra, mirror?, follow?: both|left|right, smoothing?, reach?, push_casts?, mudra?, trigger?: {gesture, hand?, do, ...}, record?: <name>|false,
+        """{on?, camera?, mode?: free|follow|mudra, mirror?, follow?: both|left|right, smoothing?, reach?, push_casts?, forecast?, mudra?, trigger?: {gesture, hand?, do, ...}, record?: <name>|false,
         play?: <name>|"", delete?, ask?}: only a person switches the camera on (stage.livehands.desk says who may do what). Off at every start; the rest is remembered."""
         if self.livehands is None:
             raise ValueError(_hands_missing(self.lean_active))
@@ -2870,6 +2924,9 @@ class Engine(TimelineMixin, LooksMixin):
         self.lean_gate = gate if gate is not None else CapabilityGate(selection.profile, probe=selection.probe)
         self.lean_gl_audit = gl_audit
         self.lean_memory = memory_watchdog
+        if self.lean_active:                                   # a camera only behind the person's own switch, and a scan a tablet can afford
+            from .lean.cammap import LeanAutoMap
+            self.automap = LeanAutoMap(self.mapping, _scan_home(self.state_dir), busy=self._performing, log=lambda m: self._err(0, "automap", m))
         self._publish_live()
 
     def lean_packet(self):
@@ -2884,7 +2941,10 @@ class Engine(TimelineMixin, LooksMixin):
                 mem = self.lean_memory.sample()
             except Exception:
                 mem = None
-        return self.lean_gate.packet(selection=self.lean_selection, memory=mem)
+        p = self.lean_gate.packet(selection=self.lean_selection, memory=mem)
+        if self.lean_map is not None:
+            p["mapping"] = self.lean_map.packet()
+        return p
 
     def lean_catalog(self):
         """Full Lean capability gate catalog for GET /api/lean (any thread)."""
@@ -3024,7 +3084,7 @@ class Engine(TimelineMixin, LooksMixin):
         keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
         if not keys:
             raise ValueError("settings: nothing to set")
-        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses", "lean", "tempo_match", "reactivity")]
+        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses", "lean", "lean_map", "tempo_match", "reactivity")]
         if bad:
             raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
         clean = {}
@@ -3048,6 +3108,10 @@ class Engine(TimelineMixin, LooksMixin):
             clean["flash_limit_auto"] = c["flash_limit_auto"]
         if "lean" in c:
             clean["lean"] = c["lean"]
+        if "lean_map" in c:                                        # {size?, ladder?}: the ones named change
+            if not isinstance(c["lean_map"], dict) or not c["lean_map"]:
+                raise ValueError("lean_map must name size or ladder")
+            clean["lean_map"] = {**(self.settings.get("lean_map") or {}), **c["lean_map"]}
         if "tempo_match" in c:
             clean["tempo_match"] = _tmatch.parse_mode(c["tempo_match"])
         if "reactivity" in c:
@@ -3055,6 +3119,8 @@ class Engine(TimelineMixin, LooksMixin):
         self.settings.update(**clean)                              # ValueError for a bad value, and then nothing changed
         if "flash_limit" in clean:
             self.flash_limit = clean["flash_limit"]
+        if "lean_map" in clean and self.lean_map is not None:
+            self.lean_map.configure(clean["lean_map"])
         if "tempo_match" in clean:
             self.tempo_match = clean["tempo_match"]
             self._audio_tempo = None
@@ -3087,11 +3153,17 @@ class Engine(TimelineMixin, LooksMixin):
             d["params"]["master"]["base"] = st["blackout_restore"]
         return d
 
-    def _settle_blackout(self):
-        """A master lit by anything but the blackout's own restore forgets the stored level, so a later dark master (a
-        fader pulled down by hand) is never 'restored' to an old value."""
-        if self._black is not None and float(self.comp.bank.base("master")) > _sf.DARK:
-            self._black = None
+    def _settle_blackout(self, cmd=None):
+        """Only the blackout command ends a blackout. Whatever moves the master meanwhile (a fader, a MIDI knob, a script's fade, an undo)
+        sets the level that comes back afterwards, and the wall stays dark. Runs after every command and at the end of the frame."""
+        if self._black is None:
+            return
+        level = float(self.comp.bank.base("master"))
+        if level > _sf.DARK:
+            self._black = level
+            self.comp.apply(dict(cmd="set", path="comp/master", value=0.0, adjust="live"))
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "set" and cmd.get("path") == "comp/master":
+            self._black = 0.0                            # pulled down by hand: it comes back down
 
     def _rec_live(self):
         fn = self.recorder_state
@@ -3634,7 +3706,7 @@ class Engine(TimelineMixin, LooksMixin):
             theme=self.theme_desk.status(),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
-            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), figures=self.figures.packet(),
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), figures=self.figures.packet(), scenes=self.scenes.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(), focus_chart=self.focus.packet(),
             lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
             lean=self.lean_packet(),
@@ -3669,11 +3741,12 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["focus_chart"])  # the chart to focus a
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["figures", "slot_figures"])     # figures that play with the room (stage.play)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["scene_pack"])   # room scenes (stage.scenes)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["livehands"])    # a person's own hands move the drawn ones (stage.livehands)
-_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap"])      # mapping from a webcam scan (stage.mapping.automap)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap", "loopset"])      # mapping from a webcam scan (stage.mapping.automap)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["checks"])             # the checks before a show (stage.checks)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["check_picture"])      # is the picture where it belongs? (stage.picturecheck)
 

@@ -810,7 +810,8 @@ def test_the_skins_are_whole_and_exchangeable():
     p = Hd.skin()[0]
     assert len(on) == len(p) and np.isfinite(on).all() and 0 <= on[:, 1].min() and on[:, 1].max() <= 1
     region = np.floor(on[:, 0] / 32)
-    assert set(region.astype(int)) == set(range(7)) and (np.diff(cuts, axis=1) > 0).all()
+    assert set(region.astype(int)) == {0, 1, 2, 3}      # back and fingers, thumb, ball of the thumb, palm
+    assert (np.diff(cuts, axis=1) > 0).all()
     inside = on[:, 0] - 32 * region
     assert inside.min() > 1 and inside.max() < 31, "no value runs into the next region"
     assert Hd.CUTS * len(cuts) == 70, "as the shader has it"

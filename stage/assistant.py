@@ -115,6 +115,7 @@ COMMANDS = {
     "slot_scene": _e("edit", "up to 3 more MODELS share a 3D model cell's space, drifting through each other; [] removes", "deck layer column", "models"),
     "figures": _e("transport", "figures: op say, text \"on the drop a fairy waves\"", "op", "text rule"),
     "slot_figures": _e("edit", "not used", "deck layer column scene", allow=False, why="scenes are made with figures op say"),
+    "scene_pack": _e("edit", "not used", "op", "id name main unit", allow=False, why="a person saves room scenes and puts them on"),
     "slot_text": _e("edit", "write a text cell's words (generator text); lyrics true shows heard ones", "deck layer column", "text font lyrics"),
     "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
     "text_hide": _e("transport", "take the text off", "", "unit"),
@@ -174,6 +175,7 @@ COMMANDS = {
     "theme": _e("transport", "a show on a stated theme; RULE: only when asked. op plan (theme, chapters 3-8) makes the storyboard, "
                 "then start; also stop skip hold reorder", "op", "theme chapters chapter_bars planner by on order",
                 adjust=False),
+    "loopset": _e("edit", "a set of loops into an empty column", "id", "column launch"),
     "humanfly": _e("transport", "the operator flies the playing 3D model by hand; RULE: only when asked. axes {x y z lx ly} -1..1 "
                    "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
     "livehands": _e("transport", "drawn hands follow a person's, by camera; RULE: only when asked. mode free follow mudra; trigger {gesture, do: column next look cast none, "
@@ -204,7 +206,7 @@ COMMANDS = {
     "tl_undo": _e("timeline", "undo the last timeline edit"), "tl_redo": _e("timeline", "redo the last timeline edit"),
     "tl_rec": _e("timeline", "arm recording", "on", allow=False, why="the assistant does not record arrangements"),
     "rec": _e("files", "record the output to a video file", "op", allow=False, why="the assistant does not start or stop recordings"),
-    "bake": _e("files", "offline scene baking and Lean Pack bundling", "op", allow=False, why="the assistant does not start offline bakes or pack builds"),
+    "bake": _e("files", "op harvest: a scene as a loop; takes minutes, only when asked", "op", "scene size bpm beats", adjust=False),
     "surf": _e("settings", "projection mapping: surfaces, edge blend and calibration aids", "op", allow=False,
                why="mapping belongs to the venue: the assistant never moves surfaces or switches calibration patterns"),
     "objcal": _e("settings", "calibrate a real object for a 3D model: crosshairs on the projector, the saved pose", "op", allow=False,
@@ -222,7 +224,7 @@ COMMANDS = {
     "freeze": _e("safety", "freeze the output picture", "op", allow=False, why="the assistant does not freeze the output"),
     "audio_input": _e("settings", "choose the sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
     "sidechain_input": _e("settings", "choose the sidechain sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
-    "isf_rescan": _e("settings", "read the ISF shader files in the isf folder"),
+    "isf_rescan": _e("settings", "read the isf folder again"),
     "vision": _e("settings", "label a clip's key moments and read its tempo from them (op analyse, show, beatmap, restore_bpm, clear)", "op", "clip backend confirm_external keep_bpm points confirm bpm apply",
                  allow=False, why="vision events can send frames to an external service, so only the operator or an agent that confirms starts them"),
     "settings": _e("settings", "program settings such as the fallback clip and the launch unit", "", "fallback_clip launch_unit", allow=False, why="settings are never on the assistant's allowlist"),
@@ -1360,7 +1362,8 @@ def build_manual():
                  "lfo": " shapes: " + ", ".join(_dr.LFO_SHAPES), "macro": f" (dials 0..{_dr.MACROS - 1})",
                  "transition": " source layer|comp (column launch); shape ramp|peak; 0 when idle",
                  "breath": " a weighted follower for slow music: sources as audio; never twitches; drift keeps it moving in silence"}.get(k, "")
-        add(f"- {k}: " + "; ".join(f"{f} {_DRIVER_DOC.get(f, '')}".strip() for f in own) + "." + extra)
+        same = [f for f in own if f in ("gain", "floor", "attack_ms", "release_ms")] if k in ("eq_band", "sidechain", "breath") else []      # said once, at audio
+        add(f"- {k}: " + "; ".join(f"{f} {_DRIVER_DOC.get(f, '')}".strip() for f in own if f not in same) + (f"; {', '.join(same)} as audio" if same else "") + "." + extra)
     add("example: {\"cmd\":\"driver_add\",\"path\":\"layer/1/fx/0/amount\",\"spec\":{\"kind\":\"trigger\",\"source\":\"kick\",\"mode\":\"add\",\"amount\":0.6,\"decay_beats\":0.5}}")
     add("")
     add("## THE PANEL (ids you can put in highlight, or any control path above)")

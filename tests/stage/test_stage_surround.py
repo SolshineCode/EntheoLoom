@@ -1,6 +1,7 @@
 """What lies just outside a mapped thing: nothing special, a border of light, or a dark margin; the inset; and what a surface is in the room.
 The drawing tests need a graphics card, are small and off screen."""
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -98,32 +99,40 @@ def test_a_border_round_a_plain_and_a_curved_surface(ctx):  # noqa: F811
 
 def test_in_a_running_show_a_new_shape_never_holds_up_a_frame(ctx, monkeypatch):  # noqa: F811
     from stage.mapping import surface_render as SR
-    real, slow = SR.shape_picture, [0.25]
-    monkeypatch.setattr(SR, "shape_picture", lambda *a: (time.sleep(slow[0]), real(*a))[1])
+    real, go, making = SR.shape_picture, threading.Event(), []
+
+    def held_up(*a):                                # a shape is not ready until the test says so: a frame that waited would hang here
+        making.append(threading.current_thread())
+        assert go.wait(20), "nobody let the shape be made"
+        return real(*a)
+    monkeypatch.setattr(SR, "shape_picture", held_up)
     st = store(WALL, DISC)
     show = Show(ctx, st, grey=200)
     show.out.surf.later = True
 
     def step():
-        t = time.perf_counter()
         a = show.frame()[..., 0]
-        return a, time.perf_counter() - t
-    a, took = step()
-    assert took < 0.15 and (a[20:180, 20:300] == 200).all(), "the wall is there, the disc follows"
-    end = time.time() + 5
+        assert threading.main_thread() not in making, "a frame never makes a shape itself"
+        return a
+    a = step()
+    assert not show.out.surf.cuts and (a[20:180, 20:300] == 200).all(), "the wall is there, the disc follows"
+    go.set()
+    end = time.time() + 20
     while time.time() < end and not show.out.surf.cuts:
         step()
         time.sleep(0.02)
     assert show.out.surf.cuts
     st.command(dict(cmd="surf", op="set", id=1, enabled=False))
-    before, _ = step()
+    before = step()
+    go.clear()
     st.command(dict(cmd="surf", op="shift", id=2, dx=30, dy=0))
-    during, took = step()
-    assert took < 0.15 and during.max() == 200, "the last shape is drawn until the new one is ready"
+    during = step()
+    assert during.max() == 200 and during[100, 232] == 0, "the last shape is drawn until the new one is ready"
+    go.set()
     while time.time() < end and (show.out.surf.shapes.busy or show.out.surf.shapes.done):
         step()
         time.sleep(0.02)
-    after, _ = step()
+    after = step()
     assert after[100, 232] == 200 and before[100, 232] == 0
 
 

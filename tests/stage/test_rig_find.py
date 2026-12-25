@@ -206,3 +206,31 @@ def test_another_projector_size_is_refused():
         D.check(cam, dict(s, size=(1280, 800)))
     with pytest.raises(Stop):
         D.check(cam, dict(s, ok=np.zeros_like(s["ok"])))
+
+
+def test_the_grid_fit_is_the_least_squares_answer_and_stays_small():
+    """Solved in small parts: the same points as one big least squares gives, without holding every row at once."""
+    import tracemalloc
+    from stage.mapping import warp as W
+    from stage.rig import fit
+    rng = np.random.default_rng(4)
+    st = rng.random((24000, 2))
+    q = np.stack([900 * st[:, 0] + 30 * np.sin(5 * st[:, 1]), 500 * st[:, 1] + 20 * st[:, 0] ** 2], 1) + rng.normal(0, 0.4, (24000, 2))
+    w = np.sqrt(rng.uniform(0.1, 1.0, len(q)))
+    a, b = W.basis(12, st[:, 0], "smooth"), W.basis(12, st[:, 1], "smooth")
+    rough = fit._rough(12, 12, 0.02 * np.sqrt(len(q) / 169))
+    tracemalloc.start()
+    got = fit._solve(a, b, q, rough, w)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    B = (b[:, :, None] * a[:, None, :]).reshape(len(q), -1) * w[:, None]
+    want = np.linalg.lstsq(np.vstack([B, rough]), np.vstack([q * w[:, None], np.zeros((len(rough), 2))]), rcond=None)[0]
+    assert np.abs(got - want).max() < 1e-6 and peak < 12e6
+
+
+def test_the_patterns_one_by_one_are_the_patterns():
+    from stage.rig import light as L
+    for one, all_ in ((L.gray_each((640, 400)), L.gray_code((640, 400))), (L.waves_each((640, 400)), L.waves((640, 400)))):
+        one = list(one)
+        assert len(one) == len(all_) and all(x[:2] == y[:2] and all(np.array_equal(p, r) for p, r in zip(x[2:], y[2:])) for x, y in zip(one, all_))
+    assert [(a, k) for a, k, _ in L.waves_each((640, 400), steps=(2,))] == [("x", 2), ("y", 2)]

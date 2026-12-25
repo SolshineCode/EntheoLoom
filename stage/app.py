@@ -148,11 +148,14 @@ def parse_args(argv=None):
                     help="Lean Mode for low-power hardware (default: auto, stays off unless the machine is weak)")
     ap.add_argument("--lean-preset", choices=("venue11", "lean-generic", "off"), default=None,
                     help="named Lean Mode preset (venue11: 854x480@30fps, 224 MB cache; lean-generic; off)")
+    ap.add_argument("--touch", action="store_true",
+                    help="open the touch page instead of the full panel, for a tablet (entheoloom tablet uses it)")
     ap.add_argument("--fps-cap", type=int, default=None, help="hard frame-rate cap (e.g. 24 or 30 in Lean Mode)")
     ap.add_argument("--allow-audio-input", action="store_true",
                     help="opt-in to allow microphone / USB mixer line-in audio inputs in Lean Mode (default: off)")
     ap.add_argument("--local-model", default=None, metavar="NAME",
-                    help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model` fetches)")
+                    help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model --use NAME` "
+                         "chose, else the one `entheoloom model` fetches)")
     ap.add_argument("--anchor-agent", choices=("on", "off"), default="off",
                     help="off (default): nobody places a 3D model's morph anchors unasked; a model without any morphs "
                          "in its own pose, and only the panel's Place anchors with an agent button uses the vision "
@@ -743,6 +746,7 @@ class GlfwPipeline:
         self._shown = (self.ctx.screen, (fw, fh))
         if h[2] != (fw, fh):
             from OpenGL import GL as gl
+            self.ctx.screen.use()                           # first: without it Mesa loses the copy into a window that just changed size
             gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, h[1].glo)
             gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, 0)
             gl.glBlitFramebuffer(0, 0, h[2][0], h[2][1], 0, 0, int(fw), int(fh), gl.GL_COLOR_BUFFER_BIT, gl.GL_LINEAR)
@@ -1027,9 +1031,10 @@ class GlfwBackend:
         from .render import Compositor
         from .sources import SourceCache
         ctx = window.ctx
-        loader = LoopLoader()
-        cache = comp = preview_tex = preview_fbo = None
         lean_gate = getattr(args, "_lean_gate", None)
+        from .lean.budgets import loader_limits
+        loader = LoopLoader(**loader_limits(getattr(lean_gate, "profile", None)))
+        cache = comp = preview_tex = preview_fbo = None
         preview_on = getattr(getattr(lean_gate, "profile", None), "preview_enabled", True) if lean_gate is not None else True
         try:
             from .lean.budgets import stream_ring_mb
@@ -1194,6 +1199,7 @@ def run(args, backend):
     try:
         new = welcome_mod.is_new(library_root, args.state)              # asked before anything here writes a file
         early = Settings(Path(args.state) / "settings.json", log=lambda m: None)    # read once: the window and the sound input
+        apply_local_model_setting(args, early)
         try:
             backend.settings = early
         except AttributeError:
@@ -1375,6 +1381,8 @@ def run(args, backend):
                    warn, "mapping")
             if getattr(engine, "outputs", None) is not None:
                 engine.outputs.program_size = tuple(psize)
+            if lean_prof.active and getattr(pipeline, "mapping", None) is not None:
+                _quiet(lambda: _attach_lean_map(engine, pipeline, lean_prof), warn, "lean mapping")
             if lean_prof.active and getattr(store, "room", None) is not None:
                 store.room.lean = {"off": "off", "cheap-only": "simple"}.get(lean_prof.post_fx_mode, "")
         control = getattr(engine, "spout_out", None)             # the picture to other programs over Spout (off by default)
@@ -1394,7 +1402,7 @@ def run(args, backend):
         recorder = _quiet(lambda: make_recorder(window, pipeline, args, source), warn, "recorder") if make_recorder else None
         if recorder is not None:                                   # a recorder that cannot start never stops the show
             stack.append(("recorder", lambda: recorder.close(budget=REC_CLOSE), False))      # GL: on this thread
-            engine.recorder_command, engine.recorder_state = recorder.command, recorder.state
+            engine.recorder_command, engine.recorder_state, engine.recorder_private = recorder.command, recorder.state, getattr(recorder, "private_note", None)
             engine.recorder_ready = getattr(recorder, "ready", None)      # (a stand-in recorder may have none)
             engine.recorder_timing = getattr(recorder, "timing", None)     # the session log maps its lines into the video
             on_key = getattr(window, "on_record_key", None)
@@ -1458,12 +1466,20 @@ def run(args, backend):
         server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported,
                               assistant=assistant, pairing=pairing_state, on_token_rotated=on_rotated)
         stack.append(("server", server.stop, True))
+        if hasattr(engine, "bake_command"):                        # scenes as loops, drawn beside the show (stage.bake.job)
+            from .bake.job import HarvestJob
+            harvest = HarvestJob(library_root, busy=getattr(engine, "_performing", lambda: ""), lean=lambda: bool(getattr(engine, "lean_active", False)), after=getattr(server, "start_rescan", lambda: None),
+                                 look=getattr(engine, "room_look_now", dict))
+            engine.bake_command, engine.bake_state = harvest.command, harvest.state
+            stack.append(("harvest", harvest.close, True))
         server.welcome = welcome_mod.Welcome(new)
         for line in format_pairing_banner(server, show_qr=show_qr):
             _say(line)
         if not (args.no_browser or args.hidden):
             srv_host = getattr(server, "host", "127.0.0.1")
             open_url = getattr(server, "local_url", server.url) if srv_host in ("0.0.0.0", "") else server.url
+            if getattr(args, "touch", False):
+                open_url += "&phone=1"
             _quiet(lambda: webbrowser.open(open_url), warn, "open browser")
         if not args.hidden:                                           # the screen timeout must not stall a show
             stack.append(("keep awake", awake.keep_awake(), False))    # False: Windows releases on the asking thread only
@@ -1648,6 +1664,21 @@ def _blacked_out(engine):
         return False
 
 
+def _attach_lean_map(engine, pipeline, profile):
+    """Lean Mode: how large a mapped picture is drawn, and what is turned down when pictures come late."""
+    from .lean.mapping_out import LeanMapping
+    from .mapping.outputs import blend_active
+    store = engine.mapping
+
+    def mapped():
+        o = store.output()
+        return bool(o.set.surfaces) or blend_active(o.blend)
+    engine.lean_map = LeanMapping(profile.fps_cap or 30, engine.settings.get("lean_map"), mapped=mapped,
+                                  loading=lambda: pipeline.cache.stats()["loading"] > 0, log=_say,
+                                  scanning=lambda: getattr(engine.automap, "working", bool)(), free=pipeline.cache.clear,
+                                  room=getattr(store, "room", None))
+
+
 def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairing=None, server=None, placer=None):
     flog = FrameLog(os.environ["STAGE_FRAME_LOG"]) if os.environ.get("STAGE_FRAME_LOG") else None
     mark = flog.mark if flog is not None else (lambda name: None)
@@ -1656,6 +1687,7 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
     lean_prof = getattr(args, "_lean_profile", None)
     preview_on = getattr(lean_prof, "preview_enabled", True) if lean_prof is not None else True
     fps_cap = getattr(lean_prof, "fps_cap", None) if lean_prof is not None else getattr(args, "fps_cap", None)
+    lean_map = getattr(engine, "lean_map", None)
     frames, prev, qr_said = 0, time.perf_counter(), False
     if fps_cap:
         pace = 1.0 / float(fps_cap)
@@ -1678,13 +1710,18 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
         if extras is not None:
             _quiet(extras.tick, warn, "output windows")      # opens / closes windows when the outputs setting changed
         shared = extras is not None and extras.active
+        rest = lean_map.stopped(plan) if lean_map is not None else None      # Lean Mode: a camera scan stops the show meanwhile
+        if rest is not None:
+            plan = rest
         shown = plan if guard is None else guard.plan(plan)  # a clip that cannot be shown is replaced by the fallback clip
+        if lean_map is not None:                            # Lean Mode with mapping: what is turned down so that it keeps up
+            shown = lean_map.plan(shown)
         try:
             ids = clip_ids(plan)
             if shown is not plan:
                 ids |= clip_ids(shown)                      # the broken clip stays pinned so the cache's retry can still work
             fb = getattr(engine, "fallback_clip", None)
-            if isinstance(fb, str) and fb:
+            if isinstance(fb, str) and fb and rest is None:
                 ids.add(fb)                                 # loaded and kept before it is needed, never decoded in a hurry
             pipeline.pin(ids)
             pipeline.service()
@@ -1692,6 +1729,9 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
             warn("clip cache", ex)
         mark("clips")
         fw, fh = window.framebuffer_size()
+        if lean_map is not None and getattr(pipeline, "mapping", None) is not None:
+            lean_map.window = (fw, fh)
+            pipeline.mapping.limit = lean_map.limit()
         visible = fw > 0 and fh > 0                         # a minimised window has no size: draw nothing, do not spin
         capture = getattr(pipeline, "capture", None)
         dark = _blacked_out(engine)
@@ -1795,6 +1835,8 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
             _quiet(placer.service, warn, "choosing a screen")     # a screen that was only tried goes back by itself
         if guard is not None:
             guard.frame(raw, visible and frames > 0)         # the time between two frames, as the audience sees it
+        if lean_map is not None:
+            lean_map.frame(raw, visible and frames > 0)
         if remember is not None:
             _quiet(remember.tick, warn, "window place")      # a glfw error while displays change must not end the show
         others = not visible and (spout_on or (shared and extras.any_visible()))   # the main window is minimised, an extra one is not
@@ -1837,6 +1879,15 @@ def _attach_anchor_agent(engine, args, warn):
             warn("anchor agent", "the claude command line was not found: no anchors are placed unasked")
     except Exception as ex:
         warn("anchor agent", ex)
+
+
+def apply_local_model_setting(args, settings):
+    """No --local-model given: the `local_model` setting (`entheoloom model --use NAME`) names the local model."""
+    if getattr(args, "local_model", None) is None:
+        try:
+            args.local_model = settings.get("local_model")
+        except Exception:                                  # the default model then
+            pass
 
 
 def _attach_local_model(engine, args, warn):

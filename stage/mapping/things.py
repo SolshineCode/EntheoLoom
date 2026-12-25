@@ -69,7 +69,7 @@ class Perch(NamedTuple):
     room: float
 
 
-def _kind(name, wall, role, long_, w, h, area, leaves, top):
+def _kind(name, wall, role, long_, w, h, area, leaves, top, fills=1.0):
     words = set("".join(c if c.isalpha() else " " for c in name.lower()).split())
     if role in ("cloth", "ceiling"):
         return role
@@ -78,7 +78,7 @@ def _kind(name, wall, role, long_, w, h, area, leaves, top):
             return "plant" if k == "leaf" and leaves > 1 else k
     if wall:
         return "cloth" if words & set(_WORDS["cloth"]) else "ceiling" if "ceiling" in words else "wall"
-    if leaves > 2:
+    if leaves > 2 or fills < 0.15 and leaves:                          # a branch: hardly anything of its box is filled
         return "plant"
     if top and w > 1.7 * h:
         return "ledge"
@@ -337,8 +337,15 @@ def find(sset):
         area = float(seen.sum()) / (W * H)
         leaves = () if wall else _leaves(seen, x0, y0)
         top = () if wall else _top(seen, x0, y0)
+        fills = float(seen.sum()) / max((box[2] - box[0]) * (box[3] - box[1]), 1)
+        if not wall and fills < 0.20:                   # stems with leaves at their ends, drawn as one shape
+            from .stories import blades
+            got, at = blades(seen, x0, y0)
+            if len(got) > len(leaves):
+                leaves = tuple(Leaf(*l) for l in got)
+                foot = at
         name, role = str(s.get("name") or ""), s.get("role", "auto")
-        k = _kind(name, wall, role, long_, box[2] - box[0], box[3] - box[1], area, len(leaves), top)
+        k = _kind(name, wall, role, long_, box[2] - box[0], box[3] - box[1], area, len(leaves), top, fills)
         out.append(Thing(n, sid, name, k, tuple(np.asarray(r, float) for r in rs), box, tuple(map(float, centre)), order[sid], not wall, tuple(map(float, a)), tuple(map(float, foot)),
                          tuple(map(float, tip)), float(long_), area, _DARK[k], top, _spots(pts, deep, 40 if wall else 12), leaves if k in ("plant", "leaf") else ()))
     lit = np.zeros((H, W), np.uint8)
@@ -355,7 +362,7 @@ class Finder:
     def __init__(self, threaded=True):
         self.threaded, self.lock = threaded, threading.Lock()
         self.now, self.error = None, ""
-        self._asked, self._next, self._busy = None, None, False
+        self._asked, self._next, self._busy, self._done = None, None, False, None      # _done: the job that `now` came from
 
     def want(self, sset):
         rev = (id(sset), sset.rev, tuple(sset.output))
@@ -376,19 +383,23 @@ class Finder:
             self._work()
         return self.now
 
+    def ready(self, sset):
+        """Any thread: True when `now` belongs to this very mapping, as it is. The render thread has to have asked for it (want)."""
+        with self.lock:
+            return not self._busy and self._next is None and self._asked == (id(sset), sset.rev, tuple(sset.output))
+
     def _work(self):
         import pickle
         from .nearfield import from_key
-        last = None
         while True:
             with self.lock:
                 job, self._next = self._next, None
                 if job is None:
                     self._busy = False
                     return
-            if job == last:
+            if job == self._done and self.now is not None:             # only the pictures on the shapes changed, not the shapes
                 continue
-            last = job
+            self._done = job
             try:
                 sset = from_key(job[0])
                 names = pickle.loads(job[1])                            # our own bytes, made a moment ago in this process

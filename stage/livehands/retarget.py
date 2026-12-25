@@ -254,24 +254,25 @@ def fit(points, side="right", last=None, rounds=5, closed=None, touching=None):
     gaps = np.linalg.norm(q[list(TIPS[1:])] - q[4], axis=1)
     hold = np.array([1.0 - _soft((g - NEAR) / (APART - NEAR)) for g in gaps]) if touching is None else np.array([_soft((t - 0.40) / 0.30) for t in touching])
     x = _begin(want) if last is None else np.array(last, float)
-    if last is not None and ((_directions(x) - want) ** 2).sum() > 6.0:   # far off (15 bones, half a radian each): it begins anew
-        x = _begin(want)
     ask = np.where(gaps < NEAR, TOUCH, np.maximum(gaps - NEAR + TOUCH, TOUCH))
     if touching is not None:
         ask = TOUCH + (ask - TOUCH) * (1 - hold)
 
     rounds += 3 * bool((hold > 0.02).any())
     to, pull, gap = want.tolist(), hold.tolist(), ask.tolist()
-    for _ in range(rounds):
-        a, g, _d = _slope(x, to, pull, gap)
+    for n in range(rounds + 1):
+        a, g, d = _slope(x, to, pull, gap)
+        if n == 0 and last is not None and ((np.array(d) - want) ** 2).sum() > 6.0:      # far off (15 bones, half a radian each): it begins anew
+            x = _begin(want)
+            continue
         old, x = x, np.clip(x - np.clip(np.linalg.solve(a + 0.012 * _EYE, g), -0.35, 0.35), LOW, HIGH)
-        if np.abs(x - old).max() < 0.015:                             # a hand that is followed gets here in two or three
+        if np.abs(x - old).max() < 0.02 or n == rounds:               # a hand that is followed gets here in two or three
             break
     if closed is not None:                                            # a finger that is surely closed is drawn closed, also where its points were guessed badly
         for i in range(4):
             k = _soft((closed[i] - 0.60) / 0.30) * (1 - hold[i])
             x[3 * i + 3:3 * i + 6] = np.maximum(x[3 * i + 3:3 * i + 6], k * 1.0 + (1 - k) * x[3 * i + 3:3 * i + 6])
-    cos = np.clip((_directions(x) * want).sum(-1), -1, 1)
+    cos = np.clip((np.array(d) * want).sum(-1), -1, 1)                # as it was one small step ago
     j = x[:15].reshape(5, 3)
     curl = np.empty(5)
     curl[0], curl[1:] = 0.5 * (j[0, 1] + j[0, 2]), j[1:] @ (0.35, 0.45, 0.20)

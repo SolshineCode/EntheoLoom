@@ -225,6 +225,7 @@ def test_releasing_a_view_keeps_the_shared_program_texture_alive(wins, cache):
         comp.release()
 
 
+@pytest.mark.real_card("a limit of milliseconds a frame")
 def test_cost_of_an_extra_output_at_1280x800(capsys):
     """GPU and CPU time one extra output window adds per frame at 1280 x 800: switch context, wait on the fence, draw
     one full-frame cropped surface with an edge blend from the shared program, switch back. Swaps are not counted

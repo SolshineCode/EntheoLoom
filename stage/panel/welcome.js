@@ -100,7 +100,17 @@ function loopsStep() {
   }
   const problem = (title, what, label, fn) => [h('p', { class: 'wl-big', role: 'alert', text: title }), h('p', { text: what }), h('div', { class: 'row-inline' }, btn(label, fn, 'primary'))];
   const OFFLINE = ['No internet connection', 'The loops could not be reached. Connect this computer to the internet, then press Try again. What has arrived is kept.'];
-  const get = async () => { trouble = null; if (!await startStarter()) trouble = 'server'; sig = null; api.paint(); };
+  const picked = new Set();                // further groups of the pack, each only when it is ticked; the pack itself unless it is unticked
+  let base = true;
+  const lean = () => !!(S.live && S.live.lean && S.live.lean.active);
+  const offered = () => (info && Array.isArray(info.groups) ? info.groups : []).filter((g) => !!g.lean === lean() && g.missing);
+  const get = async () => { trouble = null; if (!await startStarter({ groups: offered().filter((g) => picked.has(g.id)).map((g) => g.id), base })) trouble = 'server'; sig = null; api.paint(); };
+  function choice(label, words, on_, set) {
+    const box = h('input', { type: 'checkbox' });
+    box.checked = on_;
+    box.addEventListener('change', () => { set(box.checked); sig = null; api.paint(); });
+    return h('label', { class: 'wl-pick' }, box, h('span', {}, h('strong', { text: label }), words ? h('span', { class: 'dim', text: ' ' + words }) : null));
+  }
   const room = (i) => ['Not enough space on this computer', 'The loops need ' + sizeText(i.need_mb) + ' free and ' + sizeText(i.free_mb) + ' is left. Delete something you do not need, then press Try again.'];
   function draw(s) {
     const st = s && s.state;
@@ -113,9 +123,22 @@ function loopsStep() {
     else if (st === 'cancelled') body.replaceChildren(...problem('Download stopped', (s.installed.length ? s.installed.length + ' loops arrived and are ready. ' : '') + 'Press Go on to get the rest.', 'Go on with the download', get));
     else if (st === 'done') body.replaceChildren(h('p', { class: 'wl-ok', role: 'status', text: 'The loops are here. Press Next.' }));
     else if (!info && have === null) body.replaceChildren(h('p', { role: 'status', text: 'Looking for the loops...' }));
-    else if (info && !info.missing) body.replaceChildren(h('p', { class: 'wl-ok', role: 'status', text: 'You have the starter loops. Press Next.' }));
+    else if (info && !info.missing && !offered().length) body.replaceChildren(h('p', { class: 'wl-ok', role: 'status', text: 'You have the starter loops. Press Next.' }));
     else if (info && info.free_mb !== null && info.free_mb < info.need_mb) body.replaceChildren(...problem(...room(info), 'Try again', recheck));
     else if (info) {
+      const more = offered(), mb = (base ? info.missing_mb : 0) + more.reduce((a, g) => a + (picked.has(g.id) ? g.missing_mb : 0), 0);
+      const go = btn('Download the loops', get, 'primary');
+      go.disabled = !mb;
+      if (!info.missing) base = false;
+      if (more.length) {
+        body.replaceChildren(...[h('p', { text: 'Loops are short moving pictures that repeat without a visible seam. Choose what you want; you can get the rest later.' }),
+          info.missing ? choice(info.missing + ' free loops, ' + sizeText(info.missing_mb), 'a mixture to start with', base, (v) => { base = v; }) : null,
+          ...more.map((g) => choice(g.title + ', ' + g.missing + (g.missing === 1 ? ' loop, ' : ' loops, ') + sizeText(g.missing_mb), g.words, picked.has(g.id), (v) => { if (v) picked.add(g.id); else picked.delete(g.id); })),
+          h('p', { role: 'status', text: mb ? 'Together ' + sizeText(mb) + ' to download.' + (info.free_mb !== null ? ' You have ' + sizeText(info.free_mb) + ' of free space.' : '') : 'Nothing is chosen.' }),
+          h('div', { class: 'row-inline' }, go),
+          h('p', { class: 'dim', text: 'Licence: ' + (info.licence || 'see the release page') + '. You may use them in your own shows if you name EntheoLoom.' })].filter(Boolean));
+        return;
+      }
       body.replaceChildren(...[h('p', { text: 'Loops are short moving pictures that repeat without a visible seam. A show is made of them.' }),
         have ? h('p', { text: 'You already have ' + have + '. You can go on, or get these too.' }) : null,
         h('p', {}, h('strong', { text: info.missing + ' free loops, ' + sizeText(info.missing_mb) + ' to download.' }), info.free_mb !== null ? ' You have ' + sizeText(info.free_mb) + ' of free space.' : ''),

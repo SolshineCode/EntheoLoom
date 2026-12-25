@@ -33,7 +33,7 @@ def test_a_strobe_is_found_with_its_second_and_a_slow_fade_is_fine(tmp_path):
     d = F.flicker(video(tmp_path / "s.mp4", calm + strobe))
     assert d["state"] == "stop" and d["swings"] > 4 and 1.5 <= d["when"] <= 3.0 and "0:0" in d["words"], d
     five = F.flicker(video(tmp_path / "5.mp4", [grey(230 if (i // 3) % 2 else 20) for i in range(90)]))
-    assert five["state"] == "stop" and five["flashes"] >= 5 and "worst second" in five["words"], ("exactly as fast as the swings' step", five)
+    assert five["state"] == "stop" and five["flashes"] >= 5 and five["swings"] >= 10 and "more than three" in five["words"], ("exactly as fast as the swings' step", five)
     slow = F.flicker(video(tmp_path / "f.mp4", [grey(int(127 + 100 * np.sin(i / 60 * np.pi))) for i in range(120)]))
     assert slow["state"] == "good" and slow["swings"] <= 3 and "does not make it safe for everyone" in slow["words"], slow
 

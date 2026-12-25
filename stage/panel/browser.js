@@ -8,6 +8,7 @@ import { pretty } from './fxlist.js';
 import { createImporter, attachDrop } from './importer.js';
 import { createVisionStatus, openClipVision } from './vision.js';
 import { looksPane } from './looks.js';
+import { roomScenesPane } from './room_scenes.js';
 
 const q = { text: '', tags: new Set(), beats: '', order: 'recent' };
 const ORDER_LABEL = { recent: 'Newest', name: 'Name', stars: 'Stars' };
@@ -20,7 +21,7 @@ export function initBrowser(root) {
   const tabs = {};
   const show = (name) => { for (const k of Object.keys(panes)) { panes[k].hidden = k !== name; tabs[k].classList.toggle('on', k === name); tabs[k].setAttribute('aria-selected', String(k === name)); } emit('browsertab', name); };
   const bar = h('div', { class: 'tabs3', role: 'tablist' });
-  for (const [k, label] of [['lib', 'Library'], ['fx', 'Effects'], ['src', 'Sources'], ['looks', 'Looks']]) {
+  for (const [k, label] of [['lib', 'Library'], ['fx', 'Effects'], ['src', 'Sources'], ['looks', 'Looks'], ['scenes', 'Room scenes']]) {
     tabs[k] = h('button', { type: 'button', role: 'tab', class: 'btn tab', text: label, onclick: () => show(k) });
     bar.appendChild(tabs[k]);
   }
@@ -31,7 +32,8 @@ export function initBrowser(root) {
   panes.fx = effectsPane();
   panes.src = sourcesPane();
   panes.looks = looksPane();                 // saved looks (looks.js)
-  root.append(bar, panes.lib, panes.fx, panes.src, panes.looks);
+  panes.scenes = roomScenesPane();           // what was on the wall, for any other room (room_scenes.js)
+  root.append(bar, panes.lib, panes.fx, panes.src, panes.looks, panes.scenes);
   show('lib');
   loadTags();
   search();
@@ -295,8 +297,9 @@ export async function starterManifest() {
 
 // For the first steps screen (welcome.js), which shows the same download: its state, and the two buttons.
 export const starterState = () => st.last;
-export async function startStarter() {
-  try { await postJson('/api/library/starter/start', {}); }
+// `what`: {groups: [ids], base: false to leave the pack itself out}; nothing: the pack itself.
+export async function startStarter(what) {
+  try { await postJson('/api/library/starter/start', what && Array.isArray(what.groups) ? what : {}); }
   catch (err) { if (err.status !== 409) { pushError('starter', 'Could not start the download: ' + err.message); return false; } }
   st.watching = true;
   st.last = Object.assign({}, st.last, { state: 'running', mb: null, got_mb: 0, ready: 0, installed: [], skipped: [], failed: [], reason: null, offline: false });

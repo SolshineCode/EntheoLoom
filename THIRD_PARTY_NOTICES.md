@@ -125,7 +125,8 @@ ask for it (`python -m stage.livehands.model`). It is not in this repository, an
 - The model card says what it is for: research and entertainment, not decisions about human life, and no surveillance or
   recognition of persons. It also says that gloves, jewellery, things held in the hand and low light make it worse.
 - The numbers that say how the two networks are fed and read (anchor grid, square round the hand) follow MediaPipe's published
-  graphs (Apache-2.0). They are written anew in `stage/livehands/track.py` and run with OpenCV (Apache-2.0); MediaPipe's program is not used.
+  graphs (Apache-2.0). They are written anew in `stage/livehands/track.py` and run with OpenCV (Apache-2.0); MediaPipe's program is not bundled; Stage uses it if you have
+  installed the package `mediapipe` (Apache-2.0) yourself, because it is quicker.
 
 ## Optional model-making tools (shape-forge)
 

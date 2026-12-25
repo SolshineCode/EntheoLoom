@@ -1,0 +1,111 @@
+# Lean Mode with projection mapping: its tests, drawn by Mesa's software OpenGL because a build machine has no graphics card.
+# That shows whether things are right, never whether they are fast.
+name: Lean mapping
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/lean-check.yml"
+      - "stage/lean/**"
+      - "stage/mapping/**"
+      - "stage/rig/**"
+      - "stage/app.py"
+      - "stage/engine.py"
+      - "stage/settings.py"
+      - "stage/decode/**"
+      - "stage/panel/**"
+      - "tests/stage/test_stage_lean*"
+      - "tests/stage/test_stage_touchmap.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lean-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      GALLIUM_DRIVER: llvmpipe
+      LP_NUM_THREADS: "4"
+      TOUCH_SHOTS: shots
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages and software OpenGL
+        shell: pwsh
+        run: |
+          py -3.11 -m venv .venv
+          .venv\Scripts\python -m pip install --disable-pip-version-check -r requirements.txt pytest playwright==1.65.2
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z -OutFile mesa.7z
+          if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne 'C84F03AB5732298821E9D72C9D459F5301A1F1A98CE9A195F0E5FABFC8056D08') { throw 'mesa: wrong SHA-256' }
+          7z x mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll | Out-Null
+          # beside every python.exe that may run: the environment's and the one it stands for
+          $base = .venv\Scripts\python -c "import sys; print(sys.base_prefix)"
+          Copy-Item mesa\x64\*.dll .venv\Scripts
+          Copy-Item mesa\x64\*.dll $base
+          Add-Content $env:GITHUB_PATH "$PWD\mesa\x64"
+      - name: Lean Mode, mapping, the touch page, the camera switch (simulated room)
+        run: >
+          .venv\Scripts\python -m pytest -q -rs --durations=15 tests/stage/test_stage_lean_mapping_gl.py tests/stage/test_stage_lean_mapping_out.py
+          tests/stage/test_stage_lean_cammap.py tests/stage/test_stage_lean_speedtest.py tests/stage/test_stage_lean_tablet.py tests/stage/test_stage_touchmap.py
+      # left out: two tests that need Lean Mode off, which software OpenGL switches on by itself
+      - name: What was there before
+        if: ${{ !cancelled() }}
+        run: >
+          .venv\Scripts\python -m pytest -q -rs tests/stage/test_stage_lean_budgets.py tests/stage/test_stage_lean_gate.py tests/stage/test_stage_lean_integration.py
+          tests/stage/test_stage_lean_profile.py tests/stage/test_stage_mapping.py tests/stage/test_stage_mapping_gl.py tests/stage/test_stage_automap.py
+          tests/stage/test_stage_automap_gl.py tests/stage/test_stage_automap_panel.py tests/stage/test_stage_app.py tests/stage/test_stage_outputs_app.py
+          tests/stage/test_stage_phone_ui.py tests/stage/test_stage_phone_logic.py tests/stage/test_stage_phone_headless.py
+          tests/entheoloom
+          --deselect tests/stage/test_stage_app.py::test_a_spout_sender_made_in_this_process_shows_on_the_programs_output_through_the_http_api
+          --deselect tests/stage/test_stage_outputs_app.py::test_two_hidden_output_windows_through_the_whole_program
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: lean-pictures
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # The whole program in its worst case, as on the tablet: full screen, one task after the other.
+  speed-test:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      GALLIUM_DRIVER: llvmpipe
+      LP_NUM_THREADS: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages and software OpenGL
+        shell: pwsh
+        run: |
+          py -3.11 -m venv .venv
+          .venv\Scripts\python -m pip install --disable-pip-version-check -r requirements.txt pytest playwright==1.65.2
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z -OutFile mesa.7z
+          if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne 'C84F03AB5732298821E9D72C9D459F5301A1F1A98CE9A195F0E5FABFC8056D08') { throw 'mesa: wrong SHA-256' }
+          7z x mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll | Out-Null
+          # beside every python.exe that may run: the environment's and the one it stands for
+          $base = .venv\Scripts\python -c "import sys; print(sys.base_prefix)"
+          Copy-Item mesa\x64\*.dll .venv\Scripts
+          Copy-Item mesa\x64\*.dll $base
+          Add-Content $env:GITHUB_PATH "$PWD\mesa\x64"
+      - name: A screen as large as a projector's picture
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Continue
+          Get-DisplayResolution
+          exit 0
+      - name: The speed test itself, very short, in a real full-screen window
+        shell: cmd
+        run: |
+          .venv\Scripts\python -m entheoloom speed-test --quick --no-questions --out speed-test-software-only.txt < nul
+          findstr /C:"flat surfaces, picture 1920 x 1080: 30 fps" speed-test-software-only.txt

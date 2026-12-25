@@ -114,6 +114,7 @@ def contract_commands():
              "slot_text", "text_show", "text_hide",                      # "Text layers"
              "objcal",                            # "A model on its real object: object calibration"
              "automap",                           # "Automatic mapping from a webcam scan"
+             "loopset", "bake",                   # "Captured scenes, sets of loops, harvesting"
              "lights",                            # "Lights"
              "drop",                              # "The living wall": the drop
              "mudra",                             # "Mudras"
@@ -128,6 +129,7 @@ def contract_commands():
              "check_picture",                     # "Picture check"
              "focus_chart",                       # "The focus chart"
              "figures", "slot_figures",           # "Figures that play with the room"
+             "scene_pack",                        # "Room scenes"
              "hands_play",                        # "Hands that play with the room"
              "theme"}                             # "Theme show"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
@@ -3577,7 +3579,7 @@ def test_browser_looks_tab_and_midi_button_keep_the_one_screen_layout(browser, f
     page, bad = open_panel(browser, d["url"])
     page.set_viewport_size({"width": size[0], "height": size[1]})
     page.wait_for_timeout(300)
-    assert page.locator("#browser .tabs3").get_by_role("tab").count() == 4
+    assert page.locator("#browser .tabs3").get_by_role("tab").count() == 5
     for tab in ("Looks", "Library"):
         page.locator("#browser .tabs3").get_by_role("tab", name=tab).click()
         page.wait_for_timeout(150)

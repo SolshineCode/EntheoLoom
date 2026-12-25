@@ -95,6 +95,10 @@ US dollars or more, in which case commercial use is not licensed. That is a summ
 command again and it downloads nothing. `--check` only says whether the model is there, `--model NAME` fetches another
 Ollama model (then start with `.\entheoloom --local-model NAME`). The EntheoLoom repository holds no model files.
 
+For a weak machine there are smaller ones: `.\entheoloom model --list` shows the measured models with size, licence and result,
+`.\entheoloom model --pick LFM2-700M` fetches the small one (0.47 GB), and `.\entheoloom model --use LFM2-700M` makes it the one
+that is asked from the next start (`--use default` goes back).
+
 ## 2. Get some loops
 
 Stage plays loops from the `library` folder (the first steps can fill it for you). Pick any of these:
@@ -104,6 +108,9 @@ Stage plays loops from the `library` folder (the first steps can fill it for you
   ```powershell
   .\entheoloom starter
   ```
+
+  The pack has further groups that come only when you ask for them, such as [captured scenes](CAPTURED_SCENES.md) with depth: tick them on
+  the first-run screen, or use `--list` to see them and `--group depth` to get one. On a small computer take `--group depth-small`.
 
   Or, once Stage is running, press **Get starter loops** in the Library. It is in the middle of an empty library, and
   in the **Filters** menu when you already have loops. It asks before it downloads. Clips you already have are skipped,
@@ -351,6 +358,13 @@ Press **Add video or image** in the Library, or drop files onto the browser from
   tempo to cut at and how the loop closes (Auto, Crossfade, Bounce or None), then press **Start**.
 - **Still images** (.png, .webp, .jpg, .tif, .bmp) become one clip. Transparency is kept, so a PNG cut-out floats over
   the layers below it.
+- **Neon from a picture.** Add a drawing and pick *How to show it: As neon*. Black lines become glass tubes in the colours
+  beside them, large black areas become outlines, flat colours get an outline of their own, and everything else is black. With
+  *light runs along the tubes* it is a loop of 8 beats. Drawings, logos and comics work best, white lines on black too; a photo gives
+  only its edges. A picture with no lines or edges is refused, and says so. In a terminal: `python -m loopkit.ingest fish.png --neon`
+  or `--neon=run`.
+
+  ![A leaf as in a photo, a pencil drawing, a white drawing on black and a fish with thick black outlines, each beside itself as neon tubes](img/neon_from_picture.jpg)
 - **Animated GIFs** become loops and keep their transparency. So do videos with real transparency (ProRes 4444,
   WebM with alpha). A GIF that is too short for the lengths you picked keeps one loop of the longest length that fits.
 - **Where is this from?** The import sheet asks this for each file: **I made it**, **I own it or have rights**, or
@@ -668,7 +682,8 @@ whole figure with a small face against a large head only half lines up: the face
 
 - **BLACKOUT** (Shift+B in the panel, B in the output window) takes the picture dark at once. It turns into
   **RESTORE**: press it again to bring the picture back to the level it had. Nothing at all is lit meanwhile, not even the test
-  grid, the key list (**H**) or the pairing QR code. They appear again when it ends.
+  grid, the key list (**H**) or the pairing QR code. They appear again when it ends. Only RESTORE ends a blackout: a Master
+  fader moved meanwhile, on screen or on a controller, sets the level that comes back.
 - **FREEZE** (F in the output window) holds the output picture still while everything else keeps running. Press it
   again to let go. A blackout also lets go of a freeze.
 - **Master** is the brightness of the whole output, mapped surfaces with a plain colour or an edge glow included. Test pictures and other
@@ -1021,6 +1036,19 @@ Neon, the wall of blocks and the hands are also generators: **Room: neon lines**
 - They are drawn onto the real walls after the films. So a film in a layer **above** a look still lies below it on the wall. The cell then says **! under a look**, and the strip of its layer says which one.
 - They are on the main output only, not in the preview and not in recordings, and not in Lean Mode. At most 4 at once. The **Room look** card is separate: it lies underneath them.
 
+### Fairies behind real things
+
+![Small glowing fairies fly over a mapped corner of a room: one comes out from behind a real leaf, others hover before a drawn mandala on a cloth](img/fairies/on_a_real_wall.webp)
+
+*Filmed with a phone: one projector, a real corner, real plants and a cloth. The neon lines and the fairies are Stage, live.*
+
+Fairies live behind the mapped things. They peek out, fly across to another plant, wave and hide again. Because Stage knows the outline of each thing, they vanish at the edge of the real leaf.
+
+1. Map the room first, so that the plants and other things are surfaces of their own. In **MAPPING**, switch on **Fairies**.
+2. **How many**, **Size** and **How shy** set how much happens. Start with three or four.
+3. Over neon lines they are easily lost: turn the neon down, or make them larger. In the dark they are seen best.
+4. If light falls on the rim of a leaf, raise **Dark edge**.
+
 ### Send the picture to another program (Spout)
 
 Other programs on the same Windows PC, such as OBS, Resolume, MadMapper or TouchDesigner, can take Stage's picture live.
@@ -1050,7 +1078,8 @@ named here.
 
 Press **REC VIDEO** at the bottom right, or Ctrl+R in the output window. Stage records the output with the sound it
 reacted to. The arrow next to it has the video settings, the list of recordings and **Open folder**. Recordings go to
-`stage_state/recordings/`.
+`stage_state/recordings/`. In a terminal, `.\entheoloom recordings` lists them and `.\entheoloom report-card FILE` checks one for
+repeated and black frames.
 
 When you stop, Stage joins the picture and the sound into one file. For a long recording this takes a while (about
 half a minute for 20 minutes of video on the test laptop). You can close Stage meanwhile: the file is finished in
@@ -1658,3 +1687,10 @@ is on, its universe, and what each channel moves: the master, a layer's fader, a
 does nothing until it moves, so connecting a desk with its faders down does not darken the show.
 
 The patch is saved with this computer's settings, not with a show: it belongs to the room.
+
+## 30. From a terminal
+
+A terminal on the same computer can play the show too, also over SSH: `.\entheoloom ctl list` shows the actions,
+`.\entheoloom ctl state` what is playing, and `.\entheoloom ctl cue --column 2` cues a column. It prepares PREVIEW and NEXT. GO and
+live edits need `--allow-live`, blackout and freeze need `--allow-safety`. See
+[Control Stage from a terminal or over SSH](AGENTS.md#control-stage-from-a-terminal-or-over-ssh).

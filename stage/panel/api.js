@@ -48,6 +48,11 @@ export function getBlob(path, ms = BULK_TIMEOUT_MS) {
   });
 }
 
+// Commands sent while the page goes away: the browser finishes this request by itself.
+export function lastWords(cmds) {
+  fetch('/api/cmd', { method: 'POST', keepalive: true, headers: Object.assign({ 'Content-Type': 'application/json' }, HEADERS), body: JSON.stringify(cmds) }).catch(() => {});
+}
+
 export function postJson(path, body, ms = API_TIMEOUT_MS) {
   const opts = { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, HEADERS), body: JSON.stringify(body) };
   return withBody(path, opts, ms, async (r) => {

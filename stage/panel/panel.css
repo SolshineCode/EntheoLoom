@@ -180,7 +180,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 .selblock { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--line); }
 
 /* browser */
-.tabs3 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; flex: none; }
+.tabs3 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; flex: none; }
 .pane { display: flex; flex-direction: column; gap: 8px; }
 .libbar { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -520,3 +520,5 @@ body.adj-next #layerpanel, body.adj-next #clippanel { background: #131d2a; }
 .wl-foot { border-top: 1px solid var(--line); padding-top: 12px; }
 .wl-gap { flex: 1; }
 @media (max-width: 480px) { .wl-overlay { padding: 0; } .wl { height: 100%; border-radius: 0; border-width: 0; padding: 14px; } .wl-slot { flex: 1 0 auto; } .wl-row .btn { width: 100%; } }
+.wl-pick { display: flex; align-items: flex-start; gap: 10px; min-height: 40px; padding: 6px 0; cursor: pointer; }
+.wl-pick input { width: 20px; height: 20px; margin-top: 2px; flex: none; }

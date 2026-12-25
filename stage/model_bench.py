@@ -235,13 +235,19 @@ def parse_args(argv):
     csv = lambda s: [x.strip() for x in s.split(",") if x.strip()]          # noqa: E731
     ap.add_argument("--models", type=csv, default=list(CANDIDATES), help="models to compare, comma separated "
                     "(default: the default model and the small candidates)")
+    ap.add_argument("--model", action="append", default=[], metavar="NAME",
+                    help="one model to measure (repeatable; with --models, added to that list); see: entheoloom model --list")
     ap.add_argument("--scenes", type=int, default=SCENES, help=f"scenes per model (default {SCENES})")
     ap.add_argument("--constrained", choices=("on", "off", "both"), default="both",
                     help="on: JSON limited to the options; off: plain text; both (default)")
     ap.add_argument("--threads", type=int, default=THREADS, help=f"processor threads for the model (default {THREADS})")
     ap.add_argument("--seed", type=int, default=SEED, help=f"seed for the scenes (default {SEED})")
     ap.add_argument("--out", default="model_bench.json", help="the JSON to write (default model_bench.json)")
-    return ap.parse_args(argv)
+    o = ap.parse_args(argv)
+    if o.model:
+        named = "--models" in argv or any(a.startswith("--models=") for a in argv)
+        o.models = list(dict.fromkeys((o.models if named else []) + o.model))
+    return o
 
 
 def main(argv=None, post=_post, get=_get, clock=time.perf_counter, say=print):
