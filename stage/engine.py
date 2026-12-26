@@ -45,6 +45,7 @@ from . import looks as _lk
 from . import localmodel as _lm
 from . import changes as _changes
 from . import focuschart as _focus
+from . import ableton_link as _link
 from . import obs as _obs
 from .roomsense import OFF_PACKET as _ROOM_OFF, ZERO_SIGNALS as _ROOM_ZERO
 from .showpilot import ShowPilot, layer_kind as _showpilot_layer_kind
@@ -278,6 +279,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.focus = self.mapping.focus = _focus.FocusChart()      # the chart to turn a projector's lens by: never saved, off at every start
         from .spout_out import SpoutControl                    # the picture as a Spout sender (off by default)
         self.spout_out = SpoutControl(self.settings)
+        self.link = _link.LinkControl(self.settings, self.clock)     # Ableton Link: joins nothing until the app calls link.start()
         self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
         self.lights = None                                     # a stage.lights.LightsControl, attached by the app (attach_lights)
         self.lean_selection = None                             # Lean Mode (stage.lean), attached by the app (attach_lean)
@@ -884,6 +886,7 @@ class Engine(TimelineMixin, LooksMixin):
             except Exception:
                 pass
         self.anchor_desk.close()
+        self.link.close()
         if self.livehands is not None:
             self.livehands.close()
         if self._worker is not None:
@@ -1185,6 +1188,7 @@ class Engine(TimelineMixin, LooksMixin):
                 self._err(0, "reactivity", ex)
             self._last_signals = sig
             self._clock_state = st
+            self._guard("link", self.link.frame)
             self._guard("tempo_match", self._tempo_match_frame, st, sig)
             self._tl_frame(st)
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
@@ -1421,6 +1425,7 @@ class Engine(TimelineMixin, LooksMixin):
             d = ts - sec
             self._tap_off = d if self._tap_off is None else min(self._tap_off, d)
             placed = sec + self._tap_off
+        self._tempo_is_ours()
         self.clock.tap(placed if self._own_clock and placed is not None else None)
         self._tempo_src = self._tempo_src or "tap"
 
@@ -1431,6 +1436,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.clock.nudge(_num(c.get("rate"), "rate"))
 
     def _cmd_bpm(self, cid, c, ts):
+        self._tempo_is_ours()
         self.clock.set_bpm(_num(c.get("value"), "value"))
         self._tempo_src = "ctl"
 
@@ -1442,7 +1448,7 @@ class Engine(TimelineMixin, LooksMixin):
         """{mode, known, source}: tempo match's switch and whether the music's tempo is known (and how)."""
         src = self._tempo_src
         cs = getattr(self._clock_state, "source", None) if getattr(self, "_clock_state", None) is not None else None
-        if cs in ("midi", "link"):
+        if cs == "midi" or (cs == "link" and self.link.shared()):     # alone in a Link session nobody has said a tempo
             src = cs
         return dict(mode=self.tempo_match, known=src is not None, source=src)
 
@@ -1541,7 +1547,8 @@ class Engine(TimelineMixin, LooksMixin):
 
     def _tempo_match_frame(self, st, sig):
         """Hand tempo match to the transport; in auto, follow a steady confident audio tempo until the performer sets one."""
-        if (_tmatch.base_mode(self.tempo_match) == "auto" and self._tempo_src is None and getattr(st, "source", "internal") == "internal"):
+        if (_tmatch.base_mode(self.tempo_match) == "auto" and self._tempo_src is None
+                and (getattr(st, "source", "internal") == "internal" or self.link.alone())):
             t, conf = float(sig.get("tempo", 0.0) or 0.0), float(sig.get("tempo_confidence", 0.0) or 0.0)
             now = self._now()
             if t > 0.0 and conf >= AUDIO_TEMPO_CONF:
@@ -1565,9 +1572,11 @@ class Engine(TimelineMixin, LooksMixin):
         self.clock.resume()
 
     def _cmd_half(self, cid, c, ts):
+        self._tempo_is_ours()
         self.clock.half()
 
     def _cmd_double(self, cid, c, ts):
+        self._tempo_is_ours()
         self.clock.double()
 
     def _cmd_surf(self, cid, c, ts):
@@ -1728,6 +1737,18 @@ class Engine(TimelineMixin, LooksMixin):
     def _cmd_spout_out(self, cid, c, ts):
         """The Spout output: {enabled?, name?, picture?}, checked, saved and applied live (stage.spout_out)."""
         self.spout_out.command(c)
+
+    def _cmd_link(self, cid, c, ts):
+        """Ableton Link: {enabled?, start_stop?} or {op: toggle | bar1} (stage.ableton_link). Other people see it, so only a person."""
+        if self._cur_who is not None and self._cur_who[0] in AUTO_SOURCES:
+            raise ValueError("only a person switches Ableton Link: other people on the network see it")
+        self.link.command(c)
+
+    def _tempo_is_ours(self):
+        """Before a tempo change: in a Link session with others the automatic shows leave the tempo alone. (An AI's tempo command
+        needs live control before it ever gets here: assistant.next_refusal, mcp_server.)"""
+        if self._cur_who is not None and self._cur_who[0] in ("showpilot", "demopilot") and self.link.shared():
+            raise ValueError("the tempo is shared over Ableton Link: only a person changes it for everybody")
 
     def attach_osc(self, bridge):
         """Give the engine a stage.osc.OscBridge (or None); the engine closes it."""
@@ -3729,7 +3750,7 @@ class Engine(TimelineMixin, LooksMixin):
             copilot=dict(self.copilot.packet(), local=self._local_status()),
             mapping=dict(self.mapping.packet(), auto=self.automap.packet()), figures=self.figures.packet(), scenes=self.scenes.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(), focus_chart=self.focus.packet(),
-            lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
+            lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(), link=self.link.packet(),
             lean=self.lean_packet(), play=self.play.packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
             fps=_r(self._fps, 1))
@@ -3744,7 +3765,7 @@ _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", 
     | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "showpilot", "copilot", "copilot_skip",
                  "copilot_next"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
-_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "output_place", "osc_settings", "spout_out",
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "output_place", "osc_settings", "spout_out", "link",
                                          "sidechain_input", "slot_randomize_gen", "slot_gen_preset", "bake"])
 _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")

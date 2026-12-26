@@ -241,6 +241,7 @@ class CapabilityGate:
             put("smoke_particles", ON, LIVE_OK)
             put("relief_skins", ON, LIVE_OK)
             put("midi", ON, LIVE_OK)
+            put("ableton_link", ON, LIVE_OK)
             put("local_llm", ON, LIVE_OK)
             put("senses", ON, LIVE_OK)
             put("camera", ON, LIVE_OK)
@@ -289,6 +290,7 @@ class CapabilityGate:
             degraded_to=None if p.relief_skins_enabled else "flat-skin")
         put("midi", ON if pol["midi"] else OFF, LIVE_OK if pol["midi"] else UNAVAILABLE,
             "" if pol["midi"] else "MIDI does not run in Lean Mode until an instrument is chosen on the Play along card")
+        put("ableton_link", ON, LIVE_OK, "Works in Lean Mode; nothing is loaded or opened until it is switched on")
         put("local_llm", ON if pol["assistant"] else OFF, LIVE_OK if pol["assistant"] else UNAVAILABLE,
             "" if pol["assistant"] else "Local LLM / assistant disabled by default in Lean Mode")
         put("senses", ON if pol["senses"] else OFF, LIVE_OK if pol["senses"] else UNAVAILABLE,
