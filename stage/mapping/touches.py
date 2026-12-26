@@ -13,6 +13,10 @@
                pull     the lines are drawn along to where the finger is and snap back when it lets go
                trail    a line of light where the finger went
                none     nothing
+               (spot)   only the small light under the finger: a large surface between two of its answers
+
+A LARGE surface (a wall, a cloth: more than LARGE of the picture, or nothing in particular) answers calmly, always and whatever the flash limiter does, for what it does the whole picture does: its rings run so slowly that a spot sees CRESTS of them a second, they begin within a quarter of a
+second, they are the weaker the larger it is and the more extra light it has, and there is one such answer at a time, REST seconds apart. What touches it in between lights up under the finger only (`spot`). Drumming on a wall sent four trains of rings a second through all its lines: 10 swings a second where more than 6 is too much.
 
 The drawing: SWAY_GLSL is put into stage.mapping.neon's shader (where the pattern is looked up, and how much light is added), BLOCKS_GLSL into the block wall's. `uniforms` and `solid` give
 what they need. While nothing is touched, `count` is 0 and both cost one comparison."""
@@ -26,8 +30,10 @@ from . import stories as _stories
 MOST, TRAIL = 8, 12
 HOW = ("knock", "drum", "land", "pluck", "brush", "press", "pinch", "draw", "hold")
 ANSWERS = ("own", "ripple", "tremble", "glow", "sparks", "print", "pull", "trail", "none")
-CODE = dict(ripple=1, tremble=2, glow=3, sparks=4, print=5, pull=6, trail=7)
-LASTS = dict(ripple=4.0, tremble=3.8, glow=4.2, sparks=1.3, print=1.3, pull=2.0, trail=4.5)      # seconds after the touch is over
+CODE = dict(spot=0, ripple=1, tremble=2, glow=3, sparks=4, print=5, pull=6, trail=7)
+LASTS = dict(spot=0.9, ripple=4.0, tremble=3.8, glow=4.2, sparks=1.3, print=1.3, pull=2.0, trail=4.5)      # seconds after the touch is over
+LARGE, REST, CRESTS = 0.04, 3.2, 1.1      # share of the picture; seconds between two answers of large surfaces (as long as one train of rings takes to pass); rings a second at one spot: each pushes a bright line over it and back, and that is two
+_WIDE = ("ripple", "sparks", "tremble")      # answers that run through all the lines of what was touched
 
 
 class Touch(NamedTuple):
@@ -57,9 +63,12 @@ def own(how, thing):
 class _One:
     def __init__(self, touch, code, thing, held):
         self.touch, self.code, self.thing, self.held = touch, code, thing, held
+        self.light = 0.0                                               # as `level`, but it rises softly on a large surface: that is how bright the lines get. A block sinks at once
         self.age, self.level, self.at, self.trail = 0.0, 0.0, np.array([touch.x, touch.y]), [(touch.x, touch.y, 0.0)]
         self.to = self.at.copy()                                       # where the finger is now
         self.way, self.wide, self.long = (0.0, 0.0), 1e4, 0.0
+        self.large = thing is None or thing.area > LARGE
+        self.fits = min(1.0, max(0.4, (LARGE / max(thing.area, 1e-6)) ** 0.5)) if thing is not None else 0.4      # how strong an answer suits its size
 
 
 class Answers:
@@ -69,8 +78,9 @@ class Answers:
         self.clock = 0.0
         self.duck = 0.0                                                # 0..1: the pattern steps back a little while something answers; slowly, or it would flash
         self.lens = (1.0, 0.0, 0.0)                                    # the projector's focal length and centre, px
-        self._key = 0
+        self._key, self._rest = 0, 0.0                                 # seconds until a large surface may answer again
         self.last = None                                               # the newest touch, for tests and words
+        self.light = {}                                                # surface: its extra light now, 1 to 4 (set by the output pass)
 
     def touched(self, touch, answer="own", held=False):
         """Starts an answer; its key, for `move` and `release`, or None. held: the touch goes on until `release`."""
@@ -88,6 +98,12 @@ class Answers:
         if len(self.each) >= MOST:
             self.each.pop(min(self.each, key=lambda k: self.each[k].level * (2.0 if self.each[k].held else 1.0)))
         a = _One(touch._replace(much=min(max(touch.much, 0.0), 1.0)), answer, thing, held)
+        a.fits /= max(self.light.get(touch.thing, 1.0), 1.0) ** 0.5
+        if a.large and answer in _WIDE:
+            if self._rest > 0.0 and not held:
+                a.code = "spot"
+            else:
+                self._rest = REST
         if thing is not None:
             w, h = self.things.output
             a.way, a.long, a.wide = thing.axis, max(math.dist(thing.foot, thing.tip), 40.0), 1e4
@@ -120,6 +136,7 @@ class Answers:
             self.things = things
         self.calm = calm
         self.clock += dt
+        self._rest = REST if any(a.held and a.large and a.code in _WIDE for a in self.each.values()) else max(self._rest - dt, 0.0)
         up = 0.35 if calm else 0.05
         goal = max((a.level * a.touch.much for a in self.each.values()), default=0.0)
         if self.story is not None:
@@ -135,6 +152,7 @@ class Answers:
                 x = min(max(1.0 - (a.age - 0.35 * LASTS[a.code]) / (0.65 * LASTS[a.code]), 0.0), 1.0)
                 goal = x * x * (3 - 2 * x)
             a.level += (goal - a.level) * (1 - math.exp(-dt / soft)) if a.held or a.level < goal else goal - a.level
+            a.light = min(a.level, a.light + (a.level - a.light) * (1 - math.exp(-dt / 0.25))) if a.large and a.code in _WIDE else a.level
             a.trail = [(x, y, t + dt) for x, y, t in a.trail]
             if not a.held and a.age > LASTS[a.code] * 1.15:
                 del self.each[k]
@@ -146,6 +164,8 @@ class Answers:
     def _pulled(self, a):
         """How far the lines are drawn along: with the finger, then swinging back."""
         d = a.to - a.at
+        if a.large and not a.held:                                     # among the many lines of a wall it glides back: swinging, it would sweep them over the same spot again and again
+            return d * math.exp(-3.0 * a.age) * (1 + 3.0 * a.age)
         return d if a.held else d * math.exp(-4.0 * a.age) * math.cos(2 * math.pi * (1.6 if self.calm else 3.2) * a.age)
 
     def uniforms(self, output, spacing=14.0):
@@ -155,18 +175,20 @@ class Answers:
         trail, ends, stamp, pads = np.zeros((TRAIL, 4), "f4"), 0, None, np.full((6, 3), -1e5, "f4")
         near, i, S = np.zeros((MOST, 2), "f4"), 0, spacing                # px from where to where each one can be seen: the graphics card skips the rest
         for a in list(self.each.values())[:MOST]:
-            t, much = a.touch, a.touch.much * a.level * (0.55 if self.calm else 1.0)
+            slow = self.calm or a.large
+            t, much = a.touch, a.touch.much * a.light * (0.55 if self.calm else a.fits if a.large and a.code != "spot" else 1.0)
             A[i] = a.at[0] * w, a.at[1] * h, -1.0 if a.held else a.age, much
             B[i] = CODE[a.code], a.thing.order + 1 if a.thing is not None else 0, *a.way
             if a.code == "pull":
-                C[i] = (*(self._pulled(a) * (w, h)), 0, 0)
+                D = self._pulled(a) * (w, h)
+                C[i] = (*(D * min(1.0, 3.0 * S / max(float(np.hypot(*D)), 1e-6)) if a.large else D), 0, 0)      # as far as three lines on a large surface
             elif a.code == "tremble":
-                C[i] = a.long / (0.9 if self.calm else 0.45), a.wide, 1.2 if self.calm else 3.4, 0
+                C[i] = a.long / (0.9 if slow else 0.45), a.wide, 1.2 if slow else 3.4, 0
             else:
-                C[i] = min(0.16 * w, 1.6 * 5.6 * spacing) if self.calm else 0.30 * w, float(t.finger), 0, 0
+                C[i] = min((0.16 if self.calm else 0.30) * w, (1.6 if self.calm and not a.large else CRESTS) * 5.6 * spacing) if slow else 0.30 * w, float(t.finger), 0, 0
             age, at = max(a.age, 0.0) if not a.held else 0.0, a.at * (w, h)
             front = age * float(C[i, 0])
-            near[i] = dict(ripple=(front - 20.5 * S, front + 3.6 * S), sparks=(0.0, max(24.0 * S, front + 12.0 * S)), print=(0.0, 0.45 * w), trail=(0.0, 0.6 * w),
+            near[i] = dict(spot=(0.0, 5.0 * S), ripple=(front - 20.5 * S, front + 3.6 * S), sparks=(0.0, max(24.0 * S, front + 12.0 * S)), print=(0.0, 0.45 * w), trail=(0.0, 0.6 * w),
                            pull=(0.0, 4.0 * (3.0 * S + 0.95 * float(np.hypot(*(self._pulled(a) * (w, h)))))), tremble=(0.0, 2.2 * a.long + 12.0 * S)).get(a.code, (0.0, 4.0 * w))
             if age < 0.8:
                 near[i] = min(near[i, 0], 0.0), max(near[i, 1], 5.0 * S)
@@ -216,7 +238,7 @@ class Answers:
             for i, a in enumerate(some):
                 if who[i] >= 0:
                     W[i] = (*at[i], CODE[a.code])
-                    V[i] = -1.0 if a.held else a.age, a.touch.much * a.level * (0.6 if self.calm else 1.0), 0.35 if self.calm else 0.75, 0
+                    V[i] = -1.0 if a.held else a.age, a.touch.much * a.level * (0.6 if self.calm else 1.0), 0.35 if self.calm else 0.75, max(a.fits, 0.75) if a.large else 0.0
                 if a.code == "print":
                     palm = self._palm(a.touch.shape, *g.size)
         return dict(touches=len(some) + len(arms), tW=W, tV=V, palmW=palm)
@@ -292,7 +314,7 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
 """ % dict(M=MOST, T=TRAIL)
 
 BLOCKS_GLSL = """
-uniform int touches; uniform vec4 tW[%(M)d], tV[%(M)d], palmW; uniform sampler2D stamp;      // place in the room, what | seconds since it (-1: it lasts), strength, how fast the wave runs | a hand's own shape in the projector's picture, its wrist and which way it points (px)
+uniform int touches; uniform vec4 tW[%(M)d], tV[%(M)d], palmW; uniform sampler2D stamp;      // place in the room, what | seconds since it (-1: it lasts), strength, how fast the wave runs, 0 or how strong it may be on a large surface | a hand's own shape in the projector's picture, its wrist and which way it points (px)
 float sq_(float x){ return x * x; }
 vec2 dented(vec3 c){                                                  // how far a block is pushed in, and how far the wave lifts it
   vec2 o = vec2(0.0);
@@ -303,12 +325,13 @@ vec2 dented(vec3 c){                                                  // how far
       o.x = max(o.x, L * smoothstep(0.30, 0.65, m)); o.y += L * 1.6 * m * (1.0 - m); continue; }
     if (k == 8) { float R = max(tV[i].z, 1.3 * cell); o.x = max(o.x, L * smoothstep(R + 0.7 * cell, R, r)); o.y += L * 0.75 * exp(-sq_((r - R - 1.6 * cell) / (1.3 * cell))); continue; }      // an arm comes out: they part round it
     if (k == 3 || k == 4) continue;
+    if (k == 0) { o.x = max(o.x, 0.45 * L * exp(-2.4 * max(t, 0.0)) * exp(-r * r / (10.0 * cell * cell))); continue; }      // under the finger only
     float w = k == 7 ? 1.3 * cell : 3.2 * cell;
     if (t < 0.0) { o.x = max(o.x, L * exp(-r * r / (2.0 * w * w))); o.y += L * 0.30 * exp(-sq_((r - 2.6 * w) / (1.3 * w))); continue; }
     o.x = max(o.x, L * exp(-2.4 * t) * exp(-r * r / (2.0 * w * w)));
-    float x = (t * tV[i].z - r) / (6.0 * cell);
-    if (x > -0.7 && x < 2.8) { float s = cos(6.2831853 * x) * exp(-0.7 * max(x, 0.0)) * smoothstep(-0.7, 0.0, x) * smoothstep(2.8, 1.8, x) * L; o.y += max(s, 0.0) * 1.9 * (1.0 - exp(-r * r / (1.5 * w * w))); o.x = max(o.x, -s * 0.8); }
+    float x = (t * (tV[i].w > 0.0 ? min(tV[i].z, %(C).2f * 4.0 * cell) : tV[i].z) - r) / (6.0 * cell);      // on a large surface slower still: a block that rises shows its bright edge going up and coming down
+    if (x > -0.7 && x < 2.8) { float s = cos(6.2831853 * x) * exp(-0.7 * max(x, 0.0)) * smoothstep(-0.7, 0.0, x) * smoothstep(2.8, 1.8, x) * L * (tV[i].w > 0.0 ? tV[i].w : 1.0); o.y += max(s, 0.0) * 1.9 * (1.0 - exp(-r * r / (1.5 * w * w))); o.x = max(o.x, -s * 0.8); }
   }
   return vec2(min(o.x, 1.0), min(o.y, 1.7));
 }
-""" % dict(M=MOST)
+""" % dict(M=MOST, C=CRESTS)
