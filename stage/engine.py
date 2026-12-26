@@ -285,6 +285,8 @@ class Engine(TimelineMixin, LooksMixin):
         self.lean_gl_audit = None
         self.lean_memory = None
         self.lean_map = None                                   # how mapping keeps up in Lean Mode (stage.lean.mapping_out)
+        from .playalong import PlayAlong                       # a person plays an instrument and the picture follows (off until chosen)
+        self.play = PlayAlong(self, now)
         # the session log (stage.obs.SessionLog), attached by the app (attach_obs); None: nothing is logged, at no cost
         self.obs = None
         self._who = {}                             # queued command id -> (source, who) for the log (under _lock)
@@ -345,6 +347,8 @@ class Engine(TimelineMixin, LooksMixin):
             cmd = self._resolve_scene_cmd(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_morph":
             cmd = self._resolve_morph_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "play":
+            cmd = self.play.resolve(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_text":
             cmd = self._resolve_text_cmd(cmd)
         with self._lock:
@@ -889,6 +893,10 @@ class Engine(TimelineMixin, LooksMixin):
             self.mapping.flush()                         # unsaved mapping edits, written now (after queued writes)
         except Exception:
             pass
+        try:
+            self.play.close()
+        except Exception:
+            pass
         if self.midi is not None:
             try:
                 self.midi.close()
@@ -1167,6 +1175,10 @@ class Engine(TimelineMixin, LooksMixin):
             lh = self.livehands
             sig.update(lh.signals() if lh is not None else _HANDS_ZERO)
             sig.update(st.signals())
+            try:
+                sig.update(self.play.signals())
+            except Exception as ex:
+                self._err(0, "play", ex)
             try:
                 sig.update(self.reactor.step(sig, dt, safe=self.flash_limit_in_force()))
             except Exception as ex:
@@ -1649,6 +1661,14 @@ class Engine(TimelineMixin, LooksMixin):
         lh = self.livehands
         return self._performing() or ("Live hands uses a camera" if lh is not None and (lh.on or lh.camera.held is not None) else "")
 
+    def _cmd_play(self, cid, c, ts):
+        """Play along (stage.playalong): what a person plays, the microphone's permission, the ready scenes. A person's alone."""
+        self.play.command(c, self._cur_who[0] if self._cur_who else None)
+
+    def play_api(self):
+        """Any thread: GET /api/play."""
+        return self.play.api()
+
     def _cmd_automap(self, cid, c, ts):
         """Automatic mapping from a webcam scan (stage.mapping.automap): only ever started by a person, never by an agent."""
         self.automap.command(c)
@@ -1768,6 +1788,7 @@ class Engine(TimelineMixin, LooksMixin):
             self.comp.apply(dict(cmd="set", path="comp/room_on", value=0.0))
         room.bar = (self._plan.get("beat") or 0.0) / 4.0
         room.drop.clock(self._plan.get("beat"), self.transport.bar_len, self.transport.bpm)
+        self.play.on_wall(self._plan.get("room"), dt, sig)
         room.frame(self._plan.get("room") or {}, dt, wall=wall, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
         if room.due is not None:
@@ -1926,9 +1947,9 @@ class Engine(TimelineMixin, LooksMixin):
     def _which_wall_look(self):
         """The name of the ready look that is on; worked out only when a control has changed."""
         if self._wall_look_rev != self.comp.revision:
-            from .mapping import room as _r, wall_looks as _wl
+            from .mapping import wall_looks as _wl
             self._wall_look_rev = self.comp.revision
-            self.mapping.room.ready = _wl.which({k: self.comp.bank.base(k) for k in _r.NAMES})
+            self.mapping.room.ready = _wl.which(self.comp.bank.base)
 
     def _cmd_hands_play(self, cid, c, ts):
         """The drawn hands play with the real room (stage.mapping.handplay): {on?: bool, things?: [names or ids, [] for all], do?: an action now, at?: thing, when?, hand?}."""
@@ -3709,7 +3730,7 @@ class Engine(TimelineMixin, LooksMixin):
             mapping=dict(self.mapping.packet(), auto=self.automap.packet()), figures=self.figures.packet(), scenes=self.scenes.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(), focus_chart=self.focus.packet(),
             lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
-            lean=self.lean_packet(),
+            lean=self.lean_packet(), play=self.play.packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
             fps=_r(self._fps, 1))
 
@@ -3745,6 +3766,7 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["scene_pack"])   # room scenes (stage.s
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["play"])         # Play along (stage.playalong)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["livehands"])    # a person's own hands move the drawn ones (stage.livehands)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap", "loopset"])      # mapping from a webcam scan (stage.mapping.automap)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["checks"])             # the checks before a show (stage.checks)

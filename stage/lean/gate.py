@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from .. import effects as _fx
+from .. import flow as _flow
 from .. import model as _md
 from .bench import HardwareProbe
 from .budgets import (MIN_STREAM_SECONDS, estimate_clip_vram_mb, max_clip_vram_mb, stream_ring_mb, stream_seconds,
@@ -62,6 +63,13 @@ HEAVY_GENERATORS = frozenset((
     "plasma_nebula",
     "fractal_temple",
 ))
+
+# Live fluids (stage.flow): cheap enough because their fields are small. In Lean Mode they start on the "lean" size and step down by
+# themselves (LEAN_FLOW_ORDER) when the pictures keep coming late.
+FLOW_GENERATORS = frozenset(("liquid", "smoke"))
+FLOW_EFFECTS = frozenset(("ripples", "apart"))
+LEAN_FLOW_ORDER = tuple(t.name for t in _flow.TIERS[_flow.first_tier(True, 480):])
+FLOW_BUDGET_MS = 8.0                    # what one of them may take of a frame on the Lean presets (30 fps: 33 ms)
 
 # Transitions that degrade to crossfade (`fade`) in Lean Mode:
 DEGRADED_TRANSITIONS = frozenset(("morph", "soup", "dive", "blocks"))
@@ -188,6 +196,14 @@ class CapabilityGate:
         else:
             self.max_pass_ms = 7.5
 
+    def _limit_ms(self, name: str) -> float:
+        """The frame time one item may take: a live fluid is the scene of its layer, not one pass among several."""
+        return max(self.max_pass_ms, FLOW_BUDGET_MS) if name in FLOW_GENERATORS or name in FLOW_EFFECTS else self.max_pass_ms
+
+    def _flow_entry(self, name: str, kind: str, ms: Optional[float]) -> CapabilityEntry:
+        return CapabilityEntry(name, kind, LIVE_OK, DEGRADED, "Runs live with small fields; steps down by itself when the pictures come late ("
+                               + ", ".join(LEAN_FLOW_ORDER) + ")", degraded_to="flow-" + LEAN_FLOW_ORDER[0], measured_ms=ms)
+
     def _measured(self, *keys: str) -> Optional[float]:
         for k in keys:
             if k in self.measured_ms:
@@ -265,14 +281,14 @@ class CapabilityGate:
             degraded_to="fade" if p.degrade_transitions else None)
         put("smoke_particles", ON if p.smoke_particles_enabled else OFF,
             LIVE_OK if p.smoke_particles_enabled else BAKED_ONLY,
-            "" if p.smoke_particles_enabled else "Live smoke/particle effects disabled in Lean Mode",
+            "" if p.smoke_particles_enabled else "Live smoke/particle effects disabled in Lean Mode (the small live scenes liquid and smoke do run)",
             baked_alternative=None if p.smoke_particles_enabled else "Use a pre-baked particle/smoke Hap loop (tag: baked)")
         put("relief_skins", ON if p.relief_skins_enabled else OFF,
             LIVE_OK if p.relief_skins_enabled else UNAVAILABLE,
             "" if p.relief_skins_enabled else "Relief/bump shading on skins disabled in Lean Mode (flat single-pass)",
             degraded_to=None if p.relief_skins_enabled else "flat-skin")
         put("midi", ON if pol["midi"] else OFF, LIVE_OK if pol["midi"] else UNAVAILABLE,
-            "" if pol["midi"] else "MIDI subsystem disabled by default in Lean Mode")
+            "" if pol["midi"] else "MIDI does not run in Lean Mode until an instrument is chosen on the Play along card")
         put("local_llm", ON if pol["assistant"] else OFF, LIVE_OK if pol["assistant"] else UNAVAILABLE,
             "" if pol["assistant"] else "Local LLM / assistant disabled by default in Lean Mode")
         put("senses", ON if pol["senses"] else OFF, LIVE_OK if pol["senses"] else UNAVAILABLE,
@@ -281,7 +297,7 @@ class CapabilityGate:
         if p.microphone_allowed:
             put("microphone", ON, LIVE_OK, "Audio input / line-in explicitly enabled via --allow-audio-input")
         else:
-            put("microphone", OFF, UNAVAILABLE, "Microphones are never opened in Lean Mode (pass --allow-audio-input for external mixer line-in)")
+            put("microphone", OFF, UNAVAILABLE, "Microphones are never opened in Lean Mode, unless you allow one for Play along (pass --allow-audio-input for external mixer line-in)")
         put("recording", ON if pol["recorder"] else OFF, LIVE_OK if pol["recorder"] else UNAVAILABLE,
             "" if pol["recorder"] else "Local video recording disabled by default in Lean Mode")
         put("extra_outputs", ON if pol["extra_outputs"] else OFF, LIVE_OK if pol["extra_outputs"] else UNAVAILABLE,
@@ -307,16 +323,18 @@ class CapabilityGate:
                 baked_alternative=_find_baked_alternative(name, (name,), library_clips),
                 measured_ms=ms,
             )
-        if ms is not None and ms > self.max_pass_ms:
+        if ms is not None and ms > self._limit_ms(name):
             return CapabilityEntry(
                 name, "effect", BAKED_ONLY, OFF,
-                f"Measured {ms:.1f} ms/frame exceeds {self.profile.name} pass budget ({self.max_pass_ms:.1f} ms)",
+                f"Measured {ms:.1f} ms/frame exceeds {self.profile.name} pass budget ({self._limit_ms(name):.1f} ms)",
                 baked_alternative=_find_baked_alternative(name, (name,), library_clips),
                 measured_ms=ms,
             )
         if _fx.is_isf(name) and ms is None:
             return CapabilityEntry(name, "effect", BAKED_ONLY, OFF, "An ISF shader's cost on this machine is not known",
                                    baked_alternative=_find_baked_alternative(name, (name,), library_clips))
+        if name in FLOW_EFFECTS:
+            return self._flow_entry(name, "effect", ms)
         if name in HEAVY_EFFECTS:
             why = (
                 "Relief-shaded torus raymarch exceeds iGPU budget" if name == "fly_torus"
@@ -343,16 +361,18 @@ class CapabilityGate:
             return CapabilityEntry(name, "generator", UNAVAILABLE, OFF, f"Unknown generator {name!r}")
         if not self.profile.active:
             return CapabilityEntry(name, "generator", LIVE_OK, ON, measured_ms=ms)
-        if ms is not None and ms > self.max_pass_ms:
+        if ms is not None and ms > self._limit_ms(name):
             return CapabilityEntry(
                 name, "generator", BAKED_ONLY, OFF,
-                f"Measured {ms:.1f} ms/frame exceeds {self.profile.name} pass budget ({self.max_pass_ms:.1f} ms)",
+                f"Measured {ms:.1f} ms/frame exceeds {self.profile.name} pass budget ({self._limit_ms(name):.1f} ms)",
                 baked_alternative=_find_baked_alternative(name, (name,), library_clips),
                 measured_ms=ms,
             )
         if _fx.is_isf(name) and ms is None:
             return CapabilityEntry(name, "generator", BAKED_ONLY, OFF, "An ISF shader's cost on this machine is not known",
                                    baked_alternative=_find_baked_alternative(name, (name,), library_clips))
+        if name in FLOW_GENERATORS:
+            return self._flow_entry(name, "generator", ms)
         if name in HEAVY_GENERATORS:
             return CapabilityEntry(
                 name, "generator", BAKED_ONLY, OFF,

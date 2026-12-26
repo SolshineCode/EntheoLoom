@@ -213,6 +213,9 @@ COMMANDS = {
                  why="calibrating an object is done in the Mapping view"),
     "automap": _e("settings", "map the wall from a webcam scan: changing patterns on the projector, pictures from the webcam", "op", allow=False,
                   why="a scan shows changing patterns and uses the webcam: only a person starts it, in the Mapping view"),
+    "play": _e("settings", "Play along: a person plays an instrument and the picture follows", "op", allow=False,
+               why="only a person chooses what is listened to: it may open the microphone"),
+    "play_show": _e("edit", "not used", allow=False, why="the Play along card makes this"),
     "tl_add": _e("timeline", "add an item: kind block|cue|point|marker|section with its fields (see TIMELINE)", "kind",
                  "layer start end length slot deck column transition path beat value curve name hold snap", adjust=False),
     "tl_move": _e("timeline", "move an item", "id", "beat start layer value snap", adjust=False),
@@ -422,6 +425,10 @@ _MEAN = {
     "mirror": "mirror alternate copies (0 or 1)", "rotate": "turn per frame", "rings": "rings outward", "parts": "mirrored slices round",
     "roundness": "1 circle, 0 frame-shaped", "spill": "greys what is left near the key colour", "shift": "cycles the colours round",
     "near": "nearest depth included (1 = nearest)", "far": "farthest depth included (0 = farthest)",
+    "hit": "a rise is a hit, as big as the rise (drive it with a drum or a note)", "strength": "how hard a hit pushes",
+    "where": "place of the hit: 0 low left, 0.5 middle, 1 high right (drive it with the pitch)", "stream": "steady flow from that place (a held note)",
+    "stir": "how much it is moved about (loudness)", "thickness": "how thick or deep it is", "settle": "how soon it comes to rest",
+    "symmetry": "1 free, else a mandala of so many slices", "color": "hue shift", "shine": "gloss on the water", "pieces": "0 melts like ink, else rows of splinters",
     "infinite_zoom.amount": "how long the copies last", "infinite_zoom.zoom": "how fast copies shrink in (negative: grow)",
     "blur.radius": "blur size", "blur_radial.amount": "streak length toward the centre", "blur_dir.amount": "streak length",
 }
@@ -469,11 +476,13 @@ _EFFECT_WHAT = {
     "infinite_zoom": "copies of itself shrinking into the centre", "kaleido_polar": "the picture wrapped into rings and slices",
     "vignette": "darkens the edges", "duotone": "two colours from dark to light", "chroma_key": "makes one colour see-through",
     "palette": "brightness mapped to up to five colours",
+    "ripples": "water over the picture: hits make rings that bend it", "apart": "the picture flies apart on hits and gathers again exactly",
 }
 _GEN_WHAT = {
     "solid": "one colour", "gradient": "two-colour linear gradient", "radial": "two-colour radial gradient", "noise": "moving fractal noise",
-    "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
+    "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "ripples": "rings on dark water", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
     "starfield": "stars flying past", "spectrum": "the sound's bands as bars or a line",
+    "liquid": "glossy marbled ink, a live fluid: a rise of hit pushes it, stream feeds it", "smoke": "lit neon smoke, a live fluid, played like liquid",
     "text": "words (slot_text); align 0 left 1 centre 2 right; anim 0 none 1 ticker 2 scroll 3 typewriter 4 words on beat 5 one word 6 fade",
     "ascend_portal": "crystal portal tunnel", "glass_torus": "iridescent glass torus",
     "hilbert_torus": "Hilbert ribbon torus", "twirl_tunnel": "neon vortex tunnel",
@@ -1181,6 +1190,14 @@ def _fmt_param(p, scope):
     return f"{p.name} {_g(p.lo)}..{_g(p.hi)}{f' ({start})' if start else ''}{': ' + m if m else ''}"
 
 
+def _unsaid(line):
+    """Without the ranges 0..1: "No range means 0..1" is said once, above the effects."""
+    return re.sub(r"(?<=[a-z]) 0\.\.1(?=$|[;:]| \()", "", line)
+
+
+_PLAY = ("hit", "strength", "where", "x", "y", "stream", "stir", "settle")
+
+
 def _fmt_group(items, scope_of, what_of, compact=False):
     """One line per registry entry. compact (effects, generators): a 0..1 range is left out ("name (=d)"), a meaning
     is given only the first time it appears, mix is left out (every effect has it, said once), and r/g/b colour
@@ -1188,6 +1205,8 @@ def _fmt_group(items, scope_of, what_of, compact=False):
     lines, seen, seen_names = [], set(), set()
     for k, v in items.items():
         bits, colours = [], []
+        same = {p.name: (p.lo, p.hi, p.default) for p in v["params"]}
+        played = compact and v["params"] and v["params"][0].name == "hit"     # the live fluids share their playing controls, said once
         for p in v["params"]:
             if compact and p.name == "mix":
                 continue
@@ -1198,12 +1217,18 @@ def _fmt_group(items, scope_of, what_of, compact=False):
                     colours.append(key)
                     bits.append(f"{(m.group(1) + '_') if m.group(1) else ''}rgb{m.group(3)}")
                 continue
-            t = _fmt_param(p, scope_of(k))
+            t, n = _fmt_param(p, scope_of(k)), re.fullmatch(r"(.*?)(\d)", p.name)
+            if compact and n and not colours:                # numbered controls that are all alike: age1..5
+                alike = [q for q in same if q[:-1] == n[1] and q[-1:].isdigit()]
+                if len(alike) > 2 and len({same[q] for q in alike}) == 1:
+                    if p.name != alike[0]:
+                        continue
+                    t = t.replace(p.name, f"{alike[0]}..{alike[-1][-1]}", 1)
             if compact:
                 head, _, mean = t.partition(": ")
                 if p.lo == 0 and p.hi == 1:
                     head = head.replace(" 0..1", "", 1)
-                t = head if not mean or mean in seen or (len(mean) > 40 and p.name in seen_names) else f"{head}: {mean}"
+                t = head if played and p.name in _PLAY or not mean or mean in seen or (len(mean) > 40 and p.name in seen_names) else f"{head}: {mean}"
                 seen_names.add(p.name)
                 seen.add(mean)
             bits.append(t)
@@ -1284,11 +1309,14 @@ def build_manual():
     add("Every effect also has mix (=1): how much. No range means 0..1. rgb = three controls "
         "r g b 0..1 (dark_rgb = dark_r dark_g dark_b; rgb2 = r2 g2 b2).")
     L.extend(_fmt_group(_fx.EFFECTS, lambda k: k, effect_meaning, compact=True))
+    add("play controls (ripples, apart, gen:liquid, gen:smoke), 0..1: hit (a rise is a hit: drive it with a drum), strength, where (0 low left, 0.5 "
+        "middle, 1 high right: the pitch), x y (-1..1 shift it), stream (a held note), stir (loudness), settle (how soon calm)")
     gens = getattr(_fx, "GENERATORS", None)
     if isinstance(gens, dict) and "slot_from_generator" in h:
         add("")
         add("## GENERATORS (slot_from_generator generator=<name> puts one in a cell; controls at "
-            "clip/<deck>/<layer>/<column>/gen/<ctl>; speed = cycles per 4 beats)")
+            "clip/<deck>/<layer>/<column>/gen/<ctl>; speed -8..8 = cycles per 4 beats, x y -1..1)")
+        at = len(L)
         from .mapping.room_layers import LOOKS as _LOOKS
         looks = [k for k in gens if "gen:" + k in _LOOKS]           # their controls are the Room look's: told there
         gens = {k: v for k, v in gens.items() if k not in looks}
@@ -1304,20 +1332,21 @@ def build_manual():
             L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
         if looks:
             add("room_X (" + " ".join(k[5:] for k in looks) + "): Room looks as clips; no room_")
+        L[at:] = [re.sub(r"\b(?:(speed) -8\.\.8|([xy]) -1\.\.1)", lambda m: m[1] or m[2], x).replace(": cycles per 4 beats, negative reverses", "").replace("0..3 (int): low bands in the middle (0 or 1)", "0..3 (int)") for x in L[at:]]      # said in the heading
     if "slot_from_model" in h:
         add("model looks 0..1: " + "; ".join(f"{k} {v}" for k, v in _MODEL_MEAN.items()))
         add("own_colors 1 shows a model's file colours and its photo texture; a skin replaces them")
     mo = getattr(_fx, "MOTIONS", None)
     if isinstance(mo, dict) and "slot_motion" in h:
         add("")
-        add("## MOTIONS (slot_motion kind=<name> moves a clip; controls at clip/<deck>/<layer>/<column>/motion/<ctl>)")
+        add("## MOTIONS (slot_motion kind=<name> moves a clip; controls at clip/<deck>/<layer>/<column>/motion/<ctl>; speed -8..8, x y -1..1)")
         for k, v in mo.items():
-            add(f"- {k}: {v.get('label', '')}. " + "; ".join(_fmt_param(p, "x").split(":")[0] for p in v["params"]))
+            add(f"- {k}: {v.get('label', '')}. " + "; ".join(_unsaid(_fmt_param(p, "x").split(":")[0]).replace("speed -8..8", "speed").replace("x -1..1", "x").replace("y -1..1", "y") for p in v["params"]))
         names = {p.name for v in mo.values() for p in v["params"]}
         add("motion controls: " + "; ".join(f"{n} = {meaning(n, 'motion:x')}" for n in sorted(names) if meaning(n, "motion:x")))
     add("")
     add("## SELECTIONS (for part of the picture: fx_select / layer_select kind=<name>; controls under .../sel/)")
-    L.extend(_fmt_group(_fx.SELECTIONS, lambda k: f"sel:{k}", lambda k: _SEL_WHAT.get(k, "")))
+    L.extend(_unsaid(x) for x in _fmt_group(_fx.SELECTIONS, lambda k: f"sel:{k}", lambda k: _SEL_WHAT.get(k, "")))
     add("")
     if any(n.startswith("tl_") for n in h):
         add("## TIMELINE (an arrangement of the same layers against bars; tl_add kind=<kind> plus its fields)")
@@ -1358,7 +1387,7 @@ def build_manual():
             spec = dict(_dr.default_spec(k))
         common = {"kind", "mode", "amount", "depth", "lo", "hi", "curve", "invert", "enabled"}
         own = [f for f in spec if f not in common]
-        extra = {"audio": " sources: " + _row(_dr.AUDIO_SOURCES) + " (voice: heard; room.*: movement a camera source sees)", "trigger": " sources: " + _row(_dr.TRIGGER_SOURCES),
+        extra = {"audio": " sources: " + _row(_dr.AUDIO_SOURCES) + " (voice: heard; room.*: movement a camera source sees; play.*: a played instrument)", "trigger": " sources: " + _row(_dr.TRIGGER_SOURCES),
                  "lfo": " shapes: " + ", ".join(_dr.LFO_SHAPES), "macro": f" (dials 0..{_dr.MACROS - 1})",
                  "transition": " source layer|comp (column launch); shape ramp|peak; 0 when idle",
                  "breath": " a weighted follower for slow music: sources as audio; never twitches; drift keeps it moving in silence"}.get(k, "")
@@ -1475,14 +1504,33 @@ def _library_pick(sample, request, n=LIBRARY_LINES):
     return picked
 
 
+def _ranges(names):
+    """["pad", "pad1", "pad2", "pad3"] -> ["pad", "pad1..3"]: each numbered name with its unbroken run, where the first of the run stands."""
+    names, out = list(names), []
+    for n in names:
+        m = re.fullmatch(r"(.*?)(\d+)", n)
+        if m is None:
+            out.append(n)
+            continue
+        k = int(m[2])
+        if f"{m[1]}{k - 1}" in names:
+            continue
+        last = k
+        while f"{m[1]}{last + 1}" in names:
+            last += 1
+        out += [n] if last == k else [n, f"{m[1]}{last}"] if last == k + 1 else [f"{m[1]}{k}..{last}"]
+    return out
+
+
 def _row(names):
-    """Many names in few letters: those that begin alike up to their . or _ (hand.left_x, hand.left_y) say it once: hand.left_ + x y."""
+    """Many names in few letters: those that begin alike up to their . or _ (hand.left_x, hand.left_y) say it once: hand.left_ + x y.
+    Numbered ones are a range: pad1..8 (also where they take turns: age1, power1, age2, power2)."""
     out, k = [], 0
-    names = list(names)
+    names = _ranges(names)
     while k < len(names):
-        head = re.match(r".*[._]|band(?=\d$)", names[k])
+        head = re.match(r"[^.]*[._](?:[^.]*_)?", names[k])
         n = k + 1
-        while head and n < len(names) and names[n].startswith(head[0]) and not re.search(r"[._]", names[n][len(head[0]):]):
+        while head and n < len(names) and names[n].startswith(head[0]) and not re.search(r"[._]", names[n][len(head[0]):].replace("..", "")):
             n += 1
         if n - k < 3:
             n = k + 1

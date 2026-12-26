@@ -182,6 +182,8 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .out-headrow { font-size: 11px; color: var(--dim); margin-bottom: -4px; }
 .out-span .sel { width: auto; }
 
+.g-liquid { background: conic-gradient(from 200deg at 40% 60%, #0c0637, #5703b8, #ff0880, #ff8f1a, #08eac7, #1a38f2, #0c0637); }
+.g-smoke { background: radial-gradient(circle at 30% 65%, #ff148c, transparent 45%), radial-gradient(circle at 70% 35%, #0ae6d1, transparent 50%), #180a3a; }
 .g-ascend_portal { background: conic-gradient(from 30deg, #ff3cf0, #00e5ff, #ffe033, #ff3cf0); }
 .g-glass_torus { background: radial-gradient(circle at 35% 35%, #d8f8ff 12%, #6d4aff 52%, #110828 90%); }
 .g-hilbert_torus { background: repeating-linear-gradient(45deg, #00ffc8 0 3px, #121226 3px 6px, #ff3c9e 6px 9px); }

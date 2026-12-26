@@ -174,9 +174,12 @@ class _Cell:
 
 class _Play(_Cell):
     """One clip playing on one layer."""
+    launches = 0
 
     def __init__(self, deck, column, backward, uid=None):
         super().__init__(deck, column, uid)
+        _Play.launches += 1
+        self.launch = _Play.launches     # a number of its own: what keeps a state (a live flow) starts afresh with each launch
         self.pos = 0.0                   # beats played (synced clips) or seconds played (free clips); signed
         self.sign = -1.0 if backward else 1.0
         self.position = 0.0              # 0..1 inside the clip, as last drawn
@@ -1083,7 +1086,7 @@ class Transport:
                     reveal = dict(kind="dive_out", progress=p, soft=st.tr["soft"], x=st.tr["x"], y=st.tr["y"])
             out.append(dict(clip_id=slot.clip_id, uid=slot.uid, name=slot.name, position=play.position,
                             frame=min(int(play.position * slot.frames), slot.frames - 1), frames=slot.frames,
-                            opacity=opacity, reveal=reveal,
+                            opacity=opacity, reveal=reveal, launch=play.launch,
                             values={k: vals[k] for k in ("scale", "x", "y", "rotate")}, motion=play.motion,
                             effects=self._effects(slot.effects, dt, dict(sig, clip_pos=play.position)),
                             gen=slot.gen_values(dt, dict(sig, clip_pos=play.position)) if hasattr(slot, "gen_values") else {}))

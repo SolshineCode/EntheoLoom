@@ -1,0 +1,172 @@
+{
+  "about": "The ready scenes of the Play along card. One entry is one button. docs/PLAY_ALONG.md says how to add one; stage/playscenes.py checks every entry.",
+  "scenes": [
+    {
+      "id": "liquid",
+      "name": "Liquid",
+      "words": "Glossy marbled ink. Each hit drops colour in and pushes it, a held note streams.",
+      "clip": "gen:liquid",
+      "set": {"gen/strength": 0.8, "gen/thickness": 0.6, "gen/settle": 0.35},
+      "follow": [
+        ["gen/hit", "play.hit", 0, 1, {"rise_ms": 0, "fall_ms": 60}],
+        ["gen/where", "play.pitch", 0.05, 0.95, {"rise_ms": 0, "fall_ms": 0}],
+        ["gen/stream", "play.held", 0, 0.6, {"rise_ms": 300, "fall_ms": 400}],
+        ["gen/stir", "play.busy", 0.06, 0.4, {"rise_ms": 500, "fall_ms": 1500}],
+        ["gen/x", "play.bend", -0.3, 0.3]
+      ]
+    },
+    {
+      "id": "smoke",
+      "name": "Smoke",
+      "words": "Neon smoke. Each hit sends up a cloud, a held note keeps it coming.",
+      "clip": "gen:smoke",
+      "set": {"gen/strength": 0.8, "gen/thickness": 0.65, "gen/settle": 0.3},
+      "follow": [
+        ["gen/hit", "play.hit", 0, 1, {"rise_ms": 0, "fall_ms": 60}],
+        ["gen/where", "play.pitch", 0.05, 0.95, {"rise_ms": 0, "fall_ms": 0}],
+        ["gen/stream", "play.held", 0, 0.7, {"rise_ms": 300, "fall_ms": 500}],
+        ["gen/stir", "play.busy", 0.08, 0.5, {"rise_ms": 500, "fall_ms": 1500}],
+        ["gen/x", "play.bend", -0.3, 0.3]
+      ]
+    },
+    {
+      "id": "liquid_mandala",
+      "name": "Liquid mandala",
+      "words": "Ink that flows in six mirrored slices. Middle notes start in the centre, low and high ones further out, each in its own colour.",
+      "clip": "gen:liquid",
+      "set": {"gen/symmetry": 6, "gen/strength": 0.7, "gen/thickness": 0.6, "gen/settle": 0.35},
+      "follow": [
+        ["gen/hit", "play.hit", 0, 1, {"rise_ms": 0, "fall_ms": 60}],
+        ["gen/where", "play.pitch", 0.05, 0.95, {"rise_ms": 0, "fall_ms": 0}],
+        ["gen/stream", "play.held", 0, 0.4, {"rise_ms": 300, "fall_ms": 400}],
+        ["gen/stir", "play.busy", 0.03, 0.25, {"rise_ms": 500, "fall_ms": 1500}]
+      ]
+    },
+    {
+      "id": "water",
+      "name": "Water over a mandala",
+      "words": "A mandala under water. Each hit throws a drop, and its rings run through the whole picture.",
+      "clip": "gen:liquid",
+      "set": {"gen/symmetry": 6, "gen/stir": 0.08, "gen/settle": 0.35},
+      "follow": [
+        ["gen/color", "play.pitch", 0.0, 0.35, {"rise_ms": 900, "fall_ms": 900}]
+      ],
+      "effects": [
+        {"type": "ripples", "set": {"strength": 0.8, "thickness": 0.6, "shine": 0.4, "settle": 0.3}, "follow": [["hit", "play.hit", 0, 1, {"rise_ms": 0, "fall_ms": 60}], ["where", "play.pitch", 0.05, 0.95, {"rise_ms": 0, "fall_ms": 0}], ["stream", "play.held", 0, 0.15, {"rise_ms": 400, "fall_ms": 400}]]}
+      ]
+    },
+    {
+      "id": "shatter",
+      "name": "Shatter",
+      "words": "Hits break a mandala into splinters. When you stop they find their way back.",
+      "clip": "gen:liquid",
+      "set": {"gen/symmetry": 6, "gen/stir": 0.08, "gen/settle": 0.35},
+      "follow": [
+        ["gen/color", "play.pitch", 0.0, 0.35, {"rise_ms": 900, "fall_ms": 900}]
+      ],
+      "effects": [
+        {"type": "apart", "set": {"strength": 0.7, "pieces": 26, "thickness": 0.65, "settle": 0.55}, "follow": [["hit", "play.hit", 0, 1, {"rise_ms": 0, "fall_ms": 60}], ["where", "play.pitch", 0.1, 0.9, {"rise_ms": 0, "fall_ms": 0}], ["stream", "play.held", 0, 0.3, {"rise_ms": 400, "fall_ms": 400}]]}
+      ]
+    },
+    {
+      "id": "ripples",
+      "name": "Ripples",
+      "words": "Each hit starts a ring on dark water. Low notes on the left, high ones on the right.",
+      "clip": "gen:ripples",
+      "set": {"gen/calm": 0.5},
+      "follow": [
+        ["gen/age1", "play.age1", 0, 1], ["gen/power1", "play.power1", 0, 1], ["gen/place1", "play.place1", 0, 1],
+        ["gen/age2", "play.age2", 0, 1], ["gen/power2", "play.power2", 0, 1], ["gen/place2", "play.place2", 0, 1],
+        ["gen/age3", "play.age3", 0, 1], ["gen/power3", "play.power3", 0, 1], ["gen/place3", "play.place3", 0, 1],
+        ["gen/age4", "play.age4", 0, 1], ["gen/power4", "play.power4", 0, 1], ["gen/place4", "play.place4", 0, 1],
+        ["gen/age5", "play.age5", 0, 1], ["gen/power5", "play.power5", 0, 1], ["gen/place5", "play.place5", 0, 1],
+        ["gen/hue", "play.pitch", 0.45, 0.85, {"rise_ms": 400, "fall_ms": 400}],
+        ["gen/lift", "play.light", 0, 0.6]
+      ],
+      "rich": {"effects": [{"type": "glow", "set": {"amount": 0.35, "radius": 0.4}}]}
+    },
+    {
+      "id": "mandala",
+      "name": "Mandala",
+      "words": "A round pattern that turns while you play. Hits open it, high notes change its colour.",
+      "clip": "gen:noise",
+      "set": {"gen/kind": 1, "gen/octaves": 2, "gen/scale": 5, "gen/contrast": 1.4, "gen/saturation": 0.8, "gen/speed": 0.25},
+      "follow": [
+        ["gen/hue", "play.pitch", 0.5, 1.0, {"rise_ms": 600, "fall_ms": 600}],
+        ["gen/contrast", "play.level", 1.0, 1.7, {"rise_ms": 300, "fall_ms": 1200}]
+      ],
+      "effects": [
+        {"type": "kaleidoscope", "set": {"folds": 10}, "follow": [
+          ["angle", "play.turn", 0, 1],
+          ["zoom", "play.hit", 1.0, 1.7, {"rise_ms": 120, "fall_ms": 900}]
+        ]},
+        {"type": "vignette", "set": {"amount": 0.8}}
+      ],
+      "rich": {"set": {"gen/octaves": 4}, "effects": [{"type": "glow", "set": {"amount": 0.35}}]}
+    },
+    {
+      "id": "apart",
+      "name": "Apart and together",
+      "words": "A 3D object flies apart when you hit, and comes back together by itself.",
+      "clip": "model:any",
+      "set": {"gen/speed": 0.12, "gen/tilt": 0.15, "gen/size": 0.7, "gen/fill": 0.75, "gen/edges": 0.6, "gen/saturation": 0.75},
+      "follow": [
+        ["gen/explode", "play.hit", 0, 0.75, {"rise_ms": 90, "fall_ms": 1100}],
+        ["gen/twist", "play.bend", -0.6, 0.6, {"rise_ms": 120, "fall_ms": 300}],
+        ["gen/hue", "play.pitch", 0.5, 1.0, {"rise_ms": 500, "fall_ms": 500}],
+        ["gen/rim", "play.light", 0.3, 0.7]
+      ],
+      "rich": {"set": {"gen/iridescence": 0.35, "gen/glow": 0.3}}
+    },
+    {
+      "id": "object",
+      "name": "3D object",
+      "words": "A 3D object that turns while you play, leans with the pitch bend and grows with each hit.",
+      "clip": "model:any",
+      "set": {"gen/speed": 0, "gen/fill": 0.7, "gen/edges": 0.8, "gen/saturation": 0.8},
+      "follow": [
+        ["gen/turn", "play.turn", -1, 1],
+        ["gen/size", "play.hit", 0.6, 1.1, {"rise_ms": 80, "fall_ms": 800}],
+        ["gen/tilt", "play.bend", -0.5, 0.8, {"rise_ms": 200, "fall_ms": 500}],
+        ["gen/hue", "play.pitch", 0.45, 0.95, {"rise_ms": 500, "fall_ms": 500}],
+        ["gen/ripple", "play.busy", 0, 0.6, {"rise_ms": 500, "fall_ms": 1500}],
+        ["gen/rim", "play.light", 0.3, 0.7]
+      ],
+      "rich": {"set": {"gen/iridescence": 0.4, "gen/glow": 0.25}}
+    },
+    {
+      "id": "wall_eye",
+      "name": "Eye on the wall",
+      "words": "One great eye on the mapped wall looks where you play: low notes left, high ones right.",
+      "clip": "wall:eye",
+      "set": {"room_watch": 1},
+      "follow": [
+        ["room_x", "play.pitch", 0.05, 0.95, {"rise_ms": 250, "fall_ms": 250}],
+        ["room_y", "play.level", 0.4, 0.75, {"rise_ms": 250, "fall_ms": 900}],
+        ["room_hue", "play.pitch", 0.4, 0.75, {"rise_ms": 900, "fall_ms": 900}],
+        ["room_strength", "play.light", 0.7, 0.9]
+      ]
+    },
+    {
+      "id": "wall_mandala",
+      "name": "Mandala on the wall",
+      "words": "Neon patterns on the mapped shapes. They breathe and change colour with what you play.",
+      "clip": "wall:mandala",
+      "follow": [
+        ["room_size", "play.hit", 115, 135, {"rise_ms": 150, "fall_ms": 1000}],
+        ["room_hue", "play.pitch", 0, 0.5, {"rise_ms": 900, "fall_ms": 900}],
+        ["room_strength", "play.light", 0.85, 1.1]
+      ]
+    },
+    {
+      "id": "wall_hands",
+      "name": "Mandala with hands",
+      "words": "Two large hands reach out of the mapped wall, with neon patterns behind them.",
+      "clip": "wall:mandala_hands",
+      "follow": [
+        ["room_hue", "play.pitch", 0, 0.5, {"rise_ms": 900, "fall_ms": 900}],
+        ["room_strength", "play.light", 0.85, 1.1]
+      ]
+    }
+  ]
+}

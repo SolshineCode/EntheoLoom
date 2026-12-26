@@ -22,6 +22,10 @@ def _p(name, lo, hi, default, **kw):
     return Param(name, lo, hi, default, **kw)
 
 
+_HIT = lambda: (_p("hit", 0, 1, 0.0), _p("strength", 0, 1, 0.7), _p("where", 0, 1, 0.5), _p("x", -1, 1, 0.0),            # noqa: E731
+                _p("y", -1, 1, 0.0), _p("stream", 0, 1, 0.0))
+
+
 EFFECTS = {
     "glow": dict(label="Glow", params=(_p("amount", 0, 1, 0.5), _p("radius", 0, 1, 0.3), _p("threshold", 0, 1, 0.4))),
     "hue": dict(label="Hue shift", params=(_p("amount", 0, 1, 0.0, wrap=True), _p("saturation", 0, 2, 1.0))),
@@ -100,6 +104,12 @@ EFFECTS = {
                     + tuple(_p(f"{ch}{i}", 0, 1, v) for i, rgb in enumerate(((0.05, 0.0, 0.2), (0.5, 0.0, 0.6), (1.0, 0.2, 0.4),
                                                                               (1.0, 0.7, 0.1), (0.6, 1.0, 1.0)), 1)
                             for ch, v in zip("rgb", rgb))),
+    # Live water and pieces (stage.flow, docs/FLOW_SCENES.md): a rise of `hit` is a hit, and at rest the picture passes untouched.
+    "ripples": dict(label="Ripples", params=_HIT() + (_p("stir", 0, 1, 0.0), _p("thickness", 0, 1, 0.6), _p("shine", 0, 1, 0.5),
+                                                      _p("settle", 0, 1, 0.35))),
+    "apart": dict(label="Apart and together", params=_HIT() + (_p("stir", 0, 1, 0.0), _p("pieces", 0, 80, 24, kind="int"),
+                                                               _p("thickness", 0, 1, 0.6), _p("color", 0, 1, 0.5, wrap=True),
+                                                               _p("settle", 0, 1, 0.35))),
 }
 
 # Every effect has `mix` (wet / dry, 0..1, default 1, drivable): its result is mixed into its input by mix times its
@@ -168,6 +178,9 @@ def _room_looks():
     return {"room_" + k: dict(label=_over.LABELS[k], params=tuple(_p(n, lo, hi, d, **(dict(kind="int") if whole else {})) for n, lo, hi, d, whole in _over.controls(k, CONTROLS))) for k in _over.DRAWN}
 
 
+_FLOW = lambda thickness, stir, settle: _HIT() + (_p("stir", 0, 1, stir), _p("thickness", 0, 1, thickness),                  # noqa: E731
+                                                  _p("color", 0, 1, 0.0, wrap=True), _p("settle", 0, 1, settle),
+                                                  _p("symmetry", 1, 12, 1, kind="int"))
 GENERATORS = {
     "solid": dict(label="Solid colour", params=_RGB(1.0, 0.25, 0.55)),
     "gradient": dict(label="Linear gradient", params=(_p("angle", 0, 1, 0.0, wrap=True), _p("offset", -1, 1, 0.0),
@@ -182,6 +195,11 @@ GENERATORS = {
                          + _RGB(0.2, 0.9, 1.0)),
     "rings": dict(label="Rings", params=(_p("count", 1, 64, 10, kind="int"), _p("width", 0, 1, 0.3), _SPEED, _p("x", -1, 1, 0.0),
                                         _p("y", -1, 1, 0.0)) + _RGB(1.0, 0.3, 0.8)),
+    # five rings on dark water, each with its own age (0 just started, 1 gone), strength and place from left to right: made to be driven by
+    # a player (stage.player play.age1.. play.power1.. play.place1..). `calm` is the slow swell, `lift` the brightness of all of it.
+    "ripples": dict(label="Ripples", params=(_p("speed", -8, 8, 0.25), _p("calm", 0, 1, 0.5), _p("width", 0, 1, 0.35), _p("hue", 0, 1, 0.55, wrap=True),
+                                            _p("spread", 0, 1, 0.6), _p("lift", 0, 1, 0.0))
+                    + tuple(_p(f"{n}{i}", 0, 1, v) for i in range(1, 6) for n, v in (("age", 1.0), ("power", 0.0), ("place", 0.5)))),
     "grid": dict(label="Grid", params=(_p("cells_x", 1, 64, 16, kind="int"), _p("cells_y", 1, 64, 9, kind="int"), _p("width", 0, 1, 0.08),
                                       _p("speed", -8, 8, 0.0)) + _RGB(0.3, 1.0, 0.5)),
     "stripes": dict(label="Stripes and checker", params=(_p("count", 1, 64, 8, kind="int"), _p("angle", 0, 1, 0.0, wrap=True),
@@ -205,6 +223,9 @@ GENERATORS = {
     # figures that play with the mapped room (stage.play): the scene itself is the cell's option `figures`
     "room_scene": dict(label="Figures in the room", params=(_p("size", 0.3, 3, 1.0), _p("light", 0, 1, 1.0))),
     **_room_looks(),
+    # Live fluids (stage.flow says what each control does; docs/FLOW_SCENES.md has the table). A rise of `hit` is a hit.
+    "liquid": dict(label="Liquid", params=_FLOW(thickness=0.6, stir=0.1, settle=0.35)),
+    "smoke": dict(label="Smoke", params=_FLOW(thickness=0.6, stir=0.1, settle=0.35)),
 }
 
 # Curated factory presets for procedural scenes (name -> list of {id, label, values}). "model" holds the 3D scene looks
@@ -213,6 +234,11 @@ def _text_preset(id_, label, **values):
     """A text style sets every look and animation control, so one style leaves nothing of the last; the size, the place and the
     alignment stay the operator's."""
     base = {p.name: p.default for p in _TEXT if p.name not in ("size", "x", "y", "align")}
+    return dict(id=id_, label=label, values=dict(base, **values))
+
+
+def _flow_preset(id_, label, **values):
+    base = dict(strength=0.7, x=0.0, y=0.0, stir=0.1, thickness=0.6, color=0.0, settle=0.35, symmetry=1)
     return dict(id=id_, label=label, values=dict(base, **values))
 
 
@@ -291,6 +317,21 @@ GEN_PRESETS = {
                                                                 morph_lines=0.0, morph_color=0.2)),
         dict(id="morph_nest", label="Morph: nested", values=dict(morph_mode=7, morph_speed=0.5, morph_snap=0.6, morph_flow=0.5,
                                                                  morph_lines=0.0, morph_color=0.2, morph_dive=0.0)),
+    ],
+    # Every one sets the whole look and leaves the playing controls (hit, where, stream) to whoever plays.
+    "liquid": [
+        _flow_preset("liquid_marble", "Marbled ink"),
+        _flow_preset("liquid_mandala", "Liquid mandala", symmetry=6, strength=0.6),
+        _flow_preset("liquid_lotus", "Twelve-petal lotus", symmetry=12, strength=0.55, thickness=0.75, color=0.86),
+        _flow_preset("liquid_chrome", "Heavy chrome", thickness=1.0, stir=0.08, settle=0.5, color=0.55),
+        _flow_preset("liquid_storm", "Oil in a storm", stir=0.7, settle=0.15, strength=0.9, thickness=0.45),
+    ],
+    "smoke": [
+        _flow_preset("smoke_neon", "Neon smoke"),
+        _flow_preset("smoke_incense", "Incense", thickness=0.4, stir=0.1, settle=0.2, strength=0.45),
+        _flow_preset("smoke_mandala", "Smoke mandala", symmetry=8, strength=0.45),
+        _flow_preset("smoke_nebula", "Nebula", thickness=0.9, stir=0.45, settle=0.15, color=0.12),
+        _flow_preset("smoke_ember", "Embers", color=0.62, strength=0.8, thickness=0.7),
     ],
     "ascend_portal": [
         dict(id="ascend_default", label="Ascend Portal", values=dict(zoom=1.05, tilt=0.0, spin=0.0, twist=0.28, speed=0.55, detail=0.65, layers=6, color=0.08, kaleido=3, mirror=0, echo=0.28, shockwave=0.0, prism=0.22)),

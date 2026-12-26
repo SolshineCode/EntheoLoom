@@ -84,6 +84,7 @@ Implemented in `stage/lean/gate.py` without any regex text classification (uses 
 - **Feature degradations in `venue11`**:
   - `sdf_morph` (`morph`, `soup`, `dive` transitions) -> `DEGRADED` (`degraded_to: "fade"` crossfade; enforced in `Compositor._finish_draw`).
   - `smoke_particles` -> `OFF` (`baked-only`, pointer to pre-baked particle/smoke Hap loop).
+  - `liquid`, `smoke` (generators) and `ripples`, `apart` (effects) -> `DEGRADED` (`degraded_to: "flow-lean"`, live): small fields, a budget of 8 ms each (`FLOW_BUDGET_MS`) and the step-down order `LEAN_FLOW_ORDER`, see [FLOW_SCENES.md](FLOW_SCENES.md).
   - `relief_skins` -> `OFF` (`fly_torus` relief forced to `0.0` in `Compositor._effect`, single-pass flat skin).
   - `model_shading` -> `DEGRADED` (`single-pass`: skips multi-pass aura shells and bloom in `Models.draw`).
   - `post_fx` -> `DEGRADED` (`cheap-only`: multi-pass/feedback effects such as `glow`, `blur`, `blur_dir`, `blur_radial`, `fly_torus`, `trails`, `infinite_zoom`, `kaleido_polar` are `baked-only` and skipped in `Compositor._effect`; cheap single-pass color/key effects remain `live-ok`).

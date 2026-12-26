@@ -25,7 +25,7 @@ def options(argv, library, say=print, find=projector):
     for name, value in (("--lean", "on"), ("--lean-preset", "venue11")):
         if not has(name):
             out += [name, value]
-    out += [n for n in ("--touch", "--no-midi") if not has(n)]
+    out += [n for n in ("--touch",) if not has(n)]       # MIDI is not running in Lean Mode; Play along starts it when it is asked for
     if "--phone" in argv and not has("--host"):
         out += ["--host", "0.0.0.0"]
     if not (has("--monitor") or has("--windowed") or has("--hidden") or has("--headless")):

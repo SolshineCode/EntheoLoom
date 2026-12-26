@@ -22,6 +22,7 @@ of 1 LSB before the 8-bit output (dither), faded out at exact black and white so
 """
 import math
 
+from . import flow_glsl as _flow
 from . import textlayer as _textlayer
 
 
@@ -218,6 +219,7 @@ void main() {
 
 # Each body defines vec4 effect(vec4 c, vec2 t) with uniforms u_<control name> (names from stage.effects).
 EFFECTS = {
+    "ripples": _flow.FX_RIPPLES, "apart": _flow.FX_APART,       # bent by their water or flow (stage.render.flow)
     "glow": """
 uniform float u_amount;
 uniform sampler2D aux2;
@@ -804,6 +806,7 @@ void main() {
 """
 
 GENERATORS = {
+    "liquid": _flow.SHOW_LIQUID, "smoke": _flow.SHOW_SMOKE,      # drawn from their flow (stage.render.flow)
     "text": "",                             # drawn from letters: textlayer.FRAGMENT, below in all_fragments
     "room_scene": "",                       # drawn by stage.play.draw, then placed as a picture (gen_isf)
     "room_neon": "", "room_blocks": "", "room_hands": "", "room_shadows": "", "room_sanctuary": "", "room_lamps": "",      # drawn over the mapped picture by the output pass (stage.mapping.room_layers)
@@ -872,6 +875,28 @@ uniform float u_count, u_width, u_x, u_y, u_r, u_g, u_b;
 vec3 generate(vec2 q) {
     float d = length(q - vec2(u_x * aspect, u_y)) * u_count * 0.5 - phase;
     return vec3(u_r, u_g, u_b) * aa_lines(d, 0.5 * u_width);
+}""",
+    # rings that each hit starts (stage.player): the water is dark, so a ring is a line that travels and never lights the whole picture
+    "ripples": """
+uniform float u_calm, u_width, u_hue, u_spread, u_lift, u_age1, u_age2, u_age3, u_age4, u_age5, u_power1, u_power2, u_power3, u_power4, u_power5,
+    u_place1, u_place2, u_place3, u_place4, u_place5;
+float ripple(vec2 q, float age, float power, float place, inout float tint) {
+    if (power <= 0.0 || age >= 1.0) return 0.0;
+    vec2 c = vec2((place - 0.5) * 1.7 * u_spread * aspect, 0.35 * u_spread * sin(place * 9.4));
+    float front = 3.4 * age, x = (length(q - c) - front) / (0.05 + 0.25 * u_width);
+    // the wider a ring, the weaker, as on water: a wide bright one sweeps a quarter of the picture in a fifth of a second, and a few of them are a flicker
+    float h = cos(1.9 * x) * exp(-0.5 * x * x) * power * (1.0 - age) * (1.0 - age) / sqrt(1.0 + 2.8 * front * front);
+    tint += h * h * (place - 0.5);
+    return h;
+}
+vec3 generate(vec2 q) {
+    float ph = TAU * phase, tint = 0.0;
+    float swell = 0.5 + 0.25 * (sin(q.x * 2.3 + q.y * 1.1 + ph) + sin(q.y * 3.1 - q.x * 0.7 - ph));
+    float h = ripple(q, u_age1, u_power1, u_place1, tint) + ripple(q, u_age2, u_power2, u_place2, tint) + ripple(q, u_age3, u_power3, u_place3, tint)
+            + ripple(q, u_age4, u_power4, u_place4, tint) + ripple(q, u_age5, u_power5, u_place5, tint);
+    vec3 water = hsv2rgb(vec3(fract(u_hue + 0.05 * swell), 0.85, 0.10 + 0.34 * u_calm * swell + 0.12 * u_lift));
+    vec3 crest = hsv2rgb(vec3(fract(u_hue + 0.07 + 0.5 * clamp(tint, -0.5, 0.5)), 0.45, 1.0));
+    return water * (1.0 - 0.6 * clamp(-h, 0.0, 1.0)) + crest * max(h, 0.0);
 }""",
     "grid": """
 uniform float u_cells_x, u_cells_y, u_width, u_r, u_g, u_b;

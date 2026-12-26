@@ -22,6 +22,8 @@ export const FX_TABLE = {
   glow: ['Blur', 'Bright parts bloom and glow around their edges.'],
   displace: ['Distort', 'Wobbles the picture with moving noise.'],
   wave: ['Distort', 'Bends the picture in waves across and up.'],
+  ripples: ['Distort', 'Water over the picture: every hit throws a drop whose rings bend what lies under it.'],
+  apart: ['Distort', 'Hits break the picture into splinters (or melt it, with Pieces at 0); it gathers again exactly as it was.'],
   rgb_split: ['Distort', 'Pulls red, green and blue apart for a glitchy edge.'],
   camera: ['Distort', 'Camera: zoom, roll and shift the whole picture; edges mirror. Drive it to move on the beat.'],
   zoom: ['Distort', 'Zoom pulse: pushes the picture in or out from a point.'],

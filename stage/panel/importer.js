@@ -34,7 +34,7 @@ let listBox = null, statusEl = null;
 let uploads = [];             // this page's uploads: {id, file, q, state: waiting | uploading, pct, xhr, error}
 let jobs = [];                // the server's list, newest first
 let known = null;             // job id -> last seen state (null until the first answer)
-let pollT = null, parked = false, upN = 0, lastSig = '';
+let pollT = null, parked = false, upN = 0, lastSig = '', lastFrame = '';
 let overlay = null;
 
 export const importSheetOpen = () => !!overlay;
@@ -261,13 +261,25 @@ function jobText(j) {
   return STATE_TEXT[j.state] || j.state;
 }
 
+function paintUpload(u) {
+  const row = listBox.querySelector('[data-up="' + u.id + '"]'), bar = row && row.querySelector('.imp-bar');
+  if (!bar) return;
+  row.querySelector('.imp-state').textContent = 'Uploading ' + u.pct + '%';
+  bar.setAttribute('aria-valuenow', String(u.pct));
+  bar.firstChild.style.width = u.pct + '%';
+}
+
 function render() {
   if (!listBox) return;
   const sending = new Set(uploads.filter((u) => u.state === 'uploading').map((u) => u.file.name));
   const shown = jobs.filter((j) => !(j.state === 'uploading' && sending.has(j.filename))).slice(0, 12);
   const sig = JSON.stringify([uploads.map((u) => [u.id, u.state, u.pct, u.error]), shown.map((j) => [j.id, j.state, j.vision, (j.clips || []).length, j.error, (j.lines || []).slice(-1)])]);
   if (sig === lastSig) return;
+  // Only how far the uploads are has changed: the rows stay, so that a finger already on its way to Cancel does not miss a button that was drawn anew.
+  const frame = JSON.stringify([uploads.map((u) => [u.id, u.state, u.error]), JSON.parse(sig)[1]]);
   lastSig = sig;
+  if (frame === lastFrame) { for (const u of uploads) if (u.state === 'uploading') paintUpload(u); return; }
+  lastFrame = frame;
   const rows = [];
   for (const u of uploads) {
     const pct = u.state === 'uploading' ? u.pct : 0;

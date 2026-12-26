@@ -117,7 +117,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   now. Nine launch steps on one shared grid, with a per-clip and per-column override.
 - **LIVE and NEXT.** Flip one switch and every dial edits what is cued instead of what is on screen.
 - **17 blend modes** (the W3C separable set, plus add, luma key and its inverse).
-- **33 effects**, each with a wet/dry mix and a per-pixel **selection** that limits it to part of the picture: by
+- **35 effects**, each with a wet/dry mix and a per-pixel **selection** that limits it to part of the picture: by
   brightness, hue, a radial or band region, another layer as a matte, or the clip's **depth map**.
 - **Flights**: wrap any clip into a tunnel, fly over it as a plane, look around inside it as a sphere, fall into
   it forever, or fly round the inside of a torus lined with it (the way ahead curves off to one side instead of
@@ -129,6 +129,10 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   a **Randomize scene** button (one undo step) and **Save preset** into Looks.
   Hyper Cube and Fractal Temple are heavy: about 12 to 17 ms a frame at 1280x720 on a GTX 1650 Ti (the others 2 to
   5 ms), so with other layers playing the show drops below 60 fps on a card of that class.
+- **Live liquid and smoke**, a real small fluid on the graphics card, made to be played: every hit pushes it and drops colour in, the pitch says
+  where, a held note streams, loudness stirs, and silence settles it. Two effects go with them: **Ripples** (water that bends any picture under it) and
+  **Apart and together** (the picture bursts into splinters, or melts, and gathers again exactly as it was). One to two milliseconds a frame at 1920x1080 on a GTX 1650 Ti,
+  and they run in Lean Mode too. [The controls and the numbers](docs/FLOW_SCENES.md).
 - **First steps**: a new installation opens three short steps in the panel: choose the screen (it shows which is which, and
   a choice goes back by itself unless you keep it), get the starter loops, play a show. The **?** button opens them again.
 - **One page to play on, tabs for the rest**: Stage is laid out like a clip launcher, with the grid on top and monitors, controls and
@@ -363,6 +367,7 @@ the MCP server for AI agents, the voice sensor, cut-outs and depth maps, and the
 ### On a small tablet (Lean Mode)
 
 A tablet as small as a Dell Venue 11 Pro can map the wall and play by itself: [get it, test it, improve it](docs/LEAN_TABLET.md).
+Somebody plays an Orba 2, a MIDI keyboard or an instrument near the microphone, and the picture follows: [Play along](docs/PLAY_ALONG.md) (not tried with a real Orba yet).
 
 ### From the source
 

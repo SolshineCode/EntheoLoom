@@ -164,15 +164,16 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **Heavy transitions** (`morph`, `soup`, `dive`, `blocks`) | **DEGRADED** (`-> fade`) | `live-ok` | Degrade cleanly to crossfade (`fade`) live; bake with `entheoloom bake morph` when you want true morphs. |
 | **Heavy post-FX** (`glow`, `blur`, `blur_dir`, `blur_radial`, `fly_torus`, `trails`, `infinite_zoom`, `kaleido_polar`) | **OFF** | `baked-only` | Blocked live; bake into a loop or pick a `baked` library clip. |
 | **Heavy procedural 3D scenes** (`ascend_portal`, `glass_torus`, `hilbert_torus`, `twirl_tunnel`, `sacred_lotus`, `hyper_cube`, `plasma_nebula`, `fractal_temple`) | **OFF** | `baked-only` | Blocked live; capability gate links matching `baked`-tagged library loops. |
-| **Live smoke / particle effects** | **OFF** | `baked-only` | Use pre-baked particle/smoke Hap loops. |
+| **Live fluids** (generators `liquid`, `smoke`; effects `ripples`, `apart`) | **DEGRADED** (`-> flow-lean`) | `live-ok` | Small fields, budget 8 ms each (estimated, not measured on the tablet); step down by themselves: `lean`, `lean-light`, `lean-least`. See [FLOW_SCENES.md](FLOW_SCENES.md). |
+| **Other live smoke / particle effects** (morph smoke) | **OFF** | `baked-only` | Use pre-baked particle/smoke Hap loops. |
 | **Oversized clips / un-decimatable models** (> 400k source tris or over clip VRAM cap) | **OFF** | `baked-only` | Gate reports exact reason + baked alternative; `BakeQueue` refuses over-budget bakes before rendering. |
 | **Relief / bump skins** | **OFF** (`flat-skin`) | `unavailable` | Forced flat (`relief = 0.0`) to save iGPU fillrate. |
 | **Depth selections & depth maps** | **OFF** (`-> all`) | `unavailable` | Degrades to `all` selection to save depth-map VRAM. |
 | **Local preview & monitor thumbnails** | **OFF** | `unavailable` | Disabled to avoid extra FBO passes and GPU readbacks; phone panel skips `/monitor/*.jpg` and `/thumb/*` polling. |
 | **MSAA** | **OFF** | `unavailable` | Stage uses `samples=0`; kept `0` in Lean Mode. |
-| **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs, Spout output** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. |
+| **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs, Spout output** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. MIDI starts when somebody chooses an instrument on the Play along card ([PLAY_ALONG.md](PLAY_ALONG.md)). |
 | **Live hands** | **OFF** | `unavailable` | Not made at all in Lean Mode: no camera, no model file, no networks. A Lean Pack holds clips and models only; the view says "Live hands needs the full program". |
-| **Microphone & webcam access** | **OFF (strictly blocked by default)** | `unavailable` | The camera is never opened in Lean Mode, unless you allow it for mapping: per session, with a notice, off again by itself ([LEAN_MAPPING.md](LEAN_MAPPING.md)). Microphones/line-in are blocked by default (saved mic inputs are sanitized to `none`); pass `--allow-audio-input` explicitly to enable external USB DJ mixer line-in. |
+| **Microphone & webcam access** | **OFF (strictly blocked by default)** | `unavailable` | The camera is never opened in Lean Mode, unless you allow it for mapping: per session, with a notice, off again by itself ([LEAN_MAPPING.md](LEAN_MAPPING.md)). The microphone in the same way for [Play along](PLAY_ALONG.md) only. Otherwise microphones/line-in are blocked by default (saved mic inputs are sanitized to `none`); pass `--allow-audio-input` explicitly to enable external USB DJ mixer line-in. |
 
 ---
 
