@@ -258,7 +258,7 @@ def without_graphics():
     check("doctor misses nothing but OpenGL", rows and bad in ([], ["OpenGL 3.3"]), bad or "nothing missing")
     ff = rows.get("ffmpeg with Hap", {})
     check("the ffmpeg it uses is the bundled one, with Hap", ff.get("ok") and str(APP).lower() in ff["detail"].lower(), ff.get("detail"))
-    r = run([PY, "-c", "import moderngl, glfw, numpy, PIL.Image, snappy, OpenGL.GL, soundcard, mido, rtmidi, SpoutGL, cv2, sys; print(sys.version)"])
+    r = run([PY, "-c", "import moderngl, glfw, numpy, PIL.Image, snappy, OpenGL.GL, soundcard, mido, rtmidi, link, SpoutGL, cv2, sys; print(sys.version)"])
     check("every bundled package loads", r.returncode == 0, (r.stdout + r.stderr).strip()[-300:])
     r = run([PY, "-c", "import numpy; from stage.livehands import model, track; f = model.find(); t = track.Tracker(model.read(f)); "
              "print(f.name, f.stat().st_size, t.see(numpy.zeros((480, 640, 3), numpy.uint8)))"])
