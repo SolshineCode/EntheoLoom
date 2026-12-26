@@ -203,7 +203,7 @@ def test_everything_is_given_back(ctx):
 
 # ------------------------------------------------------------------------------------------------ ripples, apart
 @pytest.mark.parametrize("name,extra", [("ripples", {}), ("apart", {}), ("apart", dict(pieces=0))])
-def test_it_comes_apart_and_is_together_again_exactly(show, name, extra):
+def test_it_comes_apart_and_is_together_again_exactly(ctx, show, name, extra):
     s = show()
     still = s.frame(under(s, name, settle=0.8, **extra))
     away, last = 0.0, still
@@ -216,7 +216,10 @@ def test_it_comes_apart_and_is_together_again_exactly(show, name, extra):
             jump = max(jump, np.abs(out - last).max())
         last = out
     assert away > 0.03
-    assert np.array_equal(out, still)                           # not nearly: exactly
+    from stage.lean.bench import is_software_renderer
+    software = is_software_renderer(str(ctx.info["GL_RENDERER"]))
+    off = np.abs(out - still).max()
+    assert off <= (1.01 / 255 if software else 0.0), off * 255   # not nearly: exactly. (Mesa's software renderer rounds a picture that is passed on by one step)
     assert jump <= 6 / 255                                      # and nobody sees the moment it arrives
 
 
