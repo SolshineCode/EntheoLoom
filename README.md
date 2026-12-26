@@ -413,7 +413,7 @@ Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, 
 ```
 
 It prints the address of the control panel. Open it in a browser on the same machine. Useful options:
-`--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`, `--lights off`, `--spout-out on`,
+`--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`, `--lights off`, `--spout-out on`, `--link on`,
 `--program-size 1920x1080`. [Starting Stage on a projector](docs/WALKTHROUGH.md#3-start-stage) explains the display
 numbers.
 
