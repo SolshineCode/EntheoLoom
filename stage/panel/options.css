@@ -147,6 +147,10 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .depthnote.warn { color: var(--orange); }
 /* PAUSE / RESUME next to TAP (tempo_hold.js): lit orange while the beat is held, and the tempo readout says so */
 .btn.tempohold { font-size: 13px; letter-spacing: -1px; }
+.btn.linkbtn { font-size: 11px; letter-spacing: 0; padding: 0 4px; }
+.btn.linkbtn.good, .link-state.good { color: #7ee2a0; }
+.linkpart { max-width: 420px; }
+.linkpart p { margin: 6px 0; }
 .btn.tempohold.on { background: var(--orange); border-color: var(--orange); color: #1a1205; letter-spacing: 0; }
 .tempo.paused .bpm { color: var(--orange); }
 .tempo.paused { position: relative; }

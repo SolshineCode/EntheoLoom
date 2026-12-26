@@ -107,6 +107,7 @@ def contract_commands():
     # (slot_from_generator), "Several output windows" (output_*) and "OSC in and out" (osc_settings)
     later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "output_place", "osc_settings",
              "spout_out",                         # "Spout output"
+             "link",                              # "Ableton Link"
              "showpilot",                         # "Full show (show pilot)"
              "copilot", "copilot_skip", "copilot_next",   # "Co-pilot (proposals in PREVIEW)"
              "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
@@ -5662,6 +5663,44 @@ def test_browser_setup_sheet_spout_output(browser, fresh):
     assert not sent(mock, "spout_out", n1), "an empty name is not sent"
     part.get_by_role("button", name="Send over Spout").click()
     assert wait_for(lambda: mock.spout_out.config()["enabled"] is False)
+    assert not bad, bad
+    page.close()
+
+
+@pytest.mark.parametrize("size", [(1440, 900), (390, 844)])
+def test_browser_ableton_link_switch_state_and_notice(browser, fresh, size):
+    d = fresh()
+    mock = d["mock"]
+    phone = size[0] < 600
+    if phone:                                    # open_panel waits for the grid, which the phone page does not show
+        page, bad = browser.new_page(viewport=dict(width=size[0], height=size[1])), []
+        page.on("pageerror", lambda e: bad.append(str(e)))
+        page.goto(d["url"] + "&phone=1")
+    else:
+        page, bad = open_panel(browser, d["url"], size=size)
+    if phone:
+        page.locator("summary", has_text="Tempo & Sound").click()
+        part = page.locator(".phone-acc .linkpart")
+    else:
+        page.locator('button[data-ui="midbar.link"]').click()
+        part = page.locator(".popover .linkpart")
+    part.wait_for()
+    assert "for everybody" in part.inner_text() and "can see that Stage joined" in part.inner_text()
+    sw = part.get_by_role("button", name="Ableton Link", exact=True)
+    assert sw.inner_text() == "Off" and not part.get_by_text("Bar 1 now").is_visible()
+    n0 = len(mock.log)
+    sw.click()
+    assert wait_for(lambda: [c for c in sent(mock, "link", n0) if c == {"cmd": "link", "enabled": True}])
+    page.wait_for_function("[...document.querySelectorAll('.linkpart button.setup-switch.on')].length >= 1", timeout=5000)
+    mock.link_shown = dict(state="together", peers=2, tempo=124.0, in_time=True, leads="link", text="In time: 2 others, 124.0 BPM.",
+                           notice=dict(n=1, text="Ableton Link: in a session with 2 others at 124.0 BPM."))
+    part.locator(".link-state.good", has_text="2 others").wait_for(timeout=5000)
+    if not phone:
+        page.wait_for_selector('button[data-ui="midbar.link"].good:has-text("LINK 2")', timeout=5000)
+        page.get_by_text("in a session with 2 others").first.wait_for(timeout=5000)
+    part.get_by_text("Bar 1 now").click()
+    page.get_by_role("button", name="Set bar 1 for everybody").click()
+    assert wait_for(lambda: [c for c in sent(mock, "link", n0) if c == {"cmd": "link", "op": "bar1"}])
     assert not bad, bad
     page.close()
 

@@ -38,6 +38,7 @@ import { initOutFx } from './outfx.js';
 import { initGenerators } from './gen_list.js';
 import { initText } from './text_panel.js';
 import { initTempoHold } from './tempo_hold.js';
+import { initLink } from './link.js';
 import { initSetup } from './setup.js';
 import './setup_lights.js';                  // the Setup sheet's Lights card
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
@@ -82,6 +83,7 @@ initLayerOpts();
 initOutFx();                                // the Output effects strip and its button under GO (outfx.js)
 initGenerators();                           // generators at the top of the Sources tab (gen_list.js)
 initText();                                 // the Text button under GO (text_panel.js)
+initLink();                                 // Ableton Link, beside RESYNC (link.js)
 initTempoHold();                            // PAUSE / RESUME next to TAP (tempo_hold.js)
 initHands($('page-hands'));                 // Live hands: the Hands tab where there is one, else a card in Setup, and the sign on every page (hands_view.js)
 initWelcome();                              // the first steps on a new installation (welcome.js)

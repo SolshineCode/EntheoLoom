@@ -18,6 +18,7 @@ import { wallPhotoCard } from './mapping_photo.js';
 import { playCard } from './play_along.js';
 import { focusRow } from './focus_chart.js';
 import { whoChip } from './ai_view.js';
+import { linkPart } from './link.js';
 import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
 let active = false;
@@ -414,7 +415,8 @@ function buildPhoneUi(root) {
         btn('RESYNC', () => cmd({ cmd: 'resync' }), 'phone-btn'),
         btn('1/2', () => cmd({ cmd: 'half' }), 'phone-btn', { 'aria-label': 'Half tempo' }),
         btn('2x', () => cmd({ cmd: 'double' }), 'phone-btn', { 'aria-label': 'Double tempo' })),
-      h('div', { class: 'phone-meter-bar', 'aria-label': 'Sound level' }, levelFill)));
+      h('div', { class: 'phone-meter-bar', 'aria-label': 'Sound level' }, levelFill),
+      linkPart().el));
 
   // ---------------------------------------------------------------- 8. Collapsed: Status, Telemetry & Pairing
   const statusDetail = h('p', { class: 'dim', text: 'Waiting for Stage...' });
