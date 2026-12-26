@@ -112,7 +112,7 @@ matched). The numbers and every frame's analysis go to `OUT.av.json`; the exact 
 - Offline renders as fast as the machine can (often slower than real time); a 20 s demo can take longer than 20 s.
 - Live camera / Spout sources are real-time inputs and are not opened. Sound-reactive drivers react only to a
   soundtrack given with `--audio`; without one they read silence.
-- MIDI clock / Ableton Link are not attached offline (the temporary state has them off): the beat is internal.
+- MIDI clock / Ableton Link are not attached offline (the temporary state has them off, and only the app starts Link): the beat is internal.
 - Genuinely static content (a still clip, a paused layer) still shows as repeated frames in the check; that is the
   content, not a stutter.
 - A 24 fps clip shown at 30 fps repeats some source pictures by nature; the output frames still differ when

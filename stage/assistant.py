@@ -240,6 +240,7 @@ COMMANDS = {
     "lights": _e("settings", "lighting fixtures over Art-Net or sACN: output, patch, their blackout", "op", "enabled protocol mode host bind rate master on id type", allow=False, why="the lights belong to the venue: only the operator patches or switches them"),
     "focus_chart": _e("settings", "the chart to focus a projector's lens by, over the output", "on", "output kind", allow=False, why="it covers what the audience sees: only the operator puts it up"),
     "spout_out": _e("settings", "send the picture to other programs over Spout", "", "enabled name picture", allow=False, why="settings are never on the assistant's allowlist"),
+    "link": _e("settings", "Ableton Link: share tempo, beat and bar on the network", "", "enabled start_stop op", allow=False, why="other people see it: only a person switches Ableton Link"),
     "slot_motion": _e("edit", "give a clip a motion (kind from MOTIONS; its controls are clip/.../motion/<ctl>)", "deck layer column kind"),
     # saved looks and sound presets: they only emit ordinary edits (each is checked below), never touch files
     "look_apply": _e("edit", "apply a saved look to layer/<i>, clip/<deck>/<layer>/<column> or an effect (.../fx/<j>); mode replace (default) or add (keeps what is there). Only for an id the operator named", "id to", "mode"),
@@ -531,8 +532,8 @@ UI_MAP = {
     "grid.add_column": dict(label="+", where="grid, end of the column numbers", what="adds a column", find="Add a column"),
     "grid.stop_layer": dict(label="X", where="grid, left of each row", what="stops that layer", find="Stop layer"),
     "midbar": dict(label="Middle bar", where="Stage tab, under the grid", what="decks, beat, launch settings, crossfader, sound meters", find="Deck, launch and crossfader"),
-    "midbar.showpilot": dict(label="FULL SHOW", where="AI lane under the grid, after AUTOPILOT", what="the Full show: plays the set by itself", find="Full show"),
-    "midbar.copilot": dict(label="CO-PILOT", where="AI lane under the grid, beside AUTOPILOT and FULL SHOW", what="the co-pilot's settings", find="'Co-pilot'"),
+    "midbar.showpilot": dict(label="FULL SHOW", where="AI lane under the grid, after AUTOPILOT", what="plays the set by itself", find="Full show"),
+    "midbar.copilot": dict(label="CO-PILOT", where="AI lane, beside FULL SHOW", what="the co-pilot's settings", find="'Co-pilot'"),
     "monitors.copilot": dict(label="Co-pilot suggests", where="AI lane under the grid", what="its idea: Take (GO), Skip, Next idea", find="Co-pilot suggests: "),
     "midbar.decks": dict(label="Deck tabs", where="middle bar, left", what="pages of the grid; Edit renames, + adds a deck", find="Add a deck"),
     "midbar.tempo": dict(label="BPM", where="top bar, on every tab", what="the tempo; tap it to type a value", find="Tempo, tap to type a value"),
@@ -540,12 +541,13 @@ UI_MAP = {
     "midbar.resync": dict(label="RESYNC", where="middle bar", what="makes this moment beat 1 of the phrase", find="RESYNC"),
     "midbar.nudge": dict(label="- and +", where="middle bar", what="hold to nudge the beat earlier or later", find="Nudge earlier"),
     "midbar.half_double": dict(label="half and 2x", where="middle bar", what="halve or double the tempo", find="Half tempo"),
+    "midbar.link": dict(label="LINK", where="middle bar", what="Ableton Link: one tempo with DJs and musicians", find="'LINK'"),
     "midbar.launch_on": dict(label="Launch on", where="middle bar", what="how soon a launch happens: now, beat, bar, 4 bars, phrase", find="Launch on"),
-    "midbar.transition": dict(label="Transition", where="middle bar", what="the transition used by the next launch (or each layer's own)", find="clabel', text: 'Transition'"),
+    "midbar.transition": dict(label="Transition", where="middle bar", what="for the next launch (or each layer's own)", find="clabel', text: 'Transition'"),
     "midbar.meters": dict(label="Sound meters", where="middle bar", what="level, low, mid, high and the kick/snare/hat dots", find="Sound meters"),
-    "midbar.crossfader": dict(label="A / B", where="middle bar, faders", what="the crossfader between layers on side a and side b", find="comp/crossfade"),
+    "midbar.crossfader": dict(label="A / B", where="middle bar", what="the crossfader between layers on side a and side b", find="comp/crossfade"),
     "midbar.master": dict(label="Master", where="top bar, on every tab", what="overall brightness of the output", find="comp/master"),
-    "midbar.blackout": dict(label="BLACKOUT", where="top bar, right end, on every tab", what="cuts the output to black at once", find="BLACKOUT"),
+    "midbar.blackout": dict(label="BLACKOUT", where="top bar, right end", what="cuts the output to black at once", find="BLACKOUT"),
     "midbar.undo": dict(label="Undo / Redo", where="bottom line", what="steps back and forward through edits", find="'Undo'"),
     "midbar.show": dict(label="Save / Load / New", where="bottom line, right", what="show files", find="btn('Save'"),
     "layerpanel": dict(label="Layer panel", where="Stage tab, bottom", what="the selected layer: name, blend, crossfader side, opacity, transition, selection, effects", find="Layer panel"),
@@ -1582,6 +1584,9 @@ def summarise(structure_json, live_packet, library_sample, request=""):
         if isinstance(beat, (int, float)) and not isinstance(beat, bool):
             pos = f", bar {int(beat // 4) + 1} beat {int(beat % 4) + 1}"
         lines.append(f"TEMPO {_num(clk.get('bpm', 120.0), 1)} bpm{pos} (clock: {clk.get('source', '?')})")
+        ln = _as_dict(live.get("link"))
+        if ln.get("enabled"):
+            lines.append("ABLETON LINK " + _short(ln.get("text", ""), 200) + (" A tempo change is one for everybody: only if the operator asks." if ln.get("leads") == "link" else ""))
         a = _as_dict(live.get("audio"))
         if a:
             silent = a.get("silence", 0) and a["silence"] > 0.5

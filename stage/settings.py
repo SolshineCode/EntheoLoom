@@ -15,6 +15,7 @@
     session_log    true | false | null        the session log (stage.obs); null = on. Only the human's switch sets it
     session_thumbs true | false | null        small pictures of the output in the session log; null = off
     spout_out      {enabled, name, picture}   the output as a Spout sender (stage.spout_out); off unless switched on
+    link           {enabled, start_stop}      Ableton Link (stage.ableton_link); off unless switched on
     lean_map       {size, ladder} | null       Lean Mode with mapping (stage.lean.mapping_out); null = automatic
     output_check   true | false | null        the background frozen / black output warning (stage.quality); null = on
     local_model    an Ollama model name | null   the local model that is asked when none is named (`entheoloom model --use
@@ -187,6 +188,15 @@ def _spout_out(v):
     return clean_settings(v)
 
 
+def _ableton_link(v):
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        raise ValueError("link must be an object")
+    from .ableton_link import clean_settings
+    return clean_settings(v)
+
+
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:-]{0,199}\Z")
 
 
@@ -209,7 +219,7 @@ def _switch(name):
 
 
 CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), output_check=_switch("output_check"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag, flash_limit_auto=_switch("flash_limit_auto"), tempo_match=_tempo_match, reactivity=_reactivity,
-             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean, lean_map=_lean_map, lights=_lights, spout_out=_spout_out, livehands=_livehands, picture_check=_picture_check, local_model=_model)
+             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean, lean_map=_lean_map, lights=_lights, spout_out=_spout_out, link=_ableton_link, livehands=_livehands, picture_check=_picture_check, local_model=_model)
 
 
 class Settings:

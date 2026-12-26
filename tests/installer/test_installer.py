@@ -40,6 +40,15 @@ def test_the_source_archive_matches_the_ffmpeg_that_is_shipped(tmp_path, monkeyp
         sources.main(["--out", str(tmp_path)])
 
 
+def test_the_source_of_the_gpl_package_goes_with_the_setup_file():
+    rows = json.loads((WIN / "sources_packages.json").read_text(encoding="utf-8"))
+    assert all(r["url"].startswith("https://files.pythonhosted.org/") and re.fullmatch(r"[0-9a-f]{64}", r["sha256"]) for r in rows)
+    version = re.search(r"^LinkPython-extern==([\w.]+) ", LOCK, re.M)[1]
+    assert [r["file"] for r in rows] == [f"linkpython_extern-{version}.tar.gz"]
+    text = (WIN / "licences" / "linkpython_extern.txt").read_text(encoding="utf-8")
+    assert "GNU General Public License" in text and "Ableton AG" in text and version in text
+
+
 def test_only_an_ffmpeg_made_from_the_pinned_sources_is_packed(tmp_path):
     (tmp_path / "licences").mkdir()
     (tmp_path / "licences" / "README.txt").write_text("made from something else")

@@ -617,6 +617,7 @@ def _version_of(dist):
 REQUIRED = (("numpy", "numpy"), ("moderngl", "moderngl"), ("glfw", "glfw"), ("PIL", "pillow"),
             ("snappy", "python-snappy"), ("OpenGL", "PyOpenGL"), ("soundcard", "SoundCard"))
 OPTIONAL = (("mido", "mido", "MIDI controllers"), ("rtmidi", "python-rtmidi", "MIDI controllers"),
+            ("_link", "LinkPython-extern", "Ableton Link (shared tempo)"),
             ("SpoutGL", "SpoutGL", "Spout sources and output (Windows)"), ("cv2", "opencv-python", "cameras as live sources"),
             ("torch", "torch", "cut-outs and depth maps"), ("transformers", "transformers", "cut-outs and depth maps"),
             ("pytest", "pytest", "running the tests"), ("playwright", "playwright", "the panel's browser tests"))
@@ -1063,6 +1064,7 @@ COMMANDS = {
                     "  --session-log on|off   the session log in <state>/sessions/   --session-thumbs  its small pictures\n"
                     "  --output-check on|off  warn when the output looks frozen or black (on, except in Lean Mode)\n"
                     "  --record-seconds N     record N seconds from the start, write the MP4, then exit (not in Lean Mode)\n"
+                    "  --link on|off          Ableton Link: share tempo, beat and bar on this network, this run (off unless switched on)\n"
                     "  --spout-out on|off     send the picture to other programs (OBS, Resolume, ...) over Spout, this run\n"
                     "                         (off unless switched on)\n"
                     "  --spout-name NAME      the name they see (default \"EntheoLoom Stage\")\n"

@@ -27,13 +27,14 @@ licence text is installed in the folder `licences` of the program. The source co
 | numpy with OpenBLAS and the GCC runtime | BSD-3-Clause and the licences in its LICENSE.txt | https://github.com/numpy/numpy |
 | glfw (pyGLFW) and GLFW | MIT / zlib | https://github.com/FlorianRhiem/pyGLFW, https://github.com/glfw/glfw |
 | SpoutGL and Spout | BSD-3-Clause / BSD-2-Clause | https://github.com/jlai/Python-SpoutGL, https://github.com/leadedge/Spout2 |
+| LinkPython-extern 1.3.0 with Ableton Link and Asio (tempo shared over the network) | wrapper: Unlicense; **Ableton Link: GPL-2.0-or-later**, used here under version 3 of the GPL, which may be combined with the AGPL-3.0; Asio BSL-1.0; pybind11 BSD-3-Clause | https://github.com/thegamecracks/link-python, https://github.com/Ableton/link; the exact source is in `EntheoLoom-Setup-sources.zip` |
 | moderngl, glcontext, cffi, cramjam, mido, python-rtmidi (with RtMidi) | MIT (cffi MIT-0) | their pages on https://pypi.org |
 | Pillow, PyOpenGL, SoundCard, python-snappy, pycparser, packaging | MIT-CMU, BSD, BSD, BSD, BSD, Apache-2.0 or BSD-2-Clause | their pages on https://pypi.org |
-| Microsoft Visual C++ runtime files (`vcruntime140*.dll`, `msvcp140.dll`, `msvcr120.dll`), as they come with CPython, numpy and glfw | Microsoft's redistributable terms | not open source; redistribution with a program is allowed |
+| Microsoft Visual C++ runtime files (`vcruntime140*.dll`, `msvcp140.dll`, `msvcr120.dll`), as they come with CPython, numpy, glfw and LinkPython-extern | Microsoft's redistributable terms | not open source; redistribution with a program is allowed |
 
 If you pass the setup file on, pass on these notices and `EntheoLoom-Setup-sources.zip` with it: the GPL asks everyone who
-distributes FFmpeg and x264 to offer the source they were built from. The workflow that builds the setup file makes that archive from
-the very files it built ffmpeg from. The setup program itself is
+distributes FFmpeg, x264 and Ableton Link to offer the source they were built from. The workflow that builds the setup file makes that
+archive from the very files it built ffmpeg from, and adds the source package of LinkPython-extern. The setup program itself is
 made with Inno Setup by Jordan Russell and Martijn Laan (https://jrsoftware.org/files/is/license.txt).
 
 ## Packages
@@ -53,6 +54,7 @@ the current terms before you redistribute anything.
 | PyOpenGL | compressed texture uploads | BSD-style |
 | SoundCard | loopback and microphone capture | BSD-3-Clause |
 | mido, python-rtmidi | MIDI | MIT |
+| LinkPython-extern (optional) | Ableton Link: tempo, beat and bar shared over the network | wrapper Unlicense; it contains Ableton Link, GPL-2.0-or-later (or a commercial licence from Ableton), used under GPL version 3 |
 | SpoutGL (optional) | Spout texture sharing on Windows | see the project |
 | opencv-python (optional) | cameras as live sources, mapping with a webcam | Apache-2.0 |
 | pywinpty (optional) | one assistant back end on Windows | MIT |

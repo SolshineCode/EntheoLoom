@@ -133,7 +133,9 @@ You say "make me a show for this room", and an agent does what a patient technic
   source any control can follow, and the Full show leaves room for a singer), and an experimental, off-by-default
   switch turns sung phrases into text on your own computer (the text is given to an AI service only if you switch
   on sharing). Still ahead: the words as cues and as imagery.
-- Tighter sync from the DJ or band: Ableton Link, DJ software, stems, timecode.
+- Tighter sync from the DJ or band. **Started:** Ableton Link: tempo, beat and bar shared over the network, off until you
+  switch it on. Tried between two programs on one computer; not yet with a DJ's own software or on a venue's network. Still ahead:
+  reading DJ software directly, stems, timecode.
 
 ### 3. Seeing the room
 

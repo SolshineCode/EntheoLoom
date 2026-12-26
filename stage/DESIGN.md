@@ -108,7 +108,8 @@ ck.beats_until(unit)         # float beats from now to that boundary (for the GO
 
 TAP sets tempo (average of the last taps, reset after 2 s), RESYNC sets the phase so "now" is beat 1 of a
 phrase without changing tempo, NUDGE shifts the phase temporarily while held and never changes tempo.
-External sources (MIDI clock, Ableton Link) are optional and override the internal clock when present.
+External sources (MIDI clock, Ableton Link) are optional and override the internal clock when present, in this order: MIDI clock,
+Link, internal. What the gestures do in a Link session: "Ableton Link" below.
 
 ### `stage.library`
 
@@ -1615,6 +1616,41 @@ Live packet `lights`: `{on, protocol, mode, host, master, blackout, fixtures, re
 received, dropped, source, error}}`, null when not attached. `GET /api/lights`: the patch, settings and this computer's addresses;
 `GET /api/lights/preview`: per fixture `rgb` (hex, screen colours) and `dmx` (its channel values); asking keeps the preview alive.
 
+
+## Ableton Link
+
+`stage/ableton_link.py` (`LinkControl`: switch, setting, words) and `stage/clock.py` (`LinkBridge`: the thread that owns the library;
+`Clock._follow_link`: what the beat does). Off by default: joining is visible to other people and the tempo is everybody's.
+
+- **Library**: `LinkPython-extern` 1.3.0 (Ableton Link, GPL-2.0-or-later). Before that the code was written for `aalink` 0.2.3. Both have
+  Windows wheels for Python 3.11 and are maintained. LinkPython-extern gives tempo, beat, peers and start / stop from ONE capture at a
+  time the caller names, runs no thread of its own beside Link's and needs no asyncio loop; aalink polls every millisecond on an extra
+  thread, and the asyncio loop we would have to pass it is a deprecated argument.
+- Setting `link`: `{enabled: false, start_stop: false}`. Command `{"cmd": "link", enabled?, start_stop?}` or `{"cmd": "link", "op": "toggle" | "bar1"}`;
+  MIDI action `link` (toggle). `--link on|off` is for one run. Nothing is imported and no socket is open while it is off; switching off
+  closes the sockets and keeps the idle library object (taking it down holds Python for 5 to 40 ms, so that happens only at exit).
+  `Engine.link.start()` is called by the app only: offline renders, tests and the dev server never join.
+- Live packet `link`: `{enabled, start_stop, state: off | missing | starting | error | alone | together, peers, tempo, in_time, nudge_ms, leads: link | midi | stage,
+  text, notice: {n, text}}`. `text` is the sentence every page shows.
+- **The show never jumps.** `beat` always runs forward and `epoch` stays, on joining, leaving, a tempo change and a bar moved by somebody
+  else. With others there, Stage takes the tempo at once and slides (at most 25 % faster or slower) to the nearest place where the bars
+  meet: half a bar takes 8 beats at most. The step between two frames is Link's own time, not `now` (15.6 ms steps on Windows).
+- **Alone, Stage leads**: its beat runs on as ever and the session's bar is moved to it, so whoever joins finds it. In the first 3 seconds
+  nothing is written: the library finds others within milliseconds, and a write already on its way then put Stage's tempo on a session
+  that was there first (seen in about one of five joins before this rule, in none of 24 after).
+- **Gestures with others there.** Shared: `bpm`, `half`, `double`, and TAP from the 4th tap on (no rough first guesses for everybody).
+  Local: TAP does not move the beat; `resync` starts the phrase at the session's nearest bar line and takes a nudge back (epoch + 1);
+  `nudge` keeps Stage beside the others; `tempo_pause` holds Stage's beat, `tempo_resume` slides back in. Only `op: bar1` moves everybody's bar
+  (Link's `forceBeatAtTime`); the panel asks first. Everything Stage does otherwise uses `requestBeatAtTime`, which moves nobody.
+- **Start and stop** (`start_stop`): only a CHANGE counts, so joining a session that stands still stops nothing. Stage only follows. A hold that
+  came from the session ends when the others are gone; one by hand stays.
+- **Who may**: `link` is refused from every AI and automatic source. The Full show and the demo pilot may not change a shared tempo. For the
+  Assistant and MCP agents a tempo command needs live control, as before (`assistant.next_refusal`).
+- A tempo change is shown at once and kept until Link's reading has it (at most 0.5 s), so the number does not flicker.
+- **Measured** with `tools/link_check.py` (the engine at 60 frames a second and a second process, one computer, compared at the same moment of
+  Link's clock): over 130 s the beats were 0.003 ms apart (median), 0.004 ms at worst. After a tempo change from either side both had it within
+  50 ms, and single frames were up to 11 ms apart in that moment. No leap of Stage's beat. This says nothing about a real network, where Link itself measures
+  the delay between computers, nor about the delay of projectors and loudspeakers.
 
 ## Spout output
 
