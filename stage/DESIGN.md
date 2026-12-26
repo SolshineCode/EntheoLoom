@@ -1294,10 +1294,12 @@ every window a third of the picture wide and high, where a single patch shows th
 | Mandala | 0 | 2 |
 | Mandala with hands | 4 | 6 |
 | Sanctuary | 0 | 0 |
-| Mandala with hands, and the hands play (`room_play` 1): no ready look | 5 | 11 |
-| the same at strength 2, `room_lift` 1 and four times the light | **10** | **14** |
+| the same at strength 2, `room_lift` 1 and four times the light, and the hands play (`room_play` 1): no ready look | 1 (was 10) | 8 (was 14): the hand itself, passing over the bright cloth |
 
-So hands that play, bright, are over the limit: each touch lights a large patch that goes out again at once. No ready look switches them on, and every one switches them off.
+*Hands that play do not flash* (`touches.py`, `tests/stage/flash_rig.py`). It was the drumming: every tap on a wall, four a second, sent a train of rings through all its lines, so fast that each spot went light and dark seven times a second. What a large surface answers (`LARGE`, 4 % of the picture and more) is therefore calm
+by design, whatever the flash limiter does: one answer at a time (`REST`), rings that pass a spot about once a second (`CRESTS`) and come up softly, the weaker the larger the surface is and the more extra light it has; a plucked line glides back instead of swinging; in the wall of blocks the wave runs slower. What touches
+it in between lights up under the finger. A leaf or a pot answers every time and as fast as before. On a made-up room, everything at its brightest, 60 s at 120 and 174 bpm: 1 and 1 (were 7 and 9), in the worst third 6 and 5 (were 16 and 18); a drum roll 0 (was 10 and 12), on the blocks 0 (was 10). Hands that do not play
+reach 6 in the worst third by themselves.
 `State.raise_` (`surf` op `wall`, `rise`: `go` | `stop`; or `room_rise_again` alone) scales `room_depth` smoothly. Cost at 1920 x 1080 on a GTX 1650 Ti Max-Q with nothing else on the card: the wall 7 ms, the transition 9 ms at most. The second sample of a pixel is
 taken only where the first ones differ from their neighbours.
 
