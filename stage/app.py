@@ -83,6 +83,18 @@ def apply_spout_flags(control, args, lean_gate=None):
             _say(f"[stage] {control.blocked}")
 
 
+def apply_link_flag(engine, args):
+    """--link on|off: for this run only. From here on Ableton Link works; off (the default) loads and opens nothing."""
+    control = getattr(engine, "link", None)
+    if control is None:
+        return
+    if getattr(args, "link", None) in ("on", "off"):
+        control.override(enabled=args.link == "on")
+    control.start()
+    if control.config()["enabled"]:
+        _say("[stage] Ableton Link is on: other programs on this network see Stage and share its tempo")
+
+
 def _tm_modes():
     from .tempomatch import MODES            # off, auto, half-double and the +vision forms
     return MODES
@@ -139,6 +151,9 @@ def parse_args(argv=None):
     ap.add_argument("--lights", choices=("on", "off"), default=None,
                     help="the lighting output (Art-Net or sACN, patched in Setup > Lights) on or off for this run; default: as it "
                          "was left, off at first. off also makes sure nothing is sent to any fixture")
+    ap.add_argument("--link", choices=("on", "off"), default=None,
+                    help="Ableton Link: share tempo, beat and bar with DJ software and musicians on this network, for this run (default: "
+                         "the saved switch, which starts off). Others see that Stage joined, and a tempo change here is one for all")
     ap.add_argument("--spout-out", choices=("on", "off"), default=None,
                     help="send the picture to other programs on this PC (OBS, Resolume, MadMapper, TouchDesigner) as a Spout "
                          "sender, for this run (Windows; default: the saved setting, which starts off)")
@@ -1436,6 +1451,7 @@ def run(args, backend):
             osc_bridge = start_osc(engine, args, deck_info, warn)
             if osc_bridge is not None:
                 stack.append(("osc", osc_bridge.close, True))
+        _quiet(lambda: apply_link_flag(engine, args), warn, "Ableton Link")     # shared tempo (off unless switched on)
         if hasattr(engine, "attach_lights"):                          # lighting fixtures (off unless switched on)
             start_lights(engine, args, pipeline, warn)
         step = "control panel"

@@ -25,7 +25,7 @@ Names: `#stage`, `#timeline`, `#mapping`, `#figures`, `#library`, `#ai`, `#sound
 
 | Tab | What is there |
 |---|---|
-| **Stage** | the clip grid with its layer strips; the **AI lane**; the bar with decks, RESYNC, nudge, half and double tempo, the phrase strip, Launch on, Transition, ADJUST LIVE / NEXT, the A / B crossfader, Dials and the sound meters; OUTPUT and PREVIEW with FLY, GO, NOW, CANCEL, Output effects and Text; the Layer and the Clip panel; the browser (Library, Effects, Sources, Looks) |
+| **Stage** | the clip grid with its layer strips; the **AI lane**; the bar with decks, **LINK** (Ableton Link), RESYNC, nudge, half and double tempo, the phrase strip, Launch on, Transition, ADJUST LIVE / NEXT, the A / B crossfader, Dials and the sound meters; OUTPUT and PREVIEW with FLY, GO, NOW, CANCEL, Output effects and Text; the Layer and the Clip panel; the browser (Library, Effects, Sources, Looks) |
 | **Timeline** | the same, with the timeline in place of the grid |
 | **Mapping** | projection mapping, as large as the window allows, beside the monitors and GO |
 | **Figures** | [figures that play with your mapped room](FIGURES.md): the room to tap in, figures and scenes under it, the rules as sentences at the right, **Put it on the wall**. Ctrl+Z, Ctrl+Y and the digits belong to the scene here |

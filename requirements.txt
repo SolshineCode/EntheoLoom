@@ -16,6 +16,7 @@ imageio-ffmpeg>=0.5        # a fallback ffmpeg for recording (it has no Hap enco
 # ---- optional: leave any of these out and the feature reports itself as unavailable
 mido>=1.3                  # MIDI
 python-rtmidi>=1.5         # MIDI back end
+LinkPython-extern==1.3.0   # Ableton Link: tempo, beat and bar shared over the network (contains Ableton Link, GPL-2.0-or-later)
 SpoutGL>=0.1               # Spout sources and Spout output, Windows only
 opencv-python>=4.9         # cameras as live sources
 pywinpty>=2.0              # one assistant back end on Windows

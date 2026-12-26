@@ -30,6 +30,8 @@ packaging==26.4 \
     --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
 python-rtmidi==1.5.8 \
     --hash=sha256:cfea32c91752fa7aecfe3d6827535c190ba0e646a9accd6604f4fc70cf4b780f
+LinkPython-extern==1.3.0 \
+    --hash=sha256:cada817701d039cc6727ce314ac4dc3bd8f9c8359c10821a041564d86dc1b00b
 SpoutGL==0.1.2 \
     --hash=sha256:246eb30231b9d5448b12d5dbdba5e2f4add5e1c396a90c5d9880a1fbc47d0cda
 opencv-python==5.1.0.95 \

@@ -676,6 +676,9 @@ class Hub:
             autopilot=bool((live.get("autopilot") or {}).get("on")), master=_fmt(master),
             blackout=bool(sf.get("blackout")), frozen=bool(sf.get("frozen")), warnings=warnings,
             agent_may=s.rights())
+        ln = live.get("link") or {}
+        if ln.get("enabled"):                        # Ableton Link (stage.ableton_link): read only for agents
+            out["ableton_link"] = {k: ln.get(k) for k in ("state", "peers", "tempo", "in_time", "leads")}
         if lean is not None:
             out["lean"] = lean
         facing = (live.get("mapping") or {}).get("facing")
@@ -736,6 +739,10 @@ class Hub:
              "sound: " + " ".join(f"{k} {v}" for k, v in d["sound"].items()),
              f"deck {d['deck']} of {d['decks']}, {d['columns']} columns; full show {'on (' + str(d['full_show']['style']) + ')' if d['full_show']['on'] else 'off'}; "
              f"autopilot {'on' if d['autopilot'] else 'off'}; NEXT edits waiting: {d['next_pending']}"]
+        ln = d.get("ableton_link")
+        if ln:
+            L.append(f"Ableton Link: {ln['state']}, {ln['peers']} other(s), leads: {ln['leads']}"
+                     + ("; the tempo is shared, a change is one for everybody: only when the human asks" if ln["leads"] == "link" else ""))
         for L_ in d["layers"]:
             L.append(f"layer {L_['layer']} '{L_['name']}': playing {L_['playing'] or '-'}"
                      + (f" (column {L_['playing_cell'][1]})" if L_["playing_cell"] else "")

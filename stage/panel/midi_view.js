@@ -8,6 +8,7 @@ import { WALL_LOOKS } from './room_words.js';
 import { confirmDialog } from './dialog.js';
 import { onSoundSheet } from './sheet_hooks.js';
 import { setTab, backTab, onTab } from './tabs.js';
+import { linkPart } from './link.js';
 import { sourceWords, targetWords, targetKind, modeChoices, modeWords, CURVE_WORDS, parseLast, lastMatches, portKey, ACTION_LIST } from './midi_text.js';
 
 const M = { live: null, api: null, apiErr: '', port: null, noticeId: null, filter: '', sheet: null };
@@ -412,7 +413,8 @@ function renderSettings() {
   unitSel.el.title = 'When a pad launches a clip. Follow the panel: pads use whatever Launch on says in the panel, so they stay in step with the Space key of the output window.';
   zones.settings.append(h('h3', { text: 'Settings' }),
     h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Follow MIDI clock' }), followSel.el),
-    h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Launch unit for pads' }), unitSel.el));
+    h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Launch unit for pads' }), unitSel.el),
+    h('p', { class: 'dim', text: 'MIDI clock leads while it is followed. Then comes Ableton Link, then Stage\'s own tempo.' }), linkPart().el);
 }
 
 // ---- the generic default

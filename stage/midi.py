@@ -638,7 +638,7 @@ _PATHS = (re.compile(r"comp/[a-z][a-z0-9_]{0,31}"), re.compile(r"layer/" + _IDX 
           re.compile(r"selected_layer/" + _REST), re.compile(r"selected_clip/" + _REST))
 _N = r"(?:0|[1-9][0-9]?)"
 _ACTIONS = ("go", "cancel", "tap", "resync", "nudge+", "nudge-", "blackout", "undo", "redo", "rec", "adjust_toggle",
-            "deck_next", "deck_prev", "copilot_skip", "copilot_next", "drop")
+            "deck_next", "deck_prev", "copilot_skip", "copilot_next", "drop", "link")
 _ACTION_RES = (re.compile(r"cue_column:" + _N), re.compile(r"launch_cell:" + _N + ":" + _N), re.compile(r"stop_layer:" + _N),
                re.compile(r"select_layer:" + _N), re.compile(r"deck:" + _N), re.compile(r"figures_key:[0-9]"), re.compile("wall_look:(?:" + "|".join(_wall_looks.NAMES) + ")"), re.compile(r"grid_pad:(?:0|[1-9][0-9]{0,2})"))
 _MACRO = re.compile(r"macro:[0-7]")
@@ -691,7 +691,7 @@ def target_label(t):
     if t.startswith("figures_key:"):                 # a rule of a scene of figures that waits for this key (stage.play.moments)
         return f"Figures: key {t[-1]}"
     return {"go": "GO", "cancel": "CANCEL", "tap": "TAP", "blackout": "BLACKOUT", "copilot_skip": "Co-pilot: skip",
-            "copilot_next": "Co-pilot: next idea"}.get(t, t)
+            "copilot_next": "Co-pilot: next idea", "link": "Ableton Link on / off"}.get(t, t)
 
 
 # ================================================================== bindings
@@ -1642,6 +1642,8 @@ class MidiControl:
             return self._emit(emit, dict(cmd=target))
         if target == "rec":
             return self._emit(emit, dict(cmd="rec", op="toggle"))
+        if target == "link":                             # Ableton Link on / off (stage.ableton_link)
+            return self._emit(emit, dict(cmd="link", op="toggle"))
         if target in ("deck_next", "deck_prev"):
             cnt = h.deck_count()
             return self._emit(emit, dict(cmd="deck_select", deck=(h.deck() + (1 if target == "deck_next" else -1)) % cnt))

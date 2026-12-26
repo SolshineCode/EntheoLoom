@@ -57,7 +57,7 @@ class Hidden:
         (self.dir / "library").mkdir()
         self.out = []
         self.proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--library", str(self.dir / "library"), "--state", str(self.dir / "state"), "--port", "0", "--hidden", "--no-midi", "--no-qr",
-                                      "--no-browser", "--no-audio", "--lights", "off", "--spout-out", "off", "--session-log", "off", "--size", size], cwd=Path(__file__).resolve().parents[1],
+                                      "--no-browser", "--no-audio", "--lights", "off", "--spout-out", "off", "--link", "off", "--session-log", "off", "--size", size], cwd=Path(__file__).resolve().parents[1],
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         threading.Thread(target=self._read, daemon=True).start()
         t, m = time.time(), None

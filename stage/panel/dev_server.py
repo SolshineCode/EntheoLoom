@@ -77,7 +77,7 @@ def _live_registry():
 COLORS = ["none", "red", "orange", "yellow", "green", "blue", "purple", "pink"]
 ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
-ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
+ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "link", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
                "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "focus_chart", "figures",
                "room_go", "wall_look", "cue_look", "drop", "livehands", "mudra", "hands_play", "fairy", "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
@@ -297,6 +297,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.osc_in_state, self.osc_out_state = {}, {}
         from stage.lights import LightsControl                  # the real patch and look, but no socket is ever opened here
         self.lights = LightsControl(self.dev_settings, network=False)
+        from stage.ableton_link import LinkControl               # the real switch; never started, so nothing joins (a test sets .shown)
+        from stage.clock import Clock
+        self.link, self.link_shown = LinkControl(self.dev_settings, Clock(), installed=lambda: True), {}
         self.spout_out = SpoutControl(self.dev_settings)         # the engine's own; nothing is sent (a test sets .status)
         # live sources, the rows of GET /api/sources (the engine's shape: id, name, kind, size, ok, reason?)
         self.sources = [dict(id="live:spout:Generative Engine", name="Generative Engine", kind="spout", size=[1280, 720], ok=True),
@@ -912,6 +915,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.focus.command(c, len(self.outputs.config()))
         elif name == "spout_out":
             self.spout_out.command(c)
+        elif name == "link":
+            self.link.command(c)
         elif name == "osc_settings":
             self.dev_settings.update(osc=_osc.merge_settings(self.dev_settings.get("osc"), c))
         elif name == "copilot":                         # the co-pilot (stage.copilot), off at every start, never saved
@@ -1174,7 +1179,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
             mapping=dict(self.mapping.packet(), auto=self.automap.packet()), autopilot=dict(on=bool(self.transport.autopilot_on)), changes=self.changes.packet(time.monotonic()), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
-            outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(), focus_chart=self.focus.packet(), figures=self.figures.packet(),
+            outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(), link=dict(self.link.packet(), **self.link_shown), focus_chart=self.focus.packet(), figures=self.figures.packet(),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state),
             lights=self.lights.packet(), play=self.play.packet())
         self.live.update(self.lm_live())

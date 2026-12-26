@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from stage.clock import Clock, ClockState, LinkBridge, MidiClock  # noqa: E402
+from stage.clock import Clock, ClockState, LinkBridge, LinkReading, MidiClock  # noqa: E402
 
 
 class FakeTime:
@@ -671,8 +671,17 @@ def test_midi_tapping_does_not_change_tempo_under_midi():
 
 class FakeLink:
     def __init__(self, bpm):
-        self.tempo, self.beat, self.enabled, self.quantum = bpm, 3.25, False, 4
+        self.tempo, self.beat, self.enabled, self.start_stop = bpm, 3.25, False, False
         self.forced = []
+
+    def read(self):
+        return LinkReading(self.tempo, self.beat)
+
+    def set_tempo(self, v):
+        self.tempo = v
+
+    def align(self, beat, at):
+        pass
 
     def force_beat(self, b):
         self.forced.append(b)
@@ -688,13 +697,13 @@ def wait_for(cond, timeout=3.0):
     return False
 
 
-def test_link_bridge_without_aalink_is_unavailable_not_an_error():
+def test_link_bridge_without_the_library_says_so_and_reads_nothing():
     import importlib.util
     b = LinkBridge(120.0)
-    if importlib.util.find_spec("aalink") is None:
-        assert b.available is False
+    assert b.installed() is (importlib.util.find_spec("_link") is not None)
+    if not b.installed():
         b.request(True)
-        assert b.error == "" and b.read() is None
+        assert wait_for(lambda: "ModuleNotFoundError" in b.error) and b.read() is None
     b.close()
 
 
@@ -717,7 +726,7 @@ def test_link_following_and_bad_readings():
     ck.attach_link(b)
     assert wait_for(lambda: (adv(ck, 1 / 60), ck.source == "link")[1])
     st = adv(ck, 0.0)
-    assert st.beat == pytest.approx(3.25) and st.bpm == 120.0
+    assert st.beat < 3.0 and st.bpm == 120.0           # the show does not leap to the session's beat (test_stage_link.py)
     link = b.link
     for bad in (float("nan"), float("inf"), "x", None):
         link.beat = bad
@@ -725,15 +734,16 @@ def test_link_following_and_bad_readings():
         assert st.source == "internal" and math.isfinite(st.beat)
     link.beat, link.tempo = 8.0, 128.0
     st = adv(ck, 1 / 60)
-    assert st.source == "link" and st.bpm == 128.0 and st.beat == pytest.approx(8.0, abs=0.01)
-    # a jump over half a beat snaps
-    link.beat = 20.0
-    st = adv(ck, 1 / 60)
-    assert st.beat == pytest.approx(20.0, abs=0.01)
-    # tempo writes and resync go through to Link
+    assert st.source == "link" and st.bpm == 128.0
+    # tempo writes go through to Link, a resync does not, one for everybody does
     ck.set_bpm(140.0)
-    assert wait_for(lambda: link.tempo == 140.0)
+    assert wait_for(lambda: (adv(ck, 0.0), link.tempo == 140.0)[1])
     ck.resync()
+    adv(ck, 0.0)
+    time.sleep(0.05)
+    assert link.forced == []
+    ck.resync_all()
+    adv(ck, 0.0)
     assert wait_for(lambda: link.forced == [0.0])
     assert len(made) == 1
     b.close()
@@ -1039,27 +1049,7 @@ def test_F_state_carries_bar_and_phrase_lengths_and_signals():
 
 # ================================================================ review 2026-12-06 (second reviewer)
 
-def test_h7_resync_under_link_does_not_apply_the_offset_twice():
-    b = LinkBridge(120.0, factory=FakeLink)
-    ck, ft = make(120.0)
-    ck.attach_link(b)
-    assert wait_for(lambda: (adv(ck, 1 / 60), ck.source == "link")[1])
-    link = b.link
-    link.beat = 100.0
-    st = adv(ck, 1 / 60)
-    assert st.beat == pytest.approx(100.0, abs=0.01)
-    epoch0 = st.epoch
-    ck.resync()                                    # local beat -> 0 and Link's own beat is forced to 0 on its thread
-    assert wait_for(lambda: link.forced == [0.0])
-    for _ in range(5):
-        ft.t += 1 / 60
-        st = adv(ck, 1 / 60)
-    assert 0.0 <= st.beat < 0.2
-    assert st.epoch == epoch0 + 1                           # one for the resync; the follower must not snap again
-    b.close()
-
-
-def test_h7_resync_under_link_before_the_force_lands_still_reads_zero_then_follows():
+def test_h7_a_resync_for_everybody_under_link_reads_zero_before_and_after_it_lands():
     class SlowLink(FakeLink):
         def force_beat(self, b):                   # the Link thread has not run it yet: record, apply on demand
             self.pending = b
@@ -1069,14 +1059,15 @@ def test_h7_resync_under_link_before_the_force_lands_still_reads_zero_then_follo
     ck.attach_link(b)
     assert wait_for(lambda: (adv(ck, 1 / 60), ck.source == "link")[1])
     link = b.link
-    link.beat = 100.0
-    adv(ck, 1 / 60)
-    ck.resync()
+    link.beat = 101.7
+    epoch0 = adv(ck, 1 / 60).epoch
+    ck.resync_all()
+    st = adv(ck, 1 / 60)
     assert wait_for(lambda: hasattr(link, "pending"))
-    st = adv(ck, 1 / 60)
-    assert st.beat == pytest.approx(0.0, abs=0.1)  # the resync reads as beat 0 while Link still says 100
+    assert st.beat == pytest.approx(0.0, abs=0.1)  # beat 0 while Link still says 101.7
     link.beat = link.pending                       # now the force lands
-    ft.t += 1 / 60
-    st = adv(ck, 1 / 60)
-    assert 0.0 <= st.beat < 0.5
+    for _ in range(5):
+        st = adv(ck, 1 / 60)
+        link.beat += 2 / 60
+    assert 0.0 <= st.beat < 0.5 and st.epoch == epoch0 + 1
     b.close()

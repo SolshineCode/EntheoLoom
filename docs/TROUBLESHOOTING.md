@@ -231,6 +231,25 @@ It is optional. Without it the co-pilot uses its own ideas and everything else w
 - **The tempo jumps.** A controller or app is sending MIDI clock. Set **Follow MIDI clock** to "Never follow it" in the
   MIDI screen.
 
+## Ableton Link does not find the others
+
+The LINK button says "On, looking for others" and stays that way.
+
+- **Is Link on in the other program too?** Most have a small Link button near the tempo.
+- **Are both on the same network?** The same Wi-Fi name, or the same router by cable. A phone on mobile data is not. A VPN can
+  also be in the way: switch it off.
+- **The Windows Firewall.** The first time, Windows may ask whether Python or EntheoLoom may use the network. Allow it for private
+  networks. If you said no at that moment: Windows Security, *Firewall & network protection*, *Allow an app through firewall*,
+  and tick the Python that runs Stage. A network marked as "public" in Windows is blocked more strictly; for your own router choose "private".
+- **Guest and venue Wi-Fi.** Many keep the devices apart from each other (it is called client isolation or AP isolation). Then no
+  setting in Stage helps. Use a small router of your own or a cable. Ask the DJ, too: musicians often bring a network for Link.
+- **Try it on one computer.** Start another program with Link beside Stage. If they find each other, Stage is fine and it is the network.
+- **"A package is missing"**: `pip install LinkPython-extern`. The Windows setup file brings it.
+- **It is in time, but the picture looks late.** The projector or the video link needs time. Hold **+** (nudge) until it looks
+  right: that moves Stage only. RESYNC takes it back.
+- **The tempo jumps between two values.** Two people are changing it, or MIDI clock comes and goes. While it runs, MIDI clock
+  leads: set **Follow MIDI clock** to "Never follow it" if you want Link.
+
 ## It is slow, or the frame rate is low
 
 The OUTPUT monitor shows the frame rate and frame time in its corner, amber when frames arrive late. The console prints a

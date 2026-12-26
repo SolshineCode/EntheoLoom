@@ -344,10 +344,60 @@ Senses) that needs a pose model file; Setup says where to put it.
 - **Pause** (the button next to TAP) holds the beat. Clips that follow the tempo and waiting launches wait, while free
   clips keep running. Press it again to carry on from the same beat.
   While a MIDI clock is driving the beat, Pause does not hold it.
-- **Ableton Link**: Stage does not join a Link session yet. There is code for it, but nothing in the program switches
-  it on. To follow other software, send Stage MIDI clock, or tap along.
+- **Ableton Link** shares the tempo, the beat and the bar with DJ software and musicians on the same network. See below.
 
 Loops are locked to the beat, so an 8-beat loop stays 8 beats long at any tempo.
+
+### In time with DJs and musicians: Ableton Link
+
+Many music programs can do Link: Ableton Live, Traktor, Serato, rekordbox, a lot of phone and tablet apps, and other visual
+software. All programs on one network that have Link on are one group, with one tempo and one bar. There is nothing to
+connect and nobody is in charge: whoever changes the tempo changes it for everybody.
+
+Press **LINK**, left of RESYNC, and switch it on. The same switch is on the MIDI page, and on the phone page under
+**Tempo & Sound**. It is off until you do this, and Stage remembers it. To switch it on for one evening only, start Stage with
+`--link on`.
+
+> **Ask first.** The others can see that somebody joined, and a tempo change in Stage is a tempo change for the whole band.
+
+What it says:
+
+- **On, looking for others**: nobody else is there. Stage keeps its own tempo.
+- **Sliding into time**: somebody is there. Stage has their tempo at once and moves into their bar a little faster or slower,
+  for two bars at most. The picture never jumps.
+- **In time: 2 others, 124.0 BPM**: done. The number on the LINK button is how many others there are.
+
+Whoever was there first sets the tempo. If Stage joins a running group it takes theirs. If the others join Stage, they get
+Stage's.
+
+What the tempo buttons do while others are in the group:
+
+| Button | For everybody | Only in Stage |
+|---|---|---|
+| Typing a BPM, **½**, **2×** | changes the tempo | |
+| **TAP** | changes the tempo, from the fourth tap on | your taps do not move the beat |
+| **RESYNC** | nothing | your 16-beat phrase starts at the nearest bar line of the group, and a nudge is taken back |
+| **−** and **+** (nudge) | nothing | the picture runs a little before or after the others, and stays there. Good for a slow projector |
+| **Pause** | nothing | your beat stops. When you go on, it slides back into their bar |
+| **Bar 1 now, for everybody** (in the LINK sheet, asks first) | this moment is beat 1; their beat jumps | |
+
+The group knows the bar, not the phrase. Press RESYNC when a new phrase begins, so that "Next phrase" and drops land where the
+music turns.
+
+**Follow their start and stop** is a second switch, also off at first. When the others press stop, Stage holds its beat;
+when they press start, it goes on. It works from the next start after you switched it on, and Stage never starts or stops the others.
+
+**MIDI clock and Link together:** MIDI clock leads while it runs. Link stays connected and leads when the MIDI clock stops. As long
+as MIDI clock leads, nothing you do in Stage changes the group's tempo.
+
+**When the others leave or the network fails**, Stage goes on from the same beat at the same tempo, and tells you. If a computer
+drops out without a goodbye that takes about six seconds.
+
+The Full show never changes a shared tempo. The Assistant and other AI agents can see how Link stands. They cannot switch
+it on, and they can change the tempo only where you let them control the live show.
+
+A pad on a MIDI controller can switch Link on and off: **Actions** on the MIDI page. Link works in Lean Mode too.
+If the others do not show up, see [Ableton Link does not find the others](TROUBLESHOOTING.md#ableton-link-does-not-find-the-others).
 
 ## 11. Bring in your own videos, images and GIFs
 
