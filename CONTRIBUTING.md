@@ -2,6 +2,8 @@
 
 Thank you for looking. This project is young and moving fast.
 
+**Where things stand, and what to do next:** [docs/STATUS.md](docs/STATUS.md).
+
 **Where it is going:** read [docs/ROADMAP.md](docs/ROADMAP.md). Work toward any horizon there is welcome, and so is
 your own vision of what this instrument could be. Changes are merged when they fit the vision and its principles:
 they widen what can be expressed, keep the performer (human or AI) in control, keep the audience safe, and keep the
